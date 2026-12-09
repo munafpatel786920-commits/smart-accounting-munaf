@@ -641,8 +641,24 @@ export default function Ledgers() {
                 );})}
                 {filteredLedgers.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-400 font-medium">
-                      No ledgers found.
+                    <td colSpan={5} className="py-10 text-center text-slate-500 font-medium">
+                      <div className="flex flex-col items-center gap-2.5">
+                        <span>No ledgers found{searchTerm ? ` matching "${searchTerm}"` : ''}.</span>
+                        {!searchTerm && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingId(null);
+                              setFormData(getDefaultLedgerForm('Sundry Debtors'));
+                              setIsModalOpen(true);
+                            }}
+                            className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Plus size={14} />
+                            <span>Add First Customer / Ledger</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -707,8 +723,47 @@ export default function Ledgers() {
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 max-h-[82vh] overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-800 modal-content">
+              {!editingId && (
+                <div className="md:col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <div className="text-[11px] font-bold text-slate-600 mb-2">
+                    Quick Pick Account Type (auto-selects Group &amp; Dr/Cr):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { label: 'Customer', group: 'Sundry Debtors', type: 'Dr' as const },
+                      { label: 'Supplier / Vendor', group: 'Sundry Creditors', type: 'Cr' as const },
+                      { label: 'Bank Account', group: 'Bank Accounts', type: 'Dr' as const },
+                      { label: 'Expense', group: 'Indirect Expenses', type: 'Dr' as const },
+                      { label: 'Income', group: 'Indirect Incomes', type: 'Cr' as const },
+                      { label: 'Cash', group: 'Cash-in-Hand', type: 'Dr' as const },
+                    ].map((preset) => {
+                      const active = formData.group === preset.group;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              group: preset.group,
+                              balanceType: preset.type
+                            }))
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#0f2942] text-amber-300 border-[#0f2942]'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">{t('company_name')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('ledger_name')} / Party Name</label>
                 <input
                   type="text"
                   required
@@ -716,6 +771,7 @@ export default function Ledgers() {
                   disabled={editingId === `default_cash_${activeCompany?.id}` || editingId === `default_pl_${activeCompany?.id}`}
                   value={formData.name || ''}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  placeholder="e.g. Ramesh Traders, HDFC Bank, Office Rent"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none disabled:bg-slate-100 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>

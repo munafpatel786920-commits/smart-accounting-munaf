@@ -664,8 +664,24 @@ export default function Inventory() {
                 ))}
                 {filteredProducts.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-400">
-                      {t('no_products_found')}
+                    <td colSpan={5} className="py-10 text-center text-slate-500">
+                      <div className="flex flex-col items-center gap-2.5">
+                        <span>{t('no_products_found')}</span>
+                        {!searchTerm && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingId(null);
+                              setFormData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18 });
+                              setIsModalOpen(true);
+                            }}
+                            className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Plus size={14} />
+                            <span>Add First Stock Item</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 )}
@@ -737,21 +753,23 @@ export default function Inventory() {
                   ref={firstInputRef}
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  placeholder="e.g. Wireless Keyboard, Cotton Shirt"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('hsn_code')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('hsn_code')}</label>
                 <input
                   type="text"
                   value={formData.hsnCode}
                   onChange={(e) => setFormData({ ...formData, hsnCode: e.target.value })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  placeholder="e.g. 8471"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold uppercase tracking-wider">{t('unit')}</label>
+                  <label className="text-xs font-bold text-slate-700">{t('unit')}</label>
                   <button
                     type="button"
                     onClick={() => {
@@ -775,7 +793,7 @@ export default function Inventory() {
                       decimalPlaces: matchedUnit ? matchedUnit.decimalPlaces : ((newUnit === 'Kg' || newUnit === 'Ltr') ? (formData.decimalPlaces || 2) : 0)
                     });
                   }}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 >
                   {mergedUnitOptions.map((u) => (
                     <option key={u.symbol} value={u.symbol}>
@@ -870,59 +888,59 @@ export default function Inventory() {
                 </div>
               )}
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('opening_stock')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('opening_stock')}</label>
                 <input
                   type="number"
                   required
                   value={formData.openingStock}
                   onChange={(e) => setFormData({ ...formData, openingStock: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('current_stock_quantity')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('current_stock_quantity')}</label>
                 <input
                   type="number"
                   required
                   value={formData.stockQuantity}
                   onChange={(e) => setFormData({ ...formData, stockQuantity: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('purchase_price')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('purchase_price')}</label>
                 <input
                   type="number"
                   value={formData.purchasePrice}
                   onChange={(e) => setFormData({ ...formData, purchasePrice: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('sales_price')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('sales_price')}</label>
                 <input
                   type="number"
                   value={formData.salesPrice}
                   onChange={(e) => setFormData({ ...formData, salesPrice: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('gst_rate')} (%)</label>
+                <label className="text-xs font-bold text-slate-700">{t('gst_rate')} (%)</label>
                 <input
                   type="number"
                   value={formData.gstRate}
                   onChange={(e) => setFormData({ ...formData, gstRate: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               {(formData.unit === 'Kg' || formData.unit === 'Ltr' || (formData.decimalPlaces || 0) > 0) && (
                 <div className="space-y-1">
-                  <label className="text-xs font-bold uppercase tracking-wider">{t('number_of_decimal_places')}</label>
+                  <label className="text-xs font-bold text-slate-700">{t('number_of_decimal_places')}</label>
                   <select
                     value={formData.decimalPlaces}
                     onChange={(e) => setFormData({ ...formData, decimalPlaces: Number(e.target.value) })}
-                    className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                   >
                     <option value={0}>0</option>
                     <option value={1}>1</option>

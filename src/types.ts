@@ -7,6 +7,21 @@ export interface User {
   role: 'admin' | 'staff';
   createdAt: string;
   suspended?: boolean;
+  activationKey?: string;
+  activatedAt?: string;
+}
+
+export interface ActivationKeyRecord {
+  id?: string;
+  activationKey: string;
+  email: string;
+  displayName: string;
+  role: 'admin' | 'staff';
+  status: 'pending' | 'activated' | 'revoked';
+  createdBy: string;
+  createdAt: string;
+  activatedAt?: string;
+  activatedUid?: string;
 }
 
 export interface Ledger {

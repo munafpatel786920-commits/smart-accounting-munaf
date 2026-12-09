@@ -10,7 +10,7 @@ export default function ShortcutsHelp({ isOpen, onClose }: ShortcutsHelpProps) {
   if (!isOpen) return null;
 
   const shortcuts = [
-    { key: 'Alt + G', description: 'Go To (Search anything)' },
+    { key: 'Ctrl + K / Alt + G', description: 'Quick Search (Pages, Parties, Items, Reports)' },
     { key: 'Alt + C', description: 'Calculator' },
     { key: 'Alt + H', description: 'Keyboard Shortcuts Help' },
     { key: 'Ctrl + A', description: 'Quick Save (Voucher/Ledger)' },

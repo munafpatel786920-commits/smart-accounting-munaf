@@ -1,20 +1,43 @@
 import React, { useState } from 'react';
-import { signInWithEmailAndPassword } from 'firebase/auth';
-import { auth, db } from '../firebase';
-import { doc, getDoc, getDocFromServer, setDoc, query, collection, where, getDocs } from 'firebase/firestore';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
+import { auth, db, firebaseConfig } from '../firebase';
+import { doc, getDoc, getDocFromServer, setDoc, updateDoc, query, collection, where, getDocs } from 'firebase/firestore';
 import { authService, isElectronEnvironment } from '../services/dataService';
 import { useTranslation } from 'react-i18next';
-import { LogIn, Mail, Lock, Shield, BarChart3, FileSpreadsheet, Sparkles, CheckCircle2, HardDrive, Cloud } from 'lucide-react';
+import { LogIn, Mail, Lock, Shield, BarChart3, FileSpreadsheet, CheckCircle2, HardDrive, Cloud, KeyRound, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
+import { ActivationKeyRecord } from '../types';
 import logoUrl from '../assets/images/global_software_logo_1781701883016.jpg';
 
 export default function Login() {
   const { t, i18n } = useTranslation();
+  const [mode, setMode] = useState<'login' | 'activate'>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('mode') === 'activate' ? 'activate' : 'login';
+    } catch {
+      return 'login';
+    }
+  });
+  const [activationKey, setActivationKey] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const isOffline = isElectronEnvironment();
+
+  const switchMode = (nextMode: 'login' | 'activate') => {
+    setMode(nextMode);
+    setError('');
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,7 +141,170 @@ export default function Login() {
     }
   };
 
+  const handleActivateAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
 
+    if (isOffline) {
+      const msg = 'First-Time Activation requires Online Firebase mode.';
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    const normalizedKey = activationKey.trim().toUpperCase();
+    const cleanEmail = email.toLowerCase().trim();
+
+    if (!normalizedKey || !cleanEmail) {
+      setError('Please enter both Activation Key and your Email ID.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters long.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Password and Retype Password do not match.');
+      return;
+    }
+
+    setLoading(true);
+    let tempApp: ReturnType<typeof initializeApp> | null = null;
+
+    try {
+      // 1. Fetch Activation Key from Firestore server first
+      const keyRef = doc(db, 'activation_keys', normalizedKey);
+      let keyDocId = normalizedKey;
+      let keyData: ActivationKeyRecord | null = null;
+
+      try {
+        const snap = await getDocFromServer(keyRef);
+        if (snap.exists()) {
+          keyData = snap.data() as ActivationKeyRecord;
+        }
+      } catch {
+        const snap = await getDoc(keyRef);
+        if (snap.exists()) {
+          keyData = snap.data() as ActivationKeyRecord;
+        }
+      }
+
+      // Fallback query if document ID differs from activationKey field
+      if (!keyData) {
+        const q = query(collection(db, 'activation_keys'), where('activationKey', '==', normalizedKey));
+        const qSnap = await getDocs(q);
+        if (!qSnap.empty) {
+          keyDocId = qSnap.docs[0].id;
+          keyData = qSnap.docs[0].data() as ActivationKeyRecord;
+        }
+      }
+
+      if (!keyData) {
+        setError('Invalid Activation Key. Please check the key issued by your Super Admin.');
+        toast.error('Invalid Activation Key');
+        return;
+      }
+
+      if (keyData.status === 'activated') {
+        setError('This Activation Key has already been used. Please sign in with your Email & Password.');
+        toast.error('Activation Key already used');
+        return;
+      }
+
+      if (keyData.status === 'revoked') {
+        setError('This Activation Key has been revoked. Contact your Super Admin for a new key.');
+        toast.error('Activation Key revoked');
+        return;
+      }
+
+      if ((keyData.email || '').toLowerCase().trim() !== cleanEmail) {
+        setError('This Activation Key is not assigned to this Email ID.');
+        toast.error('Email ID does not match Activation Key');
+        return;
+      }
+
+      // 2. Provision Auth account on secondary instance so primary auth listener never triggers prematurely before users/{uid} exists
+      const tempAppName = 'activate-' + Date.now();
+      tempApp = initializeApp(firebaseConfig, tempAppName);
+      const tempAuth = getAuth(tempApp);
+
+      let registeredUid = '';
+      try {
+        const cred = await createUserWithEmailAndPassword(tempAuth, cleanEmail, password);
+        registeredUid = cred.user.uid;
+      } catch (authErr: any) {
+        if (authErr.code === 'auth/email-already-in-use') {
+          try {
+            const existingCred = await signInWithEmailAndPassword(tempAuth, cleanEmail, password);
+            registeredUid = existingCred.user.uid;
+          } catch {
+            setError('An account with this Email ID already exists. Sign in with your existing password or contact Super Admin.');
+            toast.error('Email already registered in authentication');
+            return;
+          }
+        } else {
+          throw authErr;
+        }
+      } finally {
+        try {
+          await tempAuth.signOut();
+        } catch {
+          // ignore cleanup signOut errors
+        }
+        if (tempApp) {
+          await deleteApp(tempApp);
+          tempApp = null;
+        }
+      }
+
+      // 3. Create authorized user document and mark Activation Key as activated
+      const nowIso = new Date().toISOString();
+      await setDoc(
+        doc(db, 'users', registeredUid),
+        {
+          uid: registeredUid,
+          email: cleanEmail,
+          displayName: keyData.displayName || cleanEmail.split('@')[0],
+          role: keyData.role || 'staff',
+          suspended: false,
+          activationKey: normalizedKey,
+          activatedAt: nowIso,
+          createdAt: nowIso
+        },
+        { merge: true }
+      );
+
+      await updateDoc(doc(db, 'activation_keys', keyDocId), {
+        status: 'activated',
+        activatedAt: nowIso,
+        activatedUid: registeredUid
+      });
+
+      // 4. Sign into primary auth instance cleanly
+      await signInWithEmailAndPassword(auth, cleanEmail, password);
+      toast.success('Account activated & logged in! Welcome to Smart Accounting.');
+    } catch (err: any) {
+      if (err.code === 'auth/operation-not-allowed') {
+        setError('Email/Password login is not enabled in Firebase Console.');
+        toast.error('Email/Password login is not enabled');
+      } else {
+        setError(err.message || 'Activation failed. Please try again.');
+        toast.error(err.message || 'Activation failed');
+      }
+    } finally {
+      if (tempApp) {
+        try {
+          await deleteApp(tempApp);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+      setLoading(false);
+    }
+  };
+
+  const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
+  const passwordsMismatch = confirmPassword.length > 0 && password !== confirmPassword;
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-[#081529] via-[#0f2942] to-[#0b3b49] p-4 font-sans select-none relative">
@@ -211,80 +397,268 @@ export default function Login() {
           </div>
         </div>
 
-        {/* Right Column: Login Form Panel */}
+        {/* Right Column: Login & First-Time Activation Form Panel */}
         <div className="md:w-1/2 p-8 flex flex-col justify-center bg-white">
-          <div className="text-center mb-6 flex flex-col items-center">
+          <div className="text-center mb-5 flex flex-col items-center">
             <img 
               src={logoUrl} 
               alt="Global Software Logo" 
-              className="h-16 w-16 object-contain rounded-full border-2 border-amber-400 bg-white shadow-md mb-3 animate-in zoom-in-75 duration-300"
+              className="h-14 w-14 object-contain rounded-full border-2 border-amber-400 bg-white shadow-md mb-2.5 animate-in zoom-in-75 duration-300"
               referrerPolicy="no-referrer"
             />
-            <h2 className="text-base font-extrabold text-[#0f2942] uppercase tracking-wider">{t('login')} to Account</h2>
-            <div className="text-[11px] text-slate-500 mt-1.5">
+            <h2 className="text-base font-extrabold text-[#0f2942] uppercase tracking-wider">
+              {mode === 'activate' ? 'Activate Your Account' : `${t('login')} to Account`}
+            </h2>
+            <div className="text-[11px] text-slate-500 mt-1">
               © Global Software | <a href="mailto:patelmunaf90@gmail.com" className="text-blue-600 font-semibold hover:underline">patelmunaf90@gmail.com</a>
             </div>
-            <p className="text-blue-700 mt-3 bg-blue-50 px-3 py-1 rounded-lg border border-blue-200 uppercase font-bold text-[10px] tracking-wide">{t('welcome')}</p>
+            <p className="text-blue-700 mt-2.5 bg-blue-50 px-3 py-1 rounded-lg border border-blue-200 uppercase font-bold text-[10px] tracking-wide">
+              {mode === 'activate' ? 'First-Time User Activation' : t('welcome')}
+            </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">
-                {t('email')}
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
-                  placeholder="administrator@company.com"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
-                  placeholder="••••••••"
-                />
-              </div>
-            </div>
-
-            {error && (
-              <div className="p-3 bg-rose-50 text-rose-700 text-xs rounded-lg border border-rose-200 font-medium">
-                {error}
-              </div>
-            )}
-
+          {/* Mode Switcher */}
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 mb-5">
             <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 text-xs uppercase tracking-wider shadow-md cursor-pointer"
+              type="button"
+              onClick={() => switchMode('login')}
+              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                mode === 'login'
+                  ? 'bg-white text-[#0f2942] shadow-sm border border-slate-200'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
             >
-              {loading ? (
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-              ) : (
-                <>
-                  <LogIn size={15} />
-                  <span>{t('login')}</span>
-                </>
-              )}
+              <LogIn size={13} />
+              <span>Sign In</span>
             </button>
-          </form>
+            <button
+              type="button"
+              onClick={() => switchMode('activate')}
+              className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                mode === 'activate'
+                  ? 'bg-amber-500 text-white shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <KeyRound size={13} />
+              <span>First-Time Activation</span>
+            </button>
+          </div>
 
+          {mode === 'login' ? (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">
+                  {t('email')}
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                    placeholder="administrator@company.com"
+                  />
+                </div>
+              </div>
 
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full pl-9 pr-9 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                    placeholder="••••••••"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    tabIndex={-1}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <div className="p-3 bg-rose-50 text-rose-700 text-xs rounded-lg border border-rose-200 font-medium">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 text-xs uppercase tracking-wider shadow-md cursor-pointer disabled:opacity-60"
+              >
+                {loading ? (
+                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                ) : (
+                  <>
+                    <LogIn size={15} />
+                    <span>{t('login')}</span>
+                  </>
+                )}
+              </button>
+
+              <div className="pt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => switchMode('activate')}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:text-amber-800 hover:underline cursor-pointer"
+                >
+                  <KeyRound size={12} />
+                  <span>Have an Activation Key? Activate account</span>
+                  <ArrowRight size={12} />
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleActivateAccount} className="space-y-3.5">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">
+                  Activation Key
+                </label>
+                <div className="relative">
+                  <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-500" size={15} />
+                  <input
+                    type="text"
+                    required
+                    value={activationKey}
+                    onChange={(e) => setActivationKey(e.target.value.toUpperCase())}
+                    className="w-full pl-9 pr-3 py-2 bg-amber-50/50 border border-amber-300 text-slate-900 rounded-lg text-xs font-mono font-bold tracking-wider uppercase outline-none focus:bg-white focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20 transition-all"
+                    placeholder="GS-XXXX-XXXX-XXXX"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">
+                  Email ID (User ID)
+                </label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                    placeholder="assigned@company.com"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">
+                  Create Password
+                </label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full pl-9 pr-9 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                    placeholder="Minimum 6 characters"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    tabIndex={-1}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">
+                    Retype Password
+                  </label>
+                  {passwordsMatch && (
+                    <span className="text-[10px] font-bold text-emerald-600">Passwords match</span>
+                  )}
+                  {passwordsMismatch && (
+                    <span className="text-[10px] font-bold text-rose-600">Passwords do not match</span>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className={`w-full pl-9 pr-9 py-2 bg-slate-50 border text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white transition-all ${
+                      passwordsMismatch
+                        ? 'border-rose-400 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20'
+                        : passwordsMatch
+                        ? 'border-emerald-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20'
+                        : 'border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20'
+                    }`}
+                    placeholder="Re-enter password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    tabIndex={-1}
+                    aria-label={showConfirmPassword ? 'Hide retyped password' : 'Show retyped password'}
+                  >
+                    {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <div className="p-3 bg-rose-50 text-rose-700 text-xs rounded-lg border border-rose-200 font-medium">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-bold py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 text-xs uppercase tracking-wider shadow-md cursor-pointer disabled:opacity-60"
+              >
+                {loading ? (
+                  <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                ) : (
+                  <>
+                    <CheckCircle2 size={15} />
+                    <span>Complete Activation &amp; Login</span>
+                  </>
+                )}
+              </button>
+
+              <div className="pt-1 text-center">
+                <button
+                  type="button"
+                  onClick={() => switchMode('login')}
+                  className="text-[11px] font-bold text-slate-500 hover:text-[#0f2942] hover:underline cursor-pointer"
+                >
+                  Already activated? Back to Sign In
+                </button>
+              </div>
+            </form>
+          )}
         </div>
 
       </div>

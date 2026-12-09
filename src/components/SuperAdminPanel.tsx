@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Users, Receipt, CreditCard, LogOut, Search, 
+  Users, Receipt, LogOut, Search, 
   Trash2, ShieldCheck, ShieldAlert, Sparkles, RefreshCw, KeyRound, 
-  UserPlus, Check, X, Edit3, Save, Eye, EyeOff, Key, UserCheck, ShieldClose
+  UserPlus, Check, X, Edit3, Eye, EyeOff, Key, UserCheck, ShieldClose, Copy, Clock, Ban
 } from 'lucide-react';
 import { 
   collection, onSnapshot, doc, deleteDoc, updateDoc, setDoc,
@@ -11,8 +11,16 @@ import {
 import { db, auth, firebaseConfig } from '../firebase';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword } from 'firebase/auth';
+import { ActivationKeyRecord } from '../types';
 import { toast } from 'sonner';
-import { motion } from 'motion/react';
+
+const generateSecureActivationKey = () => {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(12);
+  window.crypto.getRandomValues(bytes);
+  const raw = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+  return `GS-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+};
 
 interface SuperAdminPanelProps {
   user: {
@@ -25,15 +33,20 @@ interface SuperAdminPanelProps {
 
 export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdminPanelProps) {
   const [usersList, setUsersList] = useState<any[]>([]);
+  const [activationKeys, setActivationKeys] = useState<ActivationKeyRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [userSearch, setUserSearch] = useState('');
 
-  // New User Form State
+  // Access Creation Mode & Form State
+  const [accessMode, setAccessMode] = useState<'activation_key' | 'direct_password'>('activation_key');
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
   const [newRole, setNewRole] = useState<'admin' | 'staff'>('staff');
+  const [newActivationKey, setNewActivationKey] = useState(() => generateSecureActivationKey());
+  const [lastIssuedKey, setLastIssuedKey] = useState<ActivationKeyRecord | null>(null);
+  const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [creatingUser, setCreatingUser] = useState(false);
 
@@ -67,8 +80,20 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
       }
     );
 
+    const unsubscribeKeys = onSnapshot(
+      query(collection(db, 'activation_keys'), orderBy('createdAt', 'desc')),
+      (snapshot) => {
+        const keys = snapshot.docs.map(d => ({ id: d.id, ...(d.data() as Omit<ActivationKeyRecord, 'id'>) }));
+        setActivationKeys(keys);
+      },
+      (err) => {
+        console.error('Error fetching activation keys:', err);
+      }
+    );
+
     return () => {
       unsubscribeUsers();
+      unsubscribeKeys();
     };
   }, []);
 
@@ -90,7 +115,101 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
     }
   };
 
-  // Generate a random strong password for easy entry
+  const handleCopyText = async (text: string, id: string, label = 'Activation Key') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKeyId(id);
+      toast.success(`${label} copied to clipboard`);
+      setTimeout(() => setCopiedKeyId((prev) => (prev === id ? null : prev)), 2000);
+    } catch {
+      toast.error('Could not copy automatically. Please select and copy manually.');
+    }
+  };
+
+  // Issue an Activation Key for first-time Login Page activation
+  const handleIssueActivationKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = newEmail.toLowerCase().trim();
+    const cleanName = newDisplayName.trim();
+    const normalizedKey = newActivationKey.trim().toUpperCase();
+
+    if (!cleanName || !cleanEmail || !normalizedKey) {
+      toast.error('Please enter Customer Name, Email ID, and Activation Key');
+      return;
+    }
+    if (normalizedKey.length < 6) {
+      toast.error('Activation Key must be at least 6 characters');
+      return;
+    }
+
+    const existingUser = usersList.find((u) => (u.email || '').toLowerCase().trim() === cleanEmail);
+    if (existingUser) {
+      toast.error(`Account [${cleanEmail}] already exists in Customer Registries.`);
+      return;
+    }
+
+    setCreatingUser(true);
+    try {
+      // Revoke any older pending keys for the same email so only the newest key stays active
+      const oldPending = activationKeys.filter(
+        (k) => (k.email || '').toLowerCase().trim() === cleanEmail && k.status === 'pending' && k.activationKey !== normalizedKey
+      );
+      await Promise.all(
+        oldPending.map((k) =>
+          updateDoc(doc(db, 'activation_keys', k.id || k.activationKey), { status: 'revoked' })
+        )
+      );
+
+      const payload: Omit<ActivationKeyRecord, 'id'> = {
+        activationKey: normalizedKey,
+        email: cleanEmail,
+        displayName: cleanName,
+        role: newRole,
+        status: 'pending',
+        createdBy: user.email,
+        createdAt: new Date().toISOString()
+      };
+
+      await setDoc(doc(db, 'activation_keys', normalizedKey), payload);
+      setLastIssuedKey({ id: normalizedKey, ...payload });
+      toast.success(`Activation Key ${normalizedKey} generated for ${cleanEmail}`);
+
+      setNewEmail('');
+      setNewDisplayName('');
+      setNewRole('staff');
+      setNewActivationKey(generateSecureActivationKey());
+    } catch (err: any) {
+      console.error('Error generating activation key:', err);
+      toast.error('Failed to generate activation key: ' + err.message);
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleRevokeKey = async (keyRecord: ActivationKeyRecord) => {
+    try {
+      await updateDoc(doc(db, 'activation_keys', keyRecord.id || keyRecord.activationKey), {
+        status: 'revoked'
+      });
+      toast.success(`Revoked activation key ${keyRecord.activationKey}`);
+    } catch (err: any) {
+      toast.error('Failed to revoke key: ' + err.message);
+    }
+  };
+
+  const handleDeleteKeyRecord = async (keyRecord: ActivationKeyRecord) => {
+    try {
+      await deleteDoc(doc(db, 'activation_keys', keyRecord.id || keyRecord.activationKey));
+      if (lastIssuedKey?.activationKey === keyRecord.activationKey) {
+        setLastIssuedKey(null);
+      }
+      toast.success('Activation key entry removed');
+    } catch (err: any) {
+      toast.error('Failed to delete key: ' + err.message);
+    }
+  };
+
+  // Generate a random strong password for easy entry (Direct Password fallback)
   const handleAutoGeneratePassword = () => {
     const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%&*';
     let generated = '';
@@ -306,6 +425,14 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
       // 2. Delete user's profile document from Firestore 'users' collection
       await deleteDoc(doc(db, 'users', userId));
 
+      // 2b. Remove any activation keys tied to this email
+      const matchingKeys = activationKeys.filter(
+        (k) => (k.email || '').toLowerCase().trim() === userEmail.toLowerCase().trim()
+      );
+      await Promise.all(
+        matchingKeys.map((k) => deleteDoc(doc(db, 'activation_keys', k.id || k.activationKey)).catch(() => {}))
+      );
+
       // 3. Delete the user from Firebase Authentication gracefully (could be restricted by Cloud API permissions)
       let authRegistryCleared = true;
       try {
@@ -374,8 +501,15 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
     .filter(u => u.email !== 'patelmunaf90@gmail.com')
     .filter(u => 
       (u.displayName || '').toLowerCase().includes(userSearch.toLowerCase()) ||
-      (u.email || '').toLowerCase().includes(userSearch.toLowerCase())
+      (u.email || '').toLowerCase().includes(userSearch.toLowerCase()) ||
+      (u.activationKey || '').toLowerCase().includes(userSearch.toLowerCase())
     );
+
+  const filteredKeys = activationKeys.filter(k =>
+    (k.displayName || '').toLowerCase().includes(userSearch.toLowerCase()) ||
+    (k.email || '').toLowerCase().includes(userSearch.toLowerCase()) ||
+    (k.activationKey || '').toLowerCase().includes(userSearch.toLowerCase())
+  );
 
   const activeCount = usersList
     .filter(u => u.email !== 'patelmunaf90@gmail.com')
@@ -384,6 +518,8 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
   const suspendedCount = usersList
     .filter(u => u.email !== 'patelmunaf90@gmail.com')
     .filter(u => u.suspended).length;
+
+  const pendingKeysCount = activationKeys.filter(k => k.status === 'pending').length;
 
   return (
     <div className="min-h-screen bg-[#e8eef5] font-sans p-4 md:p-8 text-slate-800">
@@ -465,7 +601,7 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
       )}
 
       {/* Overview Stats Bento Widgets */}
-      <div className="max-w-7xl mx-auto grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+      <div className="max-w-7xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <div className="bg-white p-5 rounded-xl border border-slate-200 border-t-4 border-t-blue-600 flex items-center justify-between shadow-sm">
           <div>
             <span className="text-[11px] text-blue-600 uppercase font-bold tracking-wider">Total Registered Users</span>
@@ -474,6 +610,17 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
           </div>
           <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
             <Users size={24} />
+          </div>
+        </div>
+
+        <div className="bg-white p-5 rounded-xl border border-slate-200 border-t-4 border-t-amber-500 flex items-center justify-between shadow-sm">
+          <div>
+            <span className="text-[11px] text-amber-700 uppercase font-bold tracking-wider">Pending Activation Keys</span>
+            <h2 className="text-2xl font-extrabold text-amber-700 mt-1 tabular-nums">{loading ? '...' : pendingKeysCount}</h2>
+            <p className="text-[11px] text-slate-500 mt-0.5">Awaiting first-time user setup</p>
+          </div>
+          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
+            <KeyRound size={24} />
           </div>
         </div>
 
@@ -501,134 +648,380 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
       </div>
 
       {/* Main Structural Layout: Form (Left) vs Listing Catalog (Right) */}
-      <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         
-        {/* LEFT COLUMN: Customer Registration Room */}
+        {/* LEFT COLUMN: Grant New Access & Generate Activation Key */}
         <div className="lg:col-span-4 bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between h-fit">
           <div>
-            <div className="flex items-center space-x-2 text-[#0f2942] mb-5 pb-3 border-b border-slate-100">
+            <div className="flex items-center space-x-2 text-[#0f2942] mb-4 pb-3 border-b border-slate-100">
               <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
-                <UserPlus size={18} />
+                <KeyRound size={18} />
               </div>
-              <h2 className="text-sm font-extrabold uppercase tracking-wider">Register New Customer</h2>
+              <div>
+                <h2 className="text-sm font-extrabold uppercase tracking-wider">Grant New Access</h2>
+                <p className="text-[10px] text-slate-500">Issue Activation Key or Direct Account</p>
+              </div>
             </div>
 
-            <form onSubmit={handleCreateUser} className="space-y-4">
-              {/* Name Field */}
-              <div>
-                <label className="block text-[11px] text-slate-600 font-bold uppercase mb-1">Company / Customer Name</label>
-                <input 
-                  type="text"
-                  required
-                  placeholder="e.g. Acme Corp Ltd"
-                  value={newDisplayName}
-                  onChange={(e) => setNewDisplayName(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
-                />
-              </div>
-
-              {/* Email / ID Field */}
-              <div>
-                <label className="block text-[11px] text-slate-600 font-bold uppercase mb-1">Email (Login User ID)</label>
-                <input 
-                  type="email"
-                  required
-                  placeholder="customer@email.com"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono bg-white text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
-                />
-              </div>
-
-              {/* Password Field */}
-              <div>
-                <div className="flex justify-between items-center mb-1">
-                  <label className="block text-[11px] text-slate-600 font-bold uppercase">Password</label>
-                  <button 
-                    type="button"
-                    onClick={handleAutoGeneratePassword}
-                    className="text-[10px] text-blue-600 hover:underline font-bold flex items-center gap-1 uppercase cursor-pointer"
-                  >
-                    <Key size={10} /> Auto-Generate
-                  </button>
-                </div>
-                <div className="relative">
-                  <input 
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    placeholder="Enter min. 6 chars"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full border border-slate-300 rounded-lg pl-3 pr-10 py-2 text-xs font-mono bg-white text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none"
-                  >
-                    {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Account Role Field */}
-              <div>
-                <label className="block text-[11px] text-slate-600 font-bold uppercase mb-1">Assigned Role</label>
-                <select 
-                  value={newRole}
-                  onChange={(e) => setNewRole(e.target.value as 'admin' | 'staff')}
-                  className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white text-slate-800 outline-none focus:border-blue-600"
-                >
-                  <option value="staff">Staff Assistant (Standard)</option>
-                  <option value="admin">Administrator (Complete Org Control)</option>
-                </select>
-              </div>
-
-              {/* Submit Registration */}
+            {/* Mode Switcher */}
+            <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg mb-4 text-[11px] font-bold">
               <button
-                type="submit"
-                disabled={creatingUser}
-                className="w-full mt-2 bg-gradient-to-r from-[#0f2942] to-blue-700 hover:from-[#163d66] hover:to-blue-600 text-amber-300 py-2.5 px-4 rounded-xl font-bold uppercase tracking-wider text-xs shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                type="button"
+                onClick={() => setAccessMode('activation_key')}
+                className={`py-1.5 px-2 rounded-md transition-all cursor-pointer ${
+                  accessMode === 'activation_key'
+                    ? 'bg-[#0f2942] text-amber-300 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                {creatingUser ? (
-                  <>
-                    <RefreshCw size={14} className="animate-spin" />
-                    Registering Account...
-                  </>
-                ) : (
-                  <>
-                    <UserPlus size={14} />
-                    Register Customer
-                  </>
-                )}
+                Activation Key
               </button>
+              <button
+                type="button"
+                onClick={() => setAccessMode('direct_password')}
+                className={`py-1.5 px-2 rounded-md transition-all cursor-pointer ${
+                  accessMode === 'direct_password'
+                    ? 'bg-[#0f2942] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Direct Password
+              </button>
+            </div>
 
-              {emailInUseDetails && (
-                <div className="mt-4 p-3 bg-rose-50 border border-rose-200 rounded-xl animate-in fade-in duration-200">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-rose-800 block">Email Already In Auth Registry</span>
-                  <p className="text-[11px] text-rose-700 mt-1">
-                    The email <strong>{emailInUseDetails.email}</strong> is locked in Firebase Auth. To force clean the login record and register as a fresh ID, click the button below:
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleForceCleanAndRegister}
-                    className="w-full mt-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold py-1.5 px-3 rounded-lg text-[10px] uppercase tracking-wider transition-all"
-                  >
-                    Force Re-register
-                  </button>
+            {accessMode === 'activation_key' ? (
+              <form onSubmit={handleIssueActivationKey} className="space-y-4">
+                <div>
+                  <label className="block text-[11px] text-slate-600 font-bold uppercase mb-1">Company / Customer Name</label>
+                  <input 
+                    type="text"
+                    required
+                    placeholder="e.g. Acme Corp Ltd"
+                    value={newDisplayName}
+                    onChange={(e) => setNewDisplayName(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                  />
                 </div>
-              )}
-            </form>
+
+                <div>
+                  <label className="block text-[11px] text-slate-600 font-bold uppercase mb-1">Email (Login User ID)</label>
+                  <input 
+                    type="email"
+                    required
+                    placeholder="customer@email.com"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono bg-white text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-600 font-bold uppercase mb-1">Assigned Role</label>
+                  <select 
+                    value={newRole}
+                    onChange={(e) => setNewRole(e.target.value as 'admin' | 'staff')}
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white text-slate-800 outline-none focus:border-blue-600"
+                  >
+                    <option value="staff">Staff Assistant (Standard)</option>
+                    <option value="admin">Administrator (Complete Org Control)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="block text-[11px] text-slate-600 font-bold uppercase">Activation Key</label>
+                    <button 
+                      type="button"
+                      onClick={() => setNewActivationKey(generateSecureActivationKey())}
+                      className="text-[10px] text-blue-600 hover:underline font-bold flex items-center gap-1 uppercase cursor-pointer"
+                    >
+                      <RefreshCw size={10} /> Regenerate
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input 
+                      type="text"
+                      required
+                      value={newActivationKey}
+                      onChange={(e) => setNewActivationKey(e.target.value.toUpperCase())}
+                      className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono font-extrabold tracking-wider bg-amber-50/60 text-[#0f2942] outline-none focus:border-blue-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText(newActivationKey, 'form-key')}
+                      className="p-2 border border-slate-300 bg-slate-50 hover:bg-slate-100 rounded-lg text-slate-700 cursor-pointer"
+                      title="Copy Activation Key"
+                    >
+                      {copiedKeyId === 'form-key' ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={creatingUser}
+                  className="w-full mt-2 bg-gradient-to-r from-[#0f2942] to-blue-700 hover:from-[#163d66] hover:to-blue-600 text-amber-300 py-2.5 px-4 rounded-xl font-bold uppercase tracking-wider text-xs shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
+                >
+                  {creatingUser ? (
+                    <>
+                      <RefreshCw size={14} className="animate-spin" />
+                      Generating Key...
+                    </>
+                  ) : (
+                    <>
+                      <KeyRound size={14} />
+                      Generate Key &amp; Grant Access
+                    </>
+                  )}
+                </button>
+
+                {lastIssuedKey && (
+                  <div className="mt-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800">Key Generated Ready to Share</span>
+                      <span className="text-[10px] font-bold text-emerald-700 uppercase">{lastIssuedKey.role}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-700">
+                      <div>User ID: <strong className="font-mono text-slate-900">{lastIssuedKey.email}</strong></div>
+                      <div className="mt-1 bg-white border border-emerald-300 rounded-lg px-3 py-2 font-mono font-black text-sm tracking-widest text-[#0f2942] select-all text-center">
+                        {lastIssuedKey.activationKey}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText(lastIssuedKey.activationKey, 'last-key-only')}
+                        className="py-1.5 px-2 bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 rounded-lg text-[10px] font-bold uppercase flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        {copiedKeyId === 'last-key-only' ? <Check size={12} /> : <Copy size={12} />}
+                        <span>Copy Key</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyText(
+                            `Smart Accounting Login Activation\nUser ID (Email): ${lastIssuedKey.email}\nActivation Key: ${lastIssuedKey.activationKey}\nSteps: Open Login Page -> Click "First-Time Activation" -> Enter Key, Email ID, Password & Retype Password.`,
+                            'last-key-full',
+                            'Access invite details'
+                          )
+                        }
+                        className="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold uppercase flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        {copiedKeyId === 'last-key-full' ? <Check size={12} /> : <Copy size={12} />}
+                        <span>Copy Invite</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </form>
+            ) : (
+              <form onSubmit={handleCreateUser} className="space-y-4">
+                <div>
+                  <label className="block text-[11px] text-slate-600 font-bold uppercase mb-1">Company / Customer Name</label>
+                  <input 
+                    type="text"
+                    required
+                    placeholder="e.g. Acme Corp Ltd"
+                    value={newDisplayName}
+                    onChange={(e) => setNewDisplayName(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs bg-white text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-600 font-bold uppercase mb-1">Email (Login User ID)</label>
+                  <input 
+                    type="email"
+                    required
+                    placeholder="customer@email.com"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 text-xs font-mono bg-white text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="block text-[11px] text-slate-600 font-bold uppercase">Password</label>
+                    <button 
+                      type="button"
+                      onClick={handleAutoGeneratePassword}
+                      className="text-[10px] text-blue-600 hover:underline font-bold flex items-center gap-1 uppercase cursor-pointer"
+                    >
+                      <Key size={10} /> Auto-Generate
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input 
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      placeholder="Enter min. 6 chars"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg pl-3 pr-10 py-2 text-xs font-mono bg-white text-slate-800 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 focus:outline-none"
+                    >
+                      {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-slate-600 font-bold uppercase mb-1">Assigned Role</label>
+                  <select 
+                    value={newRole}
+                    onChange={(e) => setNewRole(e.target.value as 'admin' | 'staff')}
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white text-slate-800 outline-none focus:border-blue-600"
+                  >
+                    <option value="staff">Staff Assistant (Standard)</option>
+                    <option value="admin">Administrator (Complete Org Control)</option>
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={creatingUser}
+                  className="w-full mt-2 bg-gradient-to-r from-[#0f2942] to-blue-700 hover:from-[#163d66] hover:to-blue-600 text-amber-300 py-2.5 px-4 rounded-xl font-bold uppercase tracking-wider text-xs shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {creatingUser ? (
+                    <>
+                      <RefreshCw size={14} className="animate-spin" />
+                      Registering Account...
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus size={14} />
+                      Register Customer
+                    </>
+                  )}
+                </button>
+
+                {emailInUseDetails && (
+                  <div className="mt-4 p-3 bg-rose-50 border border-rose-200 rounded-xl animate-in fade-in duration-200">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-rose-800 block">Email Already In Auth Registry</span>
+                    <p className="text-[11px] text-rose-700 mt-1">
+                      The email <strong>{emailInUseDetails.email}</strong> is locked in Firebase Auth. To force clean the login record and register as a fresh ID, click the button below:
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleForceCleanAndRegister}
+                      className="w-full mt-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold py-1.5 px-3 rounded-lg text-[10px] uppercase tracking-wider transition-all"
+                    >
+                      Force Re-register
+                    </button>
+                  </div>
+                )}
+              </form>
+            )}
           </div>
 
-          <div className="mt-8 bg-slate-50 border border-slate-200 rounded-xl p-4 text-[11px] text-slate-600 space-y-1.5">
-            <span className="font-bold text-[#0f2942] uppercase block">Super Admin Quick Guideline:</span>
-            <p>New customers are created as Suspended by default. Click <strong>Activate</strong> in the customer registry to grant login access.</p>
+          <div className="mt-6 bg-slate-50 border border-slate-200 rounded-xl p-4 text-[11px] text-slate-600 space-y-1.5">
+            <span className="font-bold text-[#0f2942] uppercase block">Activation Flow Guide:</span>
+            <p>1. Generate an <strong>Activation Key</strong> for the customer email.</p>
+            <p>2. Customer opens Login page &rarr; <strong>First-Time Activation</strong>, enters Key, Email ID, Password &amp; Retype Password to activate their account.</p>
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Customers Catalog Listing with Action controls */}
-        <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        {/* RIGHT COLUMN: Activation Keys & Customers Catalog Listing */}
+        <div className="lg:col-span-8 space-y-6">
+          {/* Issued Activation Keys Table */}
+          {activationKeys.length > 0 && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+              <div className="border-b border-slate-200 flex flex-col sm:flex-row justify-between sm:items-center bg-slate-50 p-4 gap-2">
+                <div>
+                  <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0f2942] flex items-center gap-1.5">
+                    <KeyRound size={14} className="text-amber-600" />
+                    Issued Activation Keys ({filteredKeys.length})
+                  </h2>
+                  <p className="text-[11px] text-slate-500 mt-0.5">Share pending keys with customers for first-time ID &amp; password setup</p>
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#0f2942] text-white uppercase text-[10px] font-bold tracking-wider">
+                      <th className="p-3.5">Customer / User ID</th>
+                      <th className="p-3.5">Activation Key</th>
+                      <th className="p-3.5">Role</th>
+                      <th className="p-3.5">Status</th>
+                      <th className="p-3.5 text-center">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredKeys.map((k) => (
+                      <tr key={k.id || k.activationKey} className="even:bg-slate-50/70 hover:bg-blue-50/40">
+                        <td className="p-3.5">
+                          <div className="font-bold text-[#0f2942]">{k.displayName}</div>
+                          <div className="text-[11px] text-slate-500 font-mono">{k.email}</div>
+                        </td>
+                        <td className="p-3.5">
+                          <div className="inline-flex items-center gap-1.5 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md font-mono font-bold text-[#0f2942] tracking-wider">
+                            <span>{k.activationKey}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyText(k.activationKey, k.activationKey)}
+                              className="text-slate-500 hover:text-blue-700 cursor-pointer"
+                              title="Copy Activation Key"
+                            >
+                              {copiedKeyId === k.activationKey ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                            </button>
+                          </div>
+                        </td>
+                        <td className="p-3.5">
+                          <span className="px-2 py-0.5 rounded font-bold uppercase text-[10px] bg-slate-100 text-slate-700 border border-slate-200">
+                            {k.role}
+                          </span>
+                        </td>
+                        <td className="p-3.5">
+                          {k.status === 'pending' ? (
+                            <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 font-bold uppercase text-[9px] tracking-wider rounded-md inline-flex items-center gap-1">
+                              <Clock size={10} /> Pending
+                            </span>
+                          ) : k.status === 'activated' ? (
+                            <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold uppercase text-[9px] tracking-wider rounded-md inline-flex items-center gap-1">
+                              <ShieldCheck size={10} /> Activated
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 font-bold uppercase text-[9px] tracking-wider rounded-md inline-flex items-center gap-1">
+                              <Ban size={10} /> Revoked
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3.5 text-center">
+                          <div className="flex items-center justify-center gap-1.5">
+                            {k.status === 'pending' && (
+                              <button
+                                type="button"
+                                onClick={() => handleRevokeKey(k)}
+                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-md font-bold text-[10px] uppercase cursor-pointer"
+                                title="Revoke pending key"
+                              >
+                                Revoke
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteKeyRecord(k)}
+                              className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-md cursor-pointer"
+                              title="Remove key record"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
           
           <div className="border-b border-slate-200 flex flex-col sm:flex-row justify-between sm:items-center bg-slate-50 p-4 gap-2">
             <div>
@@ -641,7 +1034,7 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={13} />
               <input
                 type="text"
-                placeholder="Search Customers..."
+                placeholder="Search Customers or Keys..."
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
                 className="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
@@ -699,6 +1092,9 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
                                   )}
                                 </div>
                                 <div className="text-[11px] text-slate-500 font-mono mt-0.5">{u.email}</div>
+                                {u.activationKey && (
+                                  <div className="text-[10px] text-emerald-700 font-mono mt-0.5">Key: {u.activationKey}</div>
+                                )}
                               </div>
                             )}
                           </td>
@@ -840,6 +1236,7 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
               </table>
             </div>
           )}
+          </div>
         </div>
       </div>
 
