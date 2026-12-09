@@ -793,35 +793,35 @@ export default function Payroll() {
   };
 
   return (
-    <div className="font-mono text-[#002f3c] space-y-6">
+    <div className="p-6 bg-[#e8eef5] min-h-full font-sans text-slate-800 space-y-6">
       
-      {/* Header */}
-      <div className="border-b-2 border-[#004d5a] pb-3 flex items-center justify-between no-print">
+      {/* Executive Header Banner */}
+      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4 no-print shadow-sm">
         <div>
-          <h1 className="text-base font-black uppercase tracking-widest text-[#004d5a] flex items-center gap-2">
-            <Users size={18} className="text-[#ffcb2b]" />
+          <h1 className="text-lg font-extrabold uppercase tracking-tight text-white flex items-center gap-2.5">
+            <Users size={20} className="text-amber-300" />
             Payroll &amp; Salary Ledger
           </h1>
-          <p className="text-[10px] text-gray-500 font-sans mt-0.5">
-            Create standard Employee profiles, log Attendance cycles, auto-process pay components, and view detailed salary calculations.
+          <p className="text-xs text-sky-200 mt-1">
+            Manage Employee profiles, log Attendance cycles, auto-process pay components, and view detailed salary calculations.
           </p>
         </div>
-        <div className="flex bg-[#e9f2f5] border border-slate-300 p-0.5 rounded text-xs leading-none font-bold">
+        <div className="flex bg-[#0f2942]/80 border border-white/20 p-1 rounded-lg text-xs leading-none font-bold gap-1">
           <button 
             onClick={() => setActiveTab('employees')}
-            className={`px-3 py-1.5 uppercase rounded-sm ${activeTab === 'employees' ? 'bg-[#146e85] text-white' : 'text-slate-600 hover:text-[#146e85]'}`}
+            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer ${activeTab === 'employees' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
           >
             [1] Employees
           </button>
           <button 
             onClick={() => setActiveTab('attendance')}
-            className={`px-3 py-1.5 uppercase rounded-sm ${activeTab === 'attendance' ? 'bg-[#146e85] text-white' : 'text-slate-600 hover:text-[#146e85]'}`}
+            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer ${activeTab === 'attendance' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
           >
             [2] Attendance
           </button>
           <button 
             onClick={() => setActiveTab('generate')}
-            className={`px-3 py-1.5 uppercase rounded-sm ${activeTab === 'generate' ? 'bg-[#146e85] text-white' : 'text-slate-600 hover:text-[#146e85]'}`}
+            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer ${activeTab === 'generate' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
           >
             [3] Process Wages
           </button>
@@ -829,41 +829,41 @@ export default function Payroll() {
       </div>
 
       {loading ? (
-        <div className="text-center py-12 bg-white border border-slate-200">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#146e85] mx-auto"></div>
-          <p className="text-xs text-sans text-slate-500 mt-2">Loading payroll modules...</p>
+        <div className="text-center py-12 bg-white rounded-xl border border-slate-200">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
+          <p className="text-xs text-slate-500 mt-2">Loading payroll modules...</p>
         </div>
       ) : (
         <>
           {/* TAB 1: EMPLOYEES LIST & FORM */}
           {activeTab === 'employees' && (
-            <div className="space-y-6 no-print">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#004d5a] flex items-center gap-1.5 border-b border-dashed border-slate-300 pb-1">
-                  <UsersRound size={15} />
+            <div className="space-y-5 no-print">
+              <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200/80 shadow-sm">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0f2942] flex items-center gap-2">
+                  <UsersRound size={16} className="text-blue-600" />
                   Employee Master Records ({employees.length})
                 </h3>
                 <button
                   onClick={() => setShowEmployeeForm(true)}
-                  className="bg-[#146e85] hover:bg-[#0f5466] text-white px-3.5 py-1.5 text-xs font-bold uppercase inline-flex items-center gap-1.5 shadow-sm"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-bold uppercase inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
-                  <UserPlus size={13} />
+                  <UserPlus size={14} />
                   <span>Create Employee</span>
                 </button>
               </div>
 
               {/* Employee table */}
-              <div className="bg-white border border-slate-200 overflow-hidden shadow-sm">
+              <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-sm">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#e9f2f5] border-b border-slate-300 text-[10px] text-slate-700 uppercase tracking-widest font-bold">
-                      <th className="p-3">ID</th>
-                      <th className="p-3">Employee Name</th>
-                      <th className="p-3">Department</th>
-                      <th className="p-3">Designation</th>
-                      <th className="p-3 text-right">Basic Wages</th>
-                      <th className="p-3">Date of Joining</th>
-                      <th className="p-3 text-center">Actions</th>
+                    <tr className="bg-[#0f2942] text-white text-[11px] uppercase tracking-wider font-bold">
+                      <th className="p-3.5">ID</th>
+                      <th className="p-3.5">Employee Name</th>
+                      <th className="p-3.5">Department</th>
+                      <th className="p-3.5">Designation</th>
+                      <th className="p-3.5 text-right">Basic Wages</th>
+                      <th className="p-3.5">Date of Joining</th>
+                      <th className="p-3.5 text-center">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 text-xs">
@@ -964,15 +964,15 @@ export default function Payroll() {
               </div>
 
               {/* Attendance Table */}
-              <div className="bg-white border border-slate-200 overflow-hidden shadow-sm">
+              <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-sm">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#e9f2f5] border-b border-slate-300 text-[10px] text-slate-700 uppercase tracking-widest font-bold">
-                      <th className="p-3 w-32">Emp ID</th>
-                      <th className="p-3">Employee Name</th>
-                      <th className="p-3 w-40 text-center">Present Days</th>
-                      <th className="p-3 w-40 text-center">Overtime Hours</th>
-                      <th className="p-3">Remarks</th>
+                    <tr className="bg-[#0f2942] text-white text-[11px] uppercase tracking-wider font-bold">
+                      <th className="p-3.5 w-32">Emp ID</th>
+                      <th className="p-3.5">Employee Name</th>
+                      <th className="p-3.5 w-40 text-center">Present Days</th>
+                      <th className="p-3.5 w-40 text-center">Overtime Hours</th>
+                      <th className="p-3.5">Remarks</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 text-xs">
@@ -1186,9 +1186,9 @@ export default function Payroll() {
                         setPayHeadDefaultValue(0);
                         setShowPayHeadsModal(true);
                       }}
-                      className="w-full bg-[#ffcb2b] hover:bg-[#e4b31a] text-slate-900 py-1.5 text-[10px] font-bold uppercase border border-[#e4b31a] flex items-center justify-center gap-1.5 transition-colors shadow-sm animate-pulse-once"
+                      className="w-full bg-amber-500 hover:bg-amber-400 text-[#0f2942] py-2 rounded-lg text-[10px] font-bold uppercase flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
                     >
-                      <span>⚙️ Custom Pay Heads Master</span>
+                      <span>Custom Pay Heads Master</span>
                     </button>
                   </div>
                 </div>
@@ -1197,10 +1197,10 @@ export default function Payroll() {
                 <div className="lg:col-span-3 space-y-6">
                   
                   {/* Wages Calculation Spreadsheet */}
-                  <div className="bg-white border border-slate-200 p-4 shadow-sm space-y-3">
+                  <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-sm space-y-3">
                     <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                       <div>
-                        <h4 className="text-xs font-black uppercase tracking-wider text-[#004d5a] flex items-center gap-1.5">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0f2942] flex items-center gap-1.5">
                           <Grid2X2 size={14} className="text-amber-500" />
                           Wages Calculation Ledger (Interactive Override Sheet)
                         </h4>
@@ -1208,15 +1208,15 @@ export default function Payroll() {
                           Type custom amounts in any cell to configure custom salaries or manually adjust calculation rules.
                         </p>
                       </div>
-                      <span className="bg-[#e9f2f5] border border-cyan-300 text-cyan-800 text-[9px] font-bold px-2 py-0.5 uppercase tracking-wider font-mono">
-                        [Active Voucher Editor]
+                      <span className="bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold px-2.5 py-1 rounded-md uppercase tracking-wider font-mono">
+                        Active Voucher Editor
                       </span>
                     </div>
 
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-[#e9f2f5] border-b border-slate-300 text-[10px] text-slate-700 uppercase tracking-tight font-bold">
+                          <tr className="bg-[#0f2942] text-white text-[10px] uppercase tracking-tight font-bold">
                             <th className="p-2 min-w-[130px]">Employee details</th>
                             <th className="p-2 text-center min-w-[70px]">Attendance</th>
                             <th className="p-2 text-right min-w-[80px]">Basic Earned</th>

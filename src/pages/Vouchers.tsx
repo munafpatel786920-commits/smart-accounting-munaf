@@ -3,17 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { collection, addDoc, doc, updateDoc, increment, deleteDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { updateBalances, calculateLedgerBalances, calculateGodownStock } from '../lib/voucherUtils';
+import { updateBalances, calculateLedgerBalances, calculateGodownStock, calculateProductStocks } from '../lib/voucherUtils';
 import { Voucher, Ledger, Product, VoucherTemplate, Godown, CostCenter, CostCategory } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory, getCountryCurrency, getCountryTaxInfo } from '../constants';
-import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check } from 'lucide-react';
+import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, Layers } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import { toPng } from 'html-to-image';
 import * as XLSX from 'xlsx';
 import VoucherPrint from '../components/VoucherPrint';
 import ShortcutBar from '../components/ShortcutBar';
+import EasyPicker, { EasyPickerOption } from '../components/EasyPicker';
 import { useCompany } from '../contexts/CompanyContext';
 import { dataService, authService } from '../services/dataService';
 import { getNarrationSuggestions } from '../services/geminiService';
@@ -28,6 +29,7 @@ const FLATTENED_OTHER_VOUCHERS = [
   { type: 'Debit Note', category: 'Accounting Vouchers', shortcut: 'Alt+F5', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] },
   { type: 'Stock Journal', category: 'Inventory Vouchers', shortcut: 'Alt+F7', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0, godownId: '', destinationGodownId: '' }] },
   { type: 'Manufacturing Journal', category: 'Inventory Vouchers', shortcut: 'Alt+M', mode: 'Invoice', items: [] },
+  { type: 'Physical Stock', category: 'Inventory Vouchers', shortcut: 'Ctrl+F7', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 0, systemQuantity: 0, rate: 0, amount: 0, godownId: '' }] },
   { type: 'Delivery Note', category: 'Inventory Vouchers', shortcut: 'Alt+F8', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] },
   { type: 'Receipt Note', category: 'Inventory Vouchers', shortcut: 'Alt+F9', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] },
   { type: 'Rejection In', category: 'Inventory Vouchers', shortcut: 'Ctrl+F6', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] },
@@ -129,6 +131,9 @@ export default function Vouchers() {
   const [isChangeModeModalOpen, setIsChangeModeModalOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [viewMode, setViewMode] = useState<'entry' | 'list'>('entry');
+  const [showExtraColumns, setShowExtraColumns] = useState(false);
+  const [showShortcutsGuide, setShowShortcutsGuide] = useState(false);
+  const saveAndPrintRef = useRef(false);
   const [isAiSuggesting, setIsAiSuggesting] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
   const [showAiSuggestions, setShowAiSuggestions] = useState(false);
@@ -283,6 +288,9 @@ export default function Vouchers() {
     } else if (targetType === 'Stock Journal') {
       mode = 'Invoice';
       defaultItems = [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0, godownId: '', destinationGodownId: '' }];
+    } else if (targetType === 'Physical Stock') {
+      mode = 'Invoice';
+      defaultItems = [{ productId: '', productName: '', quantity: 0, systemQuantity: 0, rate: 0, amount: 0, godownId: '' }];
     } else if (targetType === 'Manufacturing Journal') {
       mode = 'Invoice';
       defaultItems = [];
@@ -314,13 +322,13 @@ export default function Vouchers() {
       date: getLocalDateString(),
       voucherNumber: getNextVoucherNumber(targetType),
       ledgerId: '',
-      salesPurchaseLedgerId: defaultLedger,
+      salesPurchaseLedgerId: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(targetType) ? '' : defaultLedger,
       debitLedgerId: '',
       creditLedgerId: '',
       amount: 0,
       taxType: defaultTaxType,
       gstRate: defaultTaxRate,
-      withTax: true,
+      withTax: !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(targetType),
       cgst: 0,
       sgst: 0,
       igst: 0,
@@ -355,15 +363,15 @@ export default function Vouchers() {
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
 
   const getTallyFieldSequence = () => {
-    const seq = [
-      'date',
-      'ledgerId',
-    ];
+    const seq = ['date'];
+    if (!['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(formData.type as string)) {
+      seq.push('ledgerId');
+    }
 
-    if (['Sales Order', 'Purchase Order'].includes(formData.type)) {
+    if (['Sales Order', 'Purchase Order'].includes(formData.type as string)) {
       seq.push('orderNumber');
     }
-    if (['Delivery Note', 'Receipt Note', 'Sales', 'Purchase', 'Rejection In', 'Rejection Out'].includes(formData.type) && formData.mode === 'Invoice') {
+    if (['Delivery Note', 'Receipt Note', 'Sales', 'Purchase', 'Rejection In', 'Rejection Out'].includes(formData.type as string) && formData.mode === 'Invoice') {
       seq.push('referenceOrderNo');
     }
 
@@ -377,7 +385,7 @@ export default function Vouchers() {
       }
       seq.push(`item-name-${idx}`);
       if (formData.mode === 'Invoice') {
-        const localShowSeparateQty = formData.useSeparateQtyColumns !== undefined ? formData.useSeparateQtyColumns : !!activeCompany?.useSeparateQtyColumns;
+        const localShowSeparateQty = (formData.useSeparateQtyColumns !== undefined ? formData.useSeparateQtyColumns : !!activeCompany?.useSeparateQtyColumns) && formData.type !== 'Physical Stock';
         if (localShowSeparateQty) {
           seq.push(`item-actualQty-${idx}`);
           seq.push(`item-billedQty-${idx}`);
@@ -385,7 +393,9 @@ export default function Vouchers() {
           seq.push(`item-quantity-${idx}`);
         }
         seq.push(`item-rate-${idx}`);
-        seq.push(`item-discount-${idx}`);
+        if (formData.type !== 'Physical Stock') {
+          seq.push(`item-discount-${idx}`);
+        }
       }
       seq.push(`item-amount-${idx}`);
     });
@@ -433,7 +443,7 @@ export default function Vouchers() {
     const rate = Number(formData.gstRate) === 0 ? 0 : (formData.gstRate !== undefined ? Number(formData.gstRate) : defaultTaxRate);
     const taxType = formData.taxType || defaultTaxType;
 
-    if (activeCompany?.enableGst !== false && formData.withTax && formData.mode !== 'Double Entry') {
+    if (activeCompany?.enableGst !== false && formData.withTax && formData.mode !== 'Double Entry' && !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(formData.type as string)) {
       if (taxType === 'GST') {
         if (formData.isInterState) {
           igst = (subtotal * rate) / 100;
@@ -498,9 +508,29 @@ export default function Vouchers() {
   const handleEdit = React.useCallback((voucher: Voucher) => {
     setEditingId(voucher.id);
     setIsEditing(true);
-    setFormData(voucher);
+    if (voucher.type === 'Physical Stock' && voucher.items) {
+      const otherVouchers = vouchers.filter(v => v.id !== voucher.id);
+      const godownEnabled = activeCompany?.enableGodowns !== false;
+      const updatedItems = voucher.items.map((it: any) => {
+        const prod = products.find(p => p.id === it.productId);
+        if (!prod) return it;
+        const bookQty = godownEnabled
+          ? calculateGodownStock(prod.id!, it.godownId || 'Main Location', otherVouchers, prod.openingStock || 0, godowns)
+          : (calculateProductStocks(products, otherVouchers, godowns)[prod.id!] ?? (Number(prod.stockQuantity) || 0));
+        return { ...it, systemQuantity: bookQty };
+      });
+      setFormData({ ...voucher, items: updatedItems });
+    } else {
+      setFormData(voucher);
+    }
+    setShowExtraColumns(Boolean(
+      voucher.referenceOrderNo ||
+      voucher.orderNumber ||
+      voucher.useSeparateQtyColumns ||
+      voucher.items?.some((i: any) => i.batchNumber || i.manufacturingDate || i.expiryDate || i.godownId)
+    ));
     setViewMode('entry');
-  }, []);
+  }, [vouchers, products, godowns, activeCompany?.enableGodowns]);
 
   const handleDelete = React.useCallback((voucher: Voucher) => {
     console.log('handleDelete called for voucher:', voucher.id);
@@ -672,40 +702,6 @@ export default function Vouchers() {
     } catch (err: any) {
       console.error('Error creating Sales ledger:', err);
       toast.error('Failed to create Sales ledger: ' + err.message);
-    }
-  };
-
-  // 1-Click creation of sample stock items if company has no products
-  const handleCreateSampleProducts = async () => {
-    if (!activeCompany?.id) return;
-    const uid = auth.currentUser?.uid || authService.getUser()?.uid || 'user';
-    try {
-      const samples = [
-        { name: 'Stock Item A', unit: 'Pcs', purchasePrice: 500, salesPrice: 750, stockQuantity: 50, openingStock: 50, hsnCode: '8471', gstRate: 18, decimalPlaces: 0 },
-        { name: 'Stock Item B', unit: 'Pcs', purchasePrice: 1200, salesPrice: 1600, stockQuantity: 30, openingStock: 30, hsnCode: '8473', gstRate: 18, decimalPlaces: 0 },
-        { name: 'Raw Material X', unit: 'Kgs', purchasePrice: 150, salesPrice: 200, stockQuantity: 100, openingStock: 100, hsnCode: '2710', gstRate: 18, decimalPlaces: 0 }
-      ];
-
-      const createdItems: Product[] = [];
-      for (const sample of samples) {
-        const productData = {
-          ...sample,
-          companyId: activeCompany.id,
-          createdBy: uid,
-          createdAt: new Date().toISOString()
-        };
-        const res = await dataService.addDocument('products', productData);
-        createdItems.push({ ...productData, id: res.id } as Product);
-      }
-
-      setProducts(prev => [...prev, ...createdItems]);
-      if (createdItems.length > 0) {
-        updateItem(0, 'productId', createdItems[0].id);
-      }
-      toast.success('3 Sample Stock Items banaye gaye aur pehla item select ho gaya!');
-    } catch (err: any) {
-      console.error('Error creating sample products:', err);
-      toast.error('Failed to create sample products: ' + err.message);
     }
   };
 
@@ -959,7 +955,10 @@ export default function Vouchers() {
               type: target.type as any,
               mode: target.mode as any,
               voucherNumber: getNextVoucherNumber(target.type),
-              items: target.items
+              ledgerId: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(target.type) ? '' : prev.ledgerId,
+              salesPurchaseLedgerId: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(target.type) ? '' : prev.salesPurchaseLedgerId,
+              withTax: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(target.type) ? false : prev.withTax,
+              items: target.items.map(i => ({ ...i }))
             }));
             setIsOtherVouchersOpen(false);
             setOtherVoucherSearch('');
@@ -1198,7 +1197,31 @@ export default function Vouchers() {
 
         if (e.altKey && e.key === 'F7') {
           e.preventDefault();
-          setFormData(prev => ({ ...prev, type: 'Stock Journal', mode: 'Invoice', voucherNumber: getNextVoucherNumber('Stock Journal'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0, godownId: '', destinationGodownId: '' }] }));
+          setFormData(prev => ({
+            ...prev,
+            type: 'Stock Journal',
+            mode: 'Invoice',
+            ledgerId: '',
+            salesPurchaseLedgerId: '',
+            withTax: false,
+            voucherNumber: getNextVoucherNumber('Stock Journal'),
+            items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0, godownId: '', destinationGodownId: '' }]
+          }));
+          return;
+        }
+
+        if (e.ctrlKey && e.key === 'F7') {
+          e.preventDefault();
+          setFormData(prev => ({
+            ...prev,
+            type: 'Physical Stock',
+            mode: 'Invoice',
+            ledgerId: '',
+            salesPurchaseLedgerId: '',
+            withTax: false,
+            voucherNumber: getNextVoucherNumber('Physical Stock'),
+            items: [{ productId: '', productName: '', quantity: 0, systemQuantity: 0, rate: 0, amount: 0, godownId: '' }]
+          }));
           return;
         }
         
@@ -1429,8 +1452,24 @@ export default function Vouchers() {
 
     try {
       const shouldSkip = isBillFulfillingNote(formData);
+      const normalizedItems = (formData.items || []).map((item: any) => ({
+        ...item,
+        ...(item.quantity !== undefined ? { quantity: Number(item.quantity) || 0 } : {}),
+        ...(item.actualQuantity !== undefined ? { actualQuantity: Number(item.actualQuantity) || 0 } : {}),
+        ...(item.billedQuantity !== undefined ? { billedQuantity: Number(item.billedQuantity) || 0 } : {}),
+        ...(item.rate !== undefined ? { rate: Number(item.rate) || 0 } : {}),
+        ...(item.discount !== undefined ? { discount: Number(item.discount) || 0 } : {}),
+        amount: Number(item.amount) || 0
+      }));
+      const normalizedCharges = (formData.additionalCharges || []).map((c: any) => ({
+        ...c,
+        amount: Number(c.amount) || 0
+      }));
       const voucherData: any = {
         ...formData,
+        items: normalizedItems,
+        additionalCharges: normalizedCharges,
+        gstRate: Number(formData.gstRate) || 0,
         skipStockUpdate: shouldSkip,
         createdBy: auth.currentUser.uid,
         companyId: activeCompany.id,
@@ -1444,6 +1483,33 @@ export default function Vouchers() {
         voucherData.cgst = 0;
         voucherData.sgst = 0;
         voucherData.igst = 0;
+      }
+
+      if (formData.type === 'Stock Journal' || formData.type === 'Physical Stock') {
+        const subtotal = normalizedItems.reduce((s: number, i: any) => s + (Number(i.amount) || 0), 0);
+        if (formData.type === 'Physical Stock') {
+          const otherVouchers = isEditing && editingId ? vouchers.filter(v => v.id !== editingId) : vouchers;
+          voucherData.items = normalizedItems.map((it: any) => {
+            const prod = products.find(p => p.id === it.productId);
+            if (!prod) return it;
+            const bookQty = showGodown
+              ? calculateGodownStock(prod.id!, it.godownId || 'Main Location', otherVouchers, prod.openingStock || 0, godowns)
+              : (calculateProductStocks(products, otherVouchers, godowns)[prod.id!] ?? (Number(prod.stockQuantity) || 0));
+            return { ...it, systemQuantity: bookQty };
+          });
+        }
+        voucherData.ledgerId = '';
+        voucherData.salesPurchaseLedgerId = '';
+        voucherData.withTax = false;
+        voucherData.amount = subtotal;
+        voucherData.totalAmount = subtotal;
+        voucherData.cgst = 0;
+        voucherData.sgst = 0;
+        voucherData.igst = 0;
+        voucherData.vatAmount = 0;
+        voucherData.tdsAmount = 0;
+        voucherData.exciseAmount = 0;
+        voucherData.serviceTaxAmount = 0;
       }
 
       if (formData.type === 'Manufacturing Journal') {
@@ -1503,12 +1569,14 @@ export default function Vouchers() {
       }
 
       const isPosSaved = formData.isPos;
+      const shouldPrintAfterSave = Boolean(isPosSaved || saveAndPrintRef.current);
+      saveAndPrintRef.current = false;
       const printedVoucherData = { ...cleanVoucherData, id: savedId };
       const wasEditing = isEditing;
 
       setIsEditing(false);
       setEditingId(null);
-      if (wasEditing) {
+      if (wasEditing && !shouldPrintAfterSave) {
         setViewMode('list');
       }
       
@@ -1524,11 +1592,17 @@ export default function Vouchers() {
         debitLedgerId: '',
         creditLedgerId: '',
         amount: 0,
-        gstRate: 18,
-        withTax: true,
+        gstRate: defaultTaxRate,
+        withTax: !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(prev.type as string),
         narration: '',
-        items: prev.mode === 'Invoice' 
-          ? [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }]
+        items: prev.mode === 'Invoice'
+          ? prev.type === 'Stock Journal'
+            ? [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0, godownId: '', destinationGodownId: '' }]
+            : prev.type === 'Physical Stock'
+              ? [{ productId: '', productName: '', quantity: 0, systemQuantity: 0, rate: 0, amount: 0, godownId: '' }]
+              : prev.type === 'Manufacturing Journal'
+                ? []
+                : [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }]
           : prev.mode === 'Double Entry'
             ? [{ ledgerId: '', amount: 0, type: 'Dr' }]
             : [{ ledgerId: '', amount: 0 }],
@@ -1538,13 +1612,14 @@ export default function Vouchers() {
         referenceVoucherId: ''
       } as any));
       
-      toast.success(wasEditing ? 'Voucher updated successfully' : 'Voucher created successfully');
-      if (isPosSaved) {
+      toast.success(wasEditing ? 'Voucher updated successfully' : 'Voucher saved! Ready for next entry.');
+      if (shouldPrintAfterSave) {
         setPrintingVoucher(printedVoucherData);
         setShowPrintPreview(true);
       }
       setTimeout(() => firstInputRef.current?.focus(), 100);
     } catch (error) {
+      saveAndPrintRef.current = false;
       console.error('Error saving voucher:', error);
       toast.error('Failed to save voucher');
     }
@@ -1711,7 +1786,13 @@ export default function Vouchers() {
   const addItem = () => {
     let newItem: any;
     if (formData.mode === 'Invoice') {
-      newItem = { productId: '', productName: '', quantity: 1, rate: 0, amount: 0 };
+      if (formData.type === 'Stock Journal') {
+        newItem = { productId: '', productName: '', quantity: 1, rate: 0, amount: 0, godownId: '', destinationGodownId: '' };
+      } else if (formData.type === 'Physical Stock') {
+        newItem = { productId: '', productName: '', quantity: 0, systemQuantity: 0, rate: 0, amount: 0, godownId: '' };
+      } else {
+        newItem = { productId: '', productName: '', quantity: 1, rate: 0, amount: 0 };
+      }
     } else if (formData.mode === 'Double Entry') {
       const lastItem = formData.items?.[formData.items.length - 1];
       const nextType = lastItem?.type === 'Dr' ? 'Cr' : 'Dr';
@@ -1758,18 +1839,44 @@ export default function Vouchers() {
     const newItems = [...(formData.items || [])];
     const item = { ...newItems[index], [field]: value };
     
+    const computeBookStock = (product: Product | undefined, godownId?: string) => {
+      if (!product) return 0;
+      const otherVouchers = isEditing && editingId ? vouchers.filter(v => v.id !== editingId) : vouchers;
+      if (showGodown) {
+        return calculateGodownStock(product.id!, godownId || 'Main Location', otherVouchers, product.openingStock || 0, godowns);
+      }
+      const stocksMap = calculateProductStocks(products, otherVouchers, godowns);
+      return stocksMap[product.id!] !== undefined ? stocksMap[product.id!] : (Number(product.stockQuantity) || 0);
+    };
+
     if (field === 'productId') {
       const product = products.find(p => p.id === value);
       if (product) {
         item.productName = product.name;
         item.rate = (formData.type === 'Sales' || formData.type === 'Credit Note') ? product.salesPrice : product.purchasePrice;
-        const qty = item.quantity !== undefined ? Number(item.quantity) : 1;
-        const disc = item.discount !== undefined ? Number(item.discount) : 0;
-        item.quantity = qty;
-        item.actualQuantity = qty;
-        item.billedQuantity = qty;
-        item.discount = disc;
-        item.amount = Number((qty * (item.rate || 0) * (1 - disc / 100)).toFixed(2));
+        if (formData.type === 'Physical Stock') {
+          const bookQty = computeBookStock(product, item.godownId);
+          item.systemQuantity = bookQty;
+          const physQty = item.quantity !== undefined ? Number(item.quantity) : 0;
+          item.quantity = physQty;
+          item.actualQuantity = physQty;
+          item.billedQuantity = physQty;
+          item.discount = 0;
+          item.amount = Number((physQty * (item.rate || 0)).toFixed(2));
+        } else {
+          const qty = item.quantity !== undefined ? Number(item.quantity) : 1;
+          const disc = item.discount !== undefined ? Number(item.discount) : 0;
+          item.quantity = qty;
+          item.actualQuantity = qty;
+          item.billedQuantity = qty;
+          item.discount = disc;
+          item.amount = Number((qty * (item.rate || 0) * (1 - disc / 100)).toFixed(2));
+        }
+      }
+    } else if (field === 'godownId' && formData.type === 'Physical Stock') {
+      const product = products.find(p => p.id === item.productId);
+      if (product) {
+        item.systemQuantity = computeBookStock(product, value);
       }
     } else if (field === 'quantity' || field === 'actualQuantity' || field === 'billedQuantity' || field === 'rate' || field === 'discount') {
       const qty = item.quantity !== undefined ? Number(item.quantity) : 0;
@@ -1804,7 +1911,7 @@ export default function Vouchers() {
         billQty = valQty;
       }
       
-      const calcQty = (formData.useSeparateQtyColumns || activeCompany?.useSeparateQtyColumns) ? billQty : qty;
+      const calcQty = ((formData.useSeparateQtyColumns || activeCompany?.useSeparateQtyColumns) && formData.type !== 'Physical Stock') ? billQty : (item.quantity || 0);
       item.amount = Number((calcQty * rate * (1 - disc / 100)).toFixed(2));
     }
     
@@ -1973,14 +2080,244 @@ export default function Vouchers() {
   const showCostCenters = activeCompany?.enableCostCenters !== false;
   const showGst = activeCompany?.enableGst !== false;
 
+  const isPhysicalStock = formData.type === 'Physical Stock';
+  const effectiveShowSeparateQty = showSeparateQty && !isPhysicalStock;
+  const effectiveShowDiscount = showDiscount && !isPhysicalStock;
+  const effectiveShowGodown = showGodown && (showExtraColumns || formData.type === 'Stock Journal' || formData.type === 'Manufacturing Journal' || isPhysicalStock);
+  const effectiveShowBatch = showBatch && showExtraColumns;
+
   const invoiceTotalCols = 1 + // Item Name
-    (showGodown ? 1 : 0) + // Godown
-    (showGodown && formData.type === 'Stock Journal' ? 1 : 0) + // Dst Godown
-    (showBatch ? 3 : 0) + // Batch, Mfg, Exp
-    (showSeparateQty ? 2 : 1) + // Qty columns
+    (effectiveShowGodown ? 1 : 0) + // Godown
+    (effectiveShowGodown && formData.type === 'Stock Journal' ? 1 : 0) + // Dst Godown
+    (effectiveShowBatch ? 3 : 0) + // Batch, Mfg, Exp
+    (isPhysicalStock ? 3 : (effectiveShowSeparateQty ? 2 : 1)) + // Physical Stock (Book, Physical, Variance) or Qty columns
     1 + // Rate
-    (showDiscount ? 1 : 0) + // Disc %
+    (effectiveShowDiscount ? 1 : 0) + // Disc %
     1; // Amount
+
+  // Contextual plain-English guidance for easy voucher entry
+  const voucherGuide = useMemo(() => {
+    switch (formData.type) {
+      case 'Sales':
+        return {
+          title: 'Sales Invoice',
+          subtitle: 'Select a Customer or Cash, pick items sold, and save.',
+          partyLabel: 'Customer / Buyer',
+          partyPlaceholder: 'Search customer, cash, or bank...',
+          spLabel: 'Sales Ledger',
+          particularsLabel: 'Item / Service Sold',
+          quickNarrations: ['Being goods sold against cash', 'Being credit sales invoice raised', 'Being goods sold & delivered']
+        };
+      case 'Purchase':
+        return {
+          title: 'Purchase Bill',
+          subtitle: 'Select your Supplier or Cash, add purchased items, and save.',
+          partyLabel: 'Supplier / Vendor',
+          partyPlaceholder: 'Search supplier, cash, or bank...',
+          spLabel: 'Purchase Ledger',
+          particularsLabel: 'Item Purchased',
+          quickNarrations: ['Being goods purchased on credit', 'Being stock purchased against cash', 'Being material purchased with bill']
+        };
+      case 'Payment':
+        return {
+          title: 'Payment Entry',
+          subtitle: 'Choose where you paid FROM (Cash/Bank), then add who you paid TO below.',
+          partyLabel: 'Paid From (Cash / Bank)',
+          partyPlaceholder: 'Select Cash or Bank account...',
+          spLabel: '',
+          particularsLabel: 'Paid To (Party / Expense)',
+          quickNarrations: ['Being payment made via Bank / UPI', 'Being cash payment to supplier', 'Being office / salary expense paid']
+        };
+      case 'Receipt':
+        return {
+          title: 'Receipt Entry',
+          subtitle: 'Choose where money arrived IN (Cash/Bank), then add who paid FROM below.',
+          partyLabel: 'Received In (Cash / Bank)',
+          partyPlaceholder: 'Select Cash or Bank account...',
+          spLabel: '',
+          particularsLabel: 'Received From (Party / Income)',
+          quickNarrations: ['Being payment received from customer', 'Being amount received via Bank / UPI', 'Being advance received']
+        };
+      case 'Contra':
+        return {
+          title: 'Cash & Bank Transfer',
+          subtitle: 'Deposit cash to bank, withdraw cash, or transfer between bank accounts.',
+          partyLabel: 'Destination Account (Cash / Bank)',
+          partyPlaceholder: 'Select destination Cash or Bank...',
+          spLabel: '',
+          particularsLabel: 'Source Account (Cash / Bank)',
+          quickNarrations: ['Being cash deposited into Bank', 'Being cash withdrawn from Bank', 'Being bank-to-bank transfer']
+        };
+      case 'Journal':
+        return {
+          title: 'Journal Adjustment',
+          subtitle: 'Add Debit (Dr) and Credit (Cr) ledger lines so both totals match.',
+          partyLabel: 'Account',
+          partyPlaceholder: 'Select account...',
+          spLabel: '',
+          particularsLabel: 'Ledger Account',
+          quickNarrations: ['Being adjustment entry passed', 'Being expense payable recorded', 'Being depreciation / tax adjustment']
+        };
+      case 'Physical Stock':
+        return {
+          title: 'Physical Stock Verification',
+          subtitle: 'Enter actual counted physical stock to record & auto-adjust stock variance.',
+          partyLabel: '',
+          partyPlaceholder: '',
+          spLabel: '',
+          particularsLabel: 'Verified Stock Item',
+          quickNarrations: ['Being physical stock verified and reconciled', 'Being month-end physical inventory count recorded', 'Being shortage/excess stock adjusted after audit']
+        };
+      default:
+        return {
+          title: `${formData.type || 'Voucher'} Entry`,
+          subtitle: 'Fill in the party details and line items below.',
+          partyLabel: 'Party Account',
+          partyPlaceholder: 'Search party, cash, or bank...',
+          spLabel: ['Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string) ? 'Sales Ledger' : 'Purchase Ledger',
+          particularsLabel: formData.mode === 'Invoice' ? 'Stock Item' : 'Ledger Account',
+          quickNarrations: [`Being ${formData.type || 'voucher'} recorded`, 'Being adjustment entered against reference']
+        };
+    }
+  }, [formData.type, formData.mode]);
+
+  const cashBankLedgers = useMemo(
+    () => ledgers.filter((l) => ['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group)),
+    [ledgers]
+  );
+
+  const quickPartyChips = useMemo(() => {
+    if (['Payment', 'Receipt', 'Contra'].includes(formData.type as string)) {
+      return cashBankLedgers.slice(0, 5);
+    }
+    if (['Sales', 'Credit Note', 'Sales Order', 'Delivery Note'].includes(formData.type as string)) {
+      const cash = cashBankLedgers.filter((l) => l.group === 'Cash-in-Hand').slice(0, 2);
+      const debtors = ledgers.filter((l) => l.group === 'Sundry Debtors' || (l.group || '').toLowerCase().includes('debtor')).slice(0, 3);
+      return [...cash, ...debtors];
+    }
+    if (['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note'].includes(formData.type as string)) {
+      const cash = cashBankLedgers.filter((l) => l.group === 'Cash-in-Hand').slice(0, 2);
+      const creditors = ledgers.filter((l) => l.group === 'Sundry Creditors' || (l.group || '').toLowerCase().includes('creditor')).slice(0, 3);
+      return [...cash, ...creditors];
+    }
+    return cashBankLedgers.slice(0, 4);
+  }, [formData.type, cashBankLedgers, ledgers]);
+
+  const partyPickerOptions: EasyPickerOption[] = useMemo(() => {
+    const tType = formData.type as string;
+    const isBuy = ['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note', 'Rejection Out'].includes(tType);
+    const isSell = ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(tType);
+    const isCashOnlyType = ['Payment', 'Receipt', 'Contra'].includes(tType);
+
+    const priorityScore = (l: Ledger) => {
+      const isCB = ['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group);
+      if (isCashOnlyType) return isCB ? 0 : 1;
+      if (isBuy) {
+        if (l.group === 'Sundry Creditors' || (l.group || '').toLowerCase().includes('creditor')) return 0;
+        if (isCB) return 1;
+        return 2;
+      }
+      if (isSell) {
+        if (l.group === 'Sundry Debtors' || (l.group || '').toLowerCase().includes('debtor')) return 0;
+        if (isCB) return 1;
+        return 2;
+      }
+      return isCB ? 0 : 1;
+    };
+
+    return [...ledgers]
+      .sort((a, b) => {
+        const diff = priorityScore(a) - priorityScore(b);
+        return diff !== 0 ? diff : a.name.localeCompare(b.name);
+      })
+      .map((l) => ({
+        value: l.id!,
+        label: l.name,
+        subLabel: l.group,
+        meta: formatBalance(ledgerBalances[l.id!] || 0),
+        group: l.group
+      }));
+  }, [ledgers, formData.type, ledgerBalances, currencySymbol]);
+
+  const spPickerOptions: EasyPickerOption[] = useMemo(() => {
+    const isBuy = ['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note', 'Rejection Out'].includes(formData.type as string);
+    const primary = isBuy ? matchingPurchaseLedgers : matchingSalesLedgers;
+    const secondary = isBuy ? otherExpenseLedgers : otherIncomeLedgers;
+    const rest = ledgers.filter((l) => !primary.some((p) => p.id === l.id) && !secondary.some((s) => s.id === l.id));
+    return [...primary, ...secondary, ...rest].map((l) => ({
+      value: l.id!,
+      label: l.name,
+      subLabel: l.group,
+      meta: formatBalance(ledgerBalances[l.id!] || 0),
+      group: l.group
+    }));
+  }, [formData.type, matchingPurchaseLedgers, matchingSalesLedgers, otherExpenseLedgers, otherIncomeLedgers, ledgers, ledgerBalances, currencySymbol]);
+
+  const productPickerOptions: EasyPickerOption[] = useMemo(() => {
+    const isBuy = ['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note'].includes(formData.type as string);
+    return [...products]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((p) => {
+        const rate = isBuy ? (p.purchasePrice || 0) : (p.salesPrice || 0);
+        return {
+          value: p.id!,
+          label: p.name,
+          subLabel: `Stock: ${p.stockQuantity || 0} ${p.unit || 'PCS'}${p.hsnCode ? ` · HSN ${p.hsnCode}` : ''}`,
+          meta: formatCurrency(rate)
+        };
+      });
+  }, [products, formData.type, currencySymbol]);
+
+  const particularLedgerPickerOptions: EasyPickerOption[] = useMemo(() => {
+    const cashBankGroups = ['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'];
+    return ledgers
+      .filter((l) => {
+        if (formData.mode !== 'Double Entry') {
+          if (formData.type === 'Payment' || formData.type === 'Receipt') {
+            return !cashBankGroups.includes(l.group);
+          }
+          if (formData.type === 'Contra') {
+            return cashBankGroups.includes(l.group);
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((l) => ({
+        value: l.id!,
+        label: l.name,
+        subLabel: l.group,
+        meta: formatBalance(ledgerBalances[l.id!] || 0)
+      }));
+  }, [ledgers, formData.mode, formData.type, ledgerBalances, currencySymbol]);
+
+  const drTotal = useMemo(
+    () => (formData.items || []).filter((i) => (i.type || 'Dr') === 'Dr').reduce((s, i) => s + (Number(i.amount) || 0), 0),
+    [formData.items]
+  );
+  const crTotal = useMemo(
+    () => (formData.items || []).filter((i) => i.type === 'Cr').reduce((s, i) => s + (Number(i.amount) || 0), 0),
+    [formData.items]
+  );
+
+  const handleAutoBalanceDoubleEntry = () => {
+    const diff = Number((drTotal - crTotal).toFixed(2));
+    if (Math.abs(diff) < 0.01) {
+      toast.info('Debit and Credit are already balanced!');
+      return;
+    }
+    const items = [...(formData.items || [])];
+    const neededType: 'Dr' | 'Cr' = diff > 0 ? 'Cr' : 'Dr';
+    const absDiff = Math.abs(diff);
+    const emptyIdx = items.findIndex((i) => (!i.amount || Number(i.amount) === 0));
+    if (emptyIdx >= 0) {
+      items[emptyIdx] = { ...items[emptyIdx], type: neededType, amount: absDiff };
+    } else {
+      items.push({ ledgerId: '', amount: absDiff, type: neededType });
+    }
+    setFormData((prev) => ({ ...prev, items }));
+    toast.success(`Added ${neededType} balance of ${formatCurrency(absDiff)}`);
+  };
 
   return (
     <div className="flex-1 flex flex-col h-full bg-gray-50 overflow-hidden print:overflow-visible print:h-auto font-sans text-gray-900">
@@ -1989,20 +2326,28 @@ export default function Vouchers() {
           <>
             <div className="flex-1 flex flex-col overflow-hidden">
 
-          {/* Voucher Header Menu */}
-          <div className="bg-[#004d5a] h-12 flex items-center px-4 justify-between shrink-0 text-white font-mono shadow-md border-b-2 border-[#ffcb2b]">
-            <div className="flex items-center space-x-3">
-              <span className="bg-[#ffcb2b] text-[#002f3c] font-extrabold px-3 py-1 text-xs rounded uppercase tracking-wider">
-                {formData.type} Voucher
-              </span>
+          {/* Voucher Header & Quick Mode Bar */}
+          <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] min-h-12 flex flex-wrap items-center px-4 py-2 justify-between gap-3 shrink-0 text-white shadow-sm border-b border-slate-700/60">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-2">
+                <span className="bg-amber-400 text-[#0f2942] font-bold px-2.5 py-1 text-xs rounded-md tracking-tight whitespace-nowrap shrink-0">
+                  {voucherGuide.title}
+                </span>
+                {isEditing && (
+                  <span className="text-[11px] font-semibold bg-sky-500/20 text-sky-200 px-2 py-0.5 rounded border border-sky-400/30 whitespace-nowrap">
+                    Editing
+                  </span>
+                )}
+              </div>
+
               {activeCompany?.enablePosInvoice && formData.type === 'Sales' && (
-                <div className="flex items-center bg-[#003c47] p-0.5 rounded border border-[#005a69] space-x-1 shadow-inner select-none">
+                <div className="flex items-center bg-[#0b1f33] p-0.5 rounded-md border border-white/15 gap-0.5 select-none">
                   <button
                     type="button"
                     onClick={() => setFormData(prev => ({ ...prev, isPos: false }))}
-                    className={`px-2.5 py-1 font-bold text-[9px] uppercase transition-all rounded ${!formData.isPos ? 'bg-[#ffcb2b] text-[#002f3c] shadow-sm font-black' : 'text-gray-300 hover:text-white'}`}
+                    className={`px-2.5 py-1 font-semibold text-[11px] transition-all rounded whitespace-nowrap ${!formData.isPos ? 'bg-amber-400 text-[#0f2942]' : 'text-slate-300 hover:text-white'}`}
                   >
-                    Standard
+                    Standard Bill
                   </button>
                   <button
                     type="button"
@@ -2018,168 +2363,232 @@ export default function Vouchers() {
                         items: prev.items && prev.items.length > 1 || (prev.items?.[0]?.productId) ? prev.items : [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }]
                       }));
                     }}
-                    className={`px-2.5 py-1 font-bold text-[9px] uppercase transition-all rounded ${formData.isPos ? 'bg-[#ffcb2b] text-[#002f3c] shadow-sm font-black' : 'text-gray-300 hover:text-white'}`}
+                    className={`px-2.5 py-1 font-semibold text-[11px] transition-all rounded whitespace-nowrap flex items-center gap-1 ${formData.isPos ? 'bg-amber-400 text-[#0f2942]' : 'text-slate-300 hover:text-white'}`}
                   >
-                    ⚡ POS Invoice
+                    <Zap size={12} /> POS Mode
                   </button>
                 </div>
               )}
-              <div className="flex items-center bg-white/10 px-2 py-0.5 rounded text-xs animate-fade-in">
-                <span className="opacity-75 mr-1 text-[10px]">Voucher No:</span>
+
+              <div className="flex items-center bg-white/10 px-2.5 py-1 rounded-md text-xs border border-white/15">
+                <span className="text-slate-300 mr-1.5 text-[11px]">No:</span>
                 <input
                   type="text"
                   ref={firstInputRef}
                   value={formData.voucherNumber}
                   onChange={(e) => setFormData({ ...formData, voucherNumber: e.target.value })}
-                  className="bg-transparent border-none text-xs font-bold focus:ring-0 p-0 w-20 outline-none text-[#ffcb2b]"
+                  className="bg-transparent border-none text-xs font-mono font-bold focus:ring-0 p-0 w-24 outline-none text-amber-300 tabular-nums"
                   placeholder="Auto"
                 />
               </div>
-            </div>
-            
-            <div className="flex items-center space-x-4">
-              {showGst && formData.mode !== 'Double Entry' && (
-                <div className="flex items-center space-x-3 text-xs">
-                  <label className="flex items-center space-x-1 cursor-pointer group">
-                    <input
-                      type="checkbox"
-                      checked={formData.withTax}
-                      onChange={(e) => setFormData({ ...formData, withTax: e.target.checked })}
-                      className="w-3.5 h-3.5 rounded border-[#ffcb2b]/30 bg-white/10 text-teal-600 focus:ring-0 cursor-pointer text-xs"
-                    />
-                    <span className="text-[11px] text-gray-200 group-hover:text-white">With Tax</span>
-                  </label>
 
-                  {formData.withTax && (
-                    <>
-                      <div className="flex items-center bg-[#003c47] px-2 py-0.5 rounded text-xs border border-[#005a69] space-x-1">
-                        <span className="text-gray-300 text-[10px] uppercase">Tax:</span>
-                        <select
-                          value={formData.taxType || defaultTaxType}
-                          onChange={(e) => setFormData({ ...formData, taxType: e.target.value as any })}
-                          className="bg-[#003c47] border-none text-[#ffcb2b] font-bold text-xs focus:ring-0 p-0 outline-none cursor-pointer"
-                        >
-                          <option value="GST">GST</option>
-                          <option value="VAT">VAT</option>
-                          <option value="Sales Tax">Sales Tax</option>
-                          <option value="Tax">Standard Tax</option>
-                          <option value="TDS">TDS Det.</option>
-                          <option value="Excise">Excise</option>
-                          <option value="Service Tax">Service Tax</option>
-                        </select>
-                      </div>
-
-                      <div className="flex items-center bg-[#003c47] px-2 py-0.5 rounded text-xs border border-[#005a69] space-x-1">
-                        <span className="text-gray-300 text-[10px] uppercase">Rate:</span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={formData.gstRate ?? 18}
-                          onChange={(e) => setFormData({ ...formData, gstRate: Number(e.target.value) || 0 })}
-                          className="bg-transparent border-none text-[#ffcb2b] font-bold text-xs focus:ring-0 p-0 w-8 outline-none text-center"
-                        />
-                        <span className="text-gray-300 text-[10px]">%</span>
-                      </div>
-                    </>
-                  )}
-
-                  {formData.withTax && (formData.taxType === 'GST' || !formData.taxType) && (
-                    <label className="flex items-center space-x-1 cursor-pointer group">
-                      <input
-                        type="checkbox"
-                        checked={formData.isInterState}
-                        onChange={(e) => setFormData({ ...formData, isInterState: e.target.checked })}
-                        className="w-3.5 h-3.5 rounded border-[#ffcb2b]/30 bg-white/10 text-teal-600 focus:ring-0 cursor-pointer text-xs"
-                      />
-                      <span className="text-[11px] text-gray-200 group-hover:text-white">Inter-State (IGST)</span>
-                    </label>
-                  )}
-
-                  <label className="flex items-center space-x-1 cursor-pointer group">
-                    <input
-                      type="checkbox"
-                      checked={!!(formData.useSeparateQtyColumns !== undefined ? formData.useSeparateQtyColumns : activeCompany?.useSeparateQtyColumns)}
-                      onChange={(e) => handleSeparateQtyToggle(e.target.checked)}
-                      className="w-3.5 h-3.5 rounded border-[#ffcb2b]/30 bg-white/10 text-teal-600 focus:ring-0 cursor-pointer text-xs"
-                    />
-                    <span className="text-[11px] text-gray-200 group-hover:text-white">Sep Act/Bill Qty</span>
-                  </label>
-                </div>
-              )}
-              
-              <div className="flex items-center bg-[#003c47] px-2.5 py-1 rounded text-xs border border-[#005a69]">
-                <span className="text-gray-300 mr-2 text-[10px] uppercase">Status:</span>
-                <select
-                  value={formData.status || 'Regular'}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                  className="bg-transparent border-none text-[#ffcb2b] font-bold text-xs focus:ring-0 p-0 outline-none cursor-pointer"
-                >
-                  <option value="Regular" className="bg-[#004d5a] text-white">Regular</option>
-                  <option value="Optional" className="bg-[#004d5a] text-white">Optional</option>
-                  <option value="Post-Dated" className="bg-[#004d5a] text-white">Post-Dated</option>
-                  {formData.status === 'Cancelled' && (
-                    <option value="Cancelled" className="bg-[#004d5a] text-white">Cancelled</option>
-                  )}
-                </select>
-              </div>
-
-              <div className="flex items-center bg-[#003c47] px-2.5 py-1 rounded text-xs border border-[#005a69]">
-                <span className="text-gray-300 mr-2 text-[10px] uppercase">Date:</span>
+              <div className="flex items-center bg-[#0b1f33] px-2.5 py-1 rounded-md text-xs border border-white/15">
+                <span className="text-slate-300 mr-1.5 text-[11px]">Date:</span>
                 <input
                   type="date"
                   data-tally-field="date"
                   value={formData.date}
                   onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                  className="bg-transparent border-none text-xs font-bold focus:ring-0 p-0 w-24 outline-none text-[#ffcb2b] focus:text-[#ffe082] [color-scheme:dark]"
+                  className="bg-transparent border-none text-xs font-mono font-bold focus:ring-0 p-0 w-28 outline-none text-amber-300 focus:text-amber-200 [color-scheme:dark]"
                 />
               </div>
 
-              {/* Template Controls */}
-              <div className="flex items-center space-x-1.5">
+              <div className="flex items-center bg-[#0b1f33] px-2.5 py-1 rounded-md text-xs border border-white/15">
+                <span className="text-slate-300 mr-1.5 text-[11px]">Status:</span>
+                <select
+                  value={formData.status || 'Regular'}
+                  onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
+                  className="bg-transparent border-none text-amber-300 font-semibold text-xs focus:ring-0 p-0 outline-none cursor-pointer"
+                >
+                  <option value="Regular" className="bg-[#0f2942] text-white">Regular</option>
+                  <option value="Optional" className="bg-[#0f2942] text-white">Optional</option>
+                  <option value="Post-Dated" className="bg-[#0f2942] text-white">Post-Dated</option>
+                  {formData.status === 'Cancelled' && (
+                    <option value="Cancelled" className="bg-[#0f2942] text-white">Cancelled</option>
+                  )}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="relative group/templates">
                 <button
                   type="button"
-                  onClick={handleSaveTemplate}
-                  className="bg-white/10 hover:bg-white/25 px-2 py-1 rounded text-[10px] transition-colors flex items-center gap-1 border border-white/10"
+                  className="bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 border border-white/15 whitespace-nowrap shrink-0"
                 >
-                  <Save size={11} className="text-[#ffcb2b]" />
-                  <span>Save Template</span>
+                  <Copy size={13} className="text-amber-300" />
+                  <span>Templates ({templates.filter(t => t.type === formData.type).length})</span>
                 </button>
-                <div className="relative group/templates">
-                  <button
-                    type="button"
-                    className="bg-white/10 hover:bg-white/25 px-2 py-1 rounded text-[10px] transition-colors flex items-center gap-1 border border-white/10"
-                  >
-                    <Copy size={11} className="text-[#ffcb2b]" />
-                    <span>Templates</span>
-                  </button>
-                  <div className="absolute right-0 top-full mt-1 w-64 bg-[#fcfbf9] text-gray-800 rounded-md shadow-2xl border border-gray-300 hidden group-hover/templates:block z-[80] overflow-hidden">
-                    <div className="p-2 border-b border-gray-250 bg-gray-105 text-[10px] uppercase font-bold text-[#004d5a] tracking-wider font-mono">
-                      Saved Templates
-                    </div>
-                    <div className="max-h-64 overflow-y-auto font-mono">
-                      {templates.filter(t => t.type === formData.type).map(template => (
-                        <button
-                          key={template.id}
-                          type="button"
-                          onClick={() => handleLoadTemplate(template)}
-                          className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-teal-50 transition-colors border-b border-gray-100 last:border-0"
-                        >
-                          <div className="font-bold text-[#004d5a]">{template.name}</div>
-                          <div className="text-[10px] opacity-60">{template.mode} • {formatCurrency(template.amount)}</div>
-                        </button>
-                      ))}
-                      {templates.filter(t => t.type === formData.type).length === 0 && (
-                        <div className="p-4 text-center text-xs text-gray-400 italic">
-                          No templates for {formData.type}
-                        </div>
-                      )}
-                    </div>
+                <div className="absolute right-0 top-full mt-1 w-64 bg-white text-slate-800 rounded-xl shadow-2xl border border-slate-200 hidden group-hover/templates:block z-[80] overflow-hidden">
+                  <div className="p-2.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#0f2942]">Saved {formData.type} Templates</span>
+                    <button
+                      type="button"
+                      onClick={handleSaveTemplate}
+                      className="text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+                    >
+                      + Save Current
+                    </button>
+                  </div>
+                  <div className="max-h-64 overflow-y-auto">
+                    {templates.filter(t => t.type === formData.type).map(template => (
+                      <button
+                        key={template.id}
+                        type="button"
+                        onClick={() => handleLoadTemplate(template)}
+                        className="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-blue-50 transition-colors border-b border-slate-100 last:border-0"
+                      >
+                        <div className="font-semibold text-[#0f2942]">{template.name}</div>
+                        <div className="text-[11px] text-slate-500 font-mono tabular-nums">{template.mode} • {formatCurrency(template.amount)}</div>
+                      </button>
+                    ))}
+                    {templates.filter(t => t.type === formData.type).length === 0 && (
+                      <div className="p-4 text-center text-xs text-slate-400">
+                        No templates saved for {formData.type}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className="bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors flex items-center gap-1.5 border border-white/15 whitespace-nowrap shrink-0 cursor-pointer"
+                title="View All Saved Vouchers (Alt+F)"
+              >
+                <FileText size={13} className="text-amber-300" />
+                <span>Day Book ({vouchers.length})</span>
+              </button>
             </div>
           </div>
+
+          {/* 1-Click Visual Voucher Type Switcher Bar */}
+          {!formData.isPos && (
+            <div className="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleSelectSalesVoucher}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                    formData.type === 'Sales'
+                      ? 'bg-[#0f2942] text-white border-[#0f2942] shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:text-blue-700'
+                  }`}
+                >
+                  <Receipt size={13} />
+                  <span>Sales</span>
+                  <span className={`text-[10px] font-mono ${formData.type === 'Sales' ? 'text-amber-300' : 'text-slate-400'}`}>F8</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSelectPurchaseVoucher}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                    formData.type === 'Purchase'
+                      ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-amber-50 hover:text-amber-800'
+                  }`}
+                >
+                  <ShoppingCart size={13} />
+                  <span>Purchase</span>
+                  <span className={`text-[10px] font-mono ${formData.type === 'Purchase' ? 'text-amber-100' : 'text-slate-400'}`}>F9</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormData(prev => ({ ...prev, type: 'Payment', mode: 'Normal', voucherNumber: getNextVoucherNumber('Payment'), items: [{ ledgerId: '', amount: 0 }] }))}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                    formData.type === 'Payment'
+                      ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-rose-50 hover:text-rose-700'
+                  }`}
+                >
+                  <ArrowUpRight size={13} />
+                  <span>Payment</span>
+                  <span className={`text-[10px] font-mono ${formData.type === 'Payment' ? 'text-rose-100' : 'text-slate-400'}`}>F5</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormData(prev => ({ ...prev, type: 'Receipt', mode: 'Normal', voucherNumber: getNextVoucherNumber('Receipt'), items: [{ ledgerId: '', amount: 0 }] }))}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                    formData.type === 'Receipt'
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700'
+                  }`}
+                >
+                  <ArrowDownLeft size={13} />
+                  <span>Receipt</span>
+                  <span className={`text-[10px] font-mono ${formData.type === 'Receipt' ? 'text-emerald-100' : 'text-slate-400'}`}>F6</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormData(prev => ({ ...prev, type: 'Contra', mode: 'Normal', voucherNumber: getNextVoucherNumber('Contra'), items: [{ ledgerId: '', amount: 0 }] }))}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                    formData.type === 'Contra'
+                      ? 'bg-sky-700 text-white border-sky-700 shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-sky-50 hover:text-sky-700'
+                  }`}
+                >
+                  <ArrowRightLeft size={13} />
+                  <span>Contra</span>
+                  <span className={`text-[10px] font-mono ${formData.type === 'Contra' ? 'text-sky-100' : 'text-slate-400'}`}>F4</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormData(prev => ({ ...prev, type: 'Journal', mode: 'Double Entry', voucherNumber: getNextVoucherNumber('Journal'), items: [{ ledgerId: '', amount: 0, type: 'Dr' }] }))}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                    formData.type === 'Journal'
+                      ? 'bg-violet-700 text-white border-violet-700 shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-violet-50 hover:text-violet-700'
+                  }`}
+                >
+                  <BookOpen size={13} />
+                  <span>Journal</span>
+                  <span className={`text-[10px] font-mono ${formData.type === 'Journal' ? 'text-violet-100' : 'text-slate-400'}`}>F7</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsOtherVouchersOpen(true)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+                    !['Sales', 'Purchase', 'Payment', 'Receipt', 'Contra', 'Journal'].includes(formData.type as string)
+                      ? 'bg-[#0f2942] text-amber-300 border-[#0f2942]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <Layers size={13} />
+                  <span>More Types</span>
+                  <span className="text-[10px] font-mono text-slate-400">F10</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {formData.mode === 'Invoice' && (showGodown || showBatch || ['Sales', 'Purchase', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out'].includes(formData.type as string)) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowExtraColumns(!showExtraColumns)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all border whitespace-nowrap shrink-0 cursor-pointer ${
+                      showExtraColumns
+                        ? 'bg-blue-50 text-blue-700 border-blue-300'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                    title="Show or hide Godown, Batch, Mfg/Exp Date & Order Reference fields"
+                  >
+                    <SlidersHorizontal size={13} />
+                    <span>{showExtraColumns ? 'Simple View' : 'Extra Fields'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={toggleMode}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-slate-50 text-slate-700 border border-slate-200 hover:bg-slate-100 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  title="Switch entry mode (Ctrl+H)"
+                >
+                  <span>Mode: <strong className="text-[#0f2942]">{formData.mode}</strong></span>
+                  <span className="text-[10px] font-mono text-slate-400">Ctrl+H</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {error && (
             <div className="m-4 p-4 bg-red-50 border border-red-200 text-red-700 rounded-xl flex items-start gap-3 no-print font-mono text-xs">
@@ -2207,22 +2616,22 @@ export default function Vouchers() {
 
           <div className="flex-1 flex overflow-hidden">
             {/* Main Worksheet Area */}
-            <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden relative bg-[#eaedf0] p-4">
+            <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden relative bg-[#e8eef5] p-4">
               {formData.isPos && formData.type === 'Sales' ? (
                 /* Dynamic POS Workspace */
                 <div className="flex-1 flex flex-col lg:flex-row gap-4 overflow-hidden h-full">
                   {/* Left Column: Items Selection & Shopping Cart (60%) */}
-                  <div className="flex-1 flex flex-col min-w-0 bg-white shadow-md border border-gray-300 rounded-sm overflow-hidden h-full">
+                  <div className="flex-1 flex flex-col min-w-0 bg-white shadow-sm border border-slate-200 rounded-xl overflow-hidden h-full">
                     {/* Fast Search Input */}
-                    <div className="p-3 bg-slate-50 border-b border-gray-200 flex gap-2 items-center">
+                    <div className="p-3 bg-slate-50 border-b border-slate-200 flex gap-2 items-center">
                       <div className="flex-1 relative">
-                        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                         <input
                           type="text"
                           placeholder="Quick Scan or Search Product by Name/HSN..."
                           value={posSearchTerm}
                           onChange={(e) => setPosSearchTerm(e.target.value)}
-                          className="w-full bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] focus:ring-1 focus:ring-teal-100 pl-9 pr-4 py-2 text-xs font-bold font-mono outline-none rounded-sm transition-all shadow-sm"
+                          className="w-full bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 pl-9 pr-4 py-2 text-xs font-bold font-mono outline-none rounded-lg transition-all shadow-xs"
                         />
                       </div>
                       <button
@@ -2231,7 +2640,7 @@ export default function Vouchers() {
                           setQuickProductTargetIndex(formData.items?.length || 0);
                           setIsQuickProductModalOpen(true);
                         }}
-                        className="p-2 bg-teal-50 text-teal-700 hover:bg-[#004d5a] hover:text-white rounded border border-teal-200 transition-all text-xs font-bold uppercase tracking-wider flex items-center gap-1 shrink-0"
+                        className="p-2 bg-blue-50 text-blue-700 hover:bg-[#0f2942] hover:text-white rounded-lg border border-blue-200 transition-all text-xs font-bold uppercase tracking-wider flex items-center gap-1 shrink-0"
                       >
                         <Plus size={14} /> Add Product
                       </button>
@@ -2584,8 +2993,8 @@ export default function Vouchers() {
                       )}
 
                       {formData.posPaymentMode === 'Card' && (
-                        <div className="p-3 bg-[#0a141a]/60 rounded border border-slate-800 space-y-1.5 font-bold text-[10px] leading-relaxed text-blue-300 flex items-center gap-2">
-                          <Check size={14} className="text-blue-400 shrink-0 select-none animate-pulse" />
+                        <div className="p-3 bg-[#09182e] rounded-lg border border-slate-700 space-y-1.5 font-bold text-[10px] leading-relaxed text-sky-300 flex items-center gap-2">
+                          <Check size={14} className="text-sky-400 shrink-0 select-none" />
                           <span>Charge terminal for card payment of: {formatCurrency(formData.totalAmount || 0)}.</span>
                         </div>
                       )}
@@ -2636,7 +3045,7 @@ export default function Vouchers() {
                           <button
                             type="button"
                             onClick={handleAiNarration}
-                            className="text-[9px] text-[#ffcb2b] hover:underline flex items-center gap-0.5 font-bold animate-pulse"
+                            className="text-[9px] text-amber-300 hover:underline flex items-center gap-0.5 font-bold"
                           >
                             <Sparkles size={10} /> Suggest Auto
                           </button>
@@ -2644,25 +3053,25 @@ export default function Vouchers() {
                         <textarea
                           value={formData.narration}
                           onChange={(e) => setFormData(prev => ({ ...prev, narration: e.target.value }))}
-                          className="w-full bg-slate-800 text-[#fcfbf9] border border-slate-700 rounded-sm p-2 text-[10px] outline-none h-11 resize-none font-semibold font-mono"
+                          className="w-full bg-slate-800 text-white border border-slate-700 rounded-md p-2 text-[10px] outline-none h-11 resize-none font-semibold font-mono"
                           placeholder="Quick walk-in memo narration..."
                         />
                       </div>
                     </div>
 
                     {/* Massive Checkout Trigger Footer bar */}
-                    <div className="p-3 bg-slate-950 border-t border-slate-850 flex gap-2 select-none no-print">
+                    <div className="p-3 bg-[#09182e] border-t border-slate-800 flex gap-2 select-none no-print">
                       <button
                         type="button"
                         onClick={() => setFormData(prev => ({ ...prev, isPos: false }))}
-                        className="px-3 bg-slate-800 hover:bg-slate-700 outline-none font-bold text-[10px] uppercase rounded text-slate-300 transition-colors shrink-0"
+                        className="px-3 bg-slate-800 hover:bg-slate-700 outline-none font-bold text-[10px] uppercase rounded-md text-slate-300 transition-colors shrink-0"
                       >
                         Standard Mode
                       </button>
                       <button
                         type="submit"
                         disabled={!formData.ledgerId || !formData.items?.[0]?.productId}
-                        className="flex-1 bg-[#ffcb2b] hover:bg-[#ffe082] py-2.5 uppercase font-black text-xs text-[#002f3c] text-center rounded shadow-md active:scale-[0.98] transition-all disabled:opacity-40 disabled:scale-100 flex items-center justify-center gap-1.5 cursor-pointer font-sans"
+                        className="flex-1 bg-amber-400 hover:bg-amber-300 py-2.5 uppercase font-black text-xs text-[#0f2942] text-center rounded-md shadow-md active:scale-[0.98] transition-all disabled:opacity-40 disabled:scale-100 flex items-center justify-center gap-1.5 cursor-pointer font-sans"
                       >
                         <ShoppingBag size={14} /> Accept &amp; Print (Ctrl+A)
                       </button>
@@ -2672,392 +3081,181 @@ export default function Vouchers() {
               ) : (
                 <>
                   {/* Voucher Sheet paper card */}
-                  <div className="flex-1 bg-[#faf8f5] shadow-lg border-t-2 border-x border-b-2 border-gray-300 rounded-sm p-6 overflow-y-auto font-mono text-slate-800 select-text">
-                {formData.status && formData.status !== 'Regular' && (
-                  <div className={`p-4 mb-6 rounded border text-center font-bold text-xs uppercase ${
-                    formData.status === 'Optional' ? 'bg-amber-50 text-amber-900 border-amber-300' :
-                    formData.status === 'Post-Dated' ? 'bg-teal-50 text-[#004d5a] border-teal-300' :
-                    'bg-slate-100 text-slate-705 border-slate-350 line-through text-red-700'
-                  }`}>
-                    🛑 {formData.status} Voucher: This entry will not affect financial ledger balances
-                  </div>
-                )}
-                {/* Single Entry Style Account Selection */}
-                {formData.mode !== 'Double Entry' && formData.type !== 'Stock Journal' && formData.type !== 'Manufacturing Journal' && (
-                  <div className="space-y-3 mb-6 max-w-4xl border-b border-gray-200 pb-6">
-                    <div className="flex items-center">
-                      <label className="w-36 text-xs font-bold text-gray-700 uppercase tracking-wide">Account (Party A/c)</label>
-                      <span className="mr-3 text-gray-400 font-bold">:</span>
-                      <div className="flex-1 flex items-center group relative">
-                        <select
-                          data-tally-field="ledgerId"
-                          required
-                          value={formData.ledgerId || ''}
-                          onChange={(e) => setFormData({ ...formData, ledgerId: e.target.value })}
-                          className="flex-1 bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] focus:ring-1 focus:ring-teal-100 p-2 text-xs font-bold font-mono outline-none rounded-sm transition-all shadow-sm"
-                        >
-                          <option value="">-- Select Party A/c / Cash / Bank --</option>
-                          {['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note', 'Rejection Out'].includes(formData.type as string) ? (
-                            <>
-                              <optgroup label="Cash & Bank Accounts">
-                                {ledgers
-                                  .filter(l => ['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group))
-                                  .map(l => (
-                                    <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                  ))}
-                              </optgroup>
-                              <optgroup label="Suppliers / Creditors (Sundry Creditors)">
-                                {ledgers
-                                  .filter(l => l.group === 'Sundry Creditors' || (l.group || '').toLowerCase().includes('creditor'))
-                                  .map(l => (
-                                    <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                  ))}
-                              </optgroup>
-                              <optgroup label="Other Accounts">
-                                {ledgers
-                                  .filter(l => !['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c', 'Sundry Creditors'].includes(l.group) && !(l.group || '').toLowerCase().includes('creditor'))
-                                  .map(l => (
-                                    <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                  ))}
-                              </optgroup>
-                            </>
-                          ) : ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string) ? (
-                            <>
-                              <optgroup label="Cash & Bank Accounts">
-                                {ledgers
-                                  .filter(l => ['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group))
-                                  .map(l => (
-                                    <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                  ))}
-                              </optgroup>
-                              <optgroup label="Customers / Debtors (Sundry Debtors)">
-                                {ledgers
-                                  .filter(l => l.group === 'Sundry Debtors' || (l.group || '').toLowerCase().includes('debtor'))
-                                  .map(l => (
-                                    <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                  ))}
-                              </optgroup>
-                              <optgroup label="Other Accounts">
-                                {ledgers
-                                  .filter(l => !['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c', 'Sundry Debtors'].includes(l.group) && !(l.group || '').toLowerCase().includes('debtor'))
-                                  .map(l => (
-                                    <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                  ))}
-                              </optgroup>
-                            </>
-                          ) : (
-                            <>
-                              <optgroup label="Cash & Bank Accounts">
-                                {ledgers
-                                  .filter(l => ['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group))
-                                  .map(l => (
-                                    <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                  ))}
-                              </optgroup>
-                              <optgroup label="All Other Ledgers">
-                                {ledgers
-                                  .filter(l => !['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group))
-                                  .map(l => (
-                                    <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                  ))}
-                              </optgroup>
-                            </>
-                          )}
-                        </select>
-                        {formData.ledgerId && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const selectedLedger = ledgers.find(l => l.id === formData.ledgerId);
-                              if (selectedLedger) {
-                                setQuickLedgerTarget('ledgerId');
-                                setQuickLedgerData(selectedLedger);
-                                setIsQuickLedgerModalOpen(true);
-                              }
-                            }}
-                            className="ml-1 p-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded border border-blue-200 transition-colors"
-                            title="Quick Edit Ledger"
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuickLedgerTarget('ledgerId');
-                            setQuickLedgerData({
-                              name: '',
-                              group: ['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note', 'Rejection Out'].includes(formData.type as string) ? 'Sundry Creditors' : ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string) ? 'Sundry Debtors' : 'Current Assets',
-                              openingBalance: 0,
-                              currentBalance: 0
-                            });
-                            setIsQuickLedgerModalOpen(true);
-                          }}
-                          className="ml-2 p-1.5 bg-teal-50 text-teal-700 hover:bg-teal-100 rounded border border-teal-200 transition-colors"
-                          title="Quick Create Party Ledger (Alt+C)"
-                        >
-                          <Plus size={14} />
-                        </button>
+                  <div className="flex-1 bg-white shadow-sm border border-slate-200 border-t-4 border-t-[#0f2942] rounded-xl p-5 overflow-y-auto text-slate-800 select-text">
+                    {/* Contextual Plain-English Guidance */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-100">
+                      <div>
+                        <h2 className="text-base font-bold text-[#0f2942] tracking-tight">{voucherGuide.title}</h2>
+                        <p className="text-xs text-slate-500 mt-0.5">{voucherGuide.subtitle}</p>
+                      </div>
+                      <div className="text-right font-mono text-xs text-slate-500">
+                        <span className="font-semibold text-slate-700">{formatDateForDisplay(formData.date)}</span> · {getDayName(formData.date)}
                       </div>
                     </div>
 
-                    {formData.ledgerId && (
-                      <div className="flex items-center -mt-1.5">
-                        <div className="w-36"></div>
-                        <span className="mr-3 ml-1 text-transparent">:</span>
-                        <div className="text-[11px] font-bold text-teal-700 uppercase tracking-wider bg-teal-50 px-2 py-0.5 rounded-sm border border-teal-100">
-                          Current Balance: {formatBalance(ledgerBalances[formData.ledgerId] || 0)}
-                        </div>
+                    {formData.status && formData.status !== 'Regular' && (
+                      <div className={`p-3 mb-5 rounded-lg border text-center font-semibold text-xs ${
+                        formData.status === 'Optional' ? 'bg-amber-50 text-amber-900 border-amber-300' :
+                        formData.status === 'Post-Dated' ? 'bg-blue-50 text-[#0f2942] border-blue-200' :
+                        'bg-slate-100 text-rose-700 border-slate-300 line-through'
+                      }`}>
+                        {formData.status} Voucher: This entry will not affect financial ledger balances
                       </div>
                     )}
 
-                    {formData.mode === 'Invoice' && (formData.type === 'Sales' || formData.type === 'Purchase' || formData.type === 'Credit Note' || formData.type === 'Debit Note' || formData.type === 'Sales Order' || formData.type === 'Purchase Order' || formData.type === 'Delivery Note' || formData.type === 'Receipt Note' || formData.type === 'Rejection In' || formData.type === 'Rejection Out') && (
-                      <div className="space-y-3 pt-3">
-                        {/* Order Number for Orders */}
-                        {['Sales Order', 'Purchase Order'].includes(formData.type) && (
-                          <div className="flex items-center">
-                            <label className="w-36 text-xs font-bold text-gray-700 uppercase tracking-wide">Order No.</label>
-                            <span className="mr-3 text-gray-400 font-bold">:</span>
-                            <div className="flex-1">
-                              <input
-                                type="text"
-                                data-tally-field="orderNumber"
-                                value={formData.orderNumber || ''}
-                                onChange={(e) => setFormData({ ...formData, orderNumber: e.target.value })}
-                                placeholder="Enter Order Number"
-                                className="w-full bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] focus:ring-1 focus:ring-teal-100 p-2 text-xs font-bold font-mono outline-none rounded-sm transition-all shadow-sm"
+                {/* Guided Single-Entry Account Selection */}
+                {formData.mode !== 'Double Entry' && !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(formData.type as string) && (
+                  <div className="space-y-4 mb-5 bg-slate-50/70 border border-slate-200 rounded-xl p-4">
+                    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                      {/* Party / Cash / Bank Field */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-bold text-slate-700">
+                            1. {voucherGuide.partyLabel}
+                          </label>
+                          {formData.ledgerId && (
+                            <span className="text-[11px] font-mono font-bold text-emerald-700 tabular-nums">
+                              Bal: {formatBalance(ledgerBalances[formData.ledgerId] || 0)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <div className="flex-1 min-w-0">
+                            <EasyPicker
+                              value={formData.ledgerId || ''}
+                              onChange={(val) => setFormData({ ...formData, ledgerId: val })}
+                              options={partyPickerOptions}
+                              placeholder={voucherGuide.partyPlaceholder}
+                              tallyField="ledgerId"
+                              createNewLabel="+ Create New Party / Ledger (Alt+C)"
+                              onCreateNew={() => {
+                                setQuickLedgerTarget('ledgerId');
+                                setQuickLedgerData({
+                                  name: '',
+                                  group: ['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note', 'Rejection Out'].includes(formData.type as string) ? 'Sundry Creditors' : ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string) ? 'Sundry Debtors' : 'Current Assets',
+                                  openingBalance: 0,
+                                  currentBalance: 0
+                                });
+                                setIsQuickLedgerModalOpen(true);
+                              }}
+                            />
+                          </div>
+                          {formData.ledgerId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const selectedLedger = ledgers.find(l => l.id === formData.ledgerId);
+                                if (selectedLedger) {
+                                  setQuickLedgerTarget('ledgerId');
+                                  setQuickLedgerData(selectedLedger);
+                                  setIsQuickLedgerModalOpen(true);
+                                }
+                              }}
+                              className="p-2 bg-white text-blue-700 hover:bg-blue-50 rounded-lg border border-slate-300 transition-colors shrink-0 cursor-pointer"
+                              title="Edit selected account"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickLedgerTarget('ledgerId');
+                              setQuickLedgerData({
+                                name: '',
+                                group: ['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note', 'Rejection Out'].includes(formData.type as string) ? 'Sundry Creditors' : ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string) ? 'Sundry Debtors' : 'Current Assets',
+                                openingBalance: 0,
+                                currentBalance: 0
+                              });
+                              setIsQuickLedgerModalOpen(true);
+                            }}
+                            className="px-2.5 py-2 bg-emerald-600 text-white hover:bg-emerald-700 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+                            title="Create new party or account (Alt+C)"
+                          >
+                            <Plus size={14} /> New
+                          </button>
+                        </div>
+
+                        {/* 1-Click Quick Pick Chips for Cash / Bank / Frequent Parties */}
+                        {quickPartyChips.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <span className="text-[11px] font-medium text-slate-400">Quick Pick:</span>
+                            {quickPartyChips.map((chip) => {
+                              const isSelected = formData.ledgerId === chip.id;
+                              const isCash = chip.group === 'Cash-in-Hand';
+                              const isBank = ['Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(chip.group);
+                              return (
+                                <button
+                                  key={chip.id}
+                                  type="button"
+                                  onClick={() => setFormData({ ...formData, ledgerId: chip.id! })}
+                                  className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-all border whitespace-nowrap cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                                      : 'bg-white text-slate-700 border-slate-200 hover:border-blue-400 hover:text-blue-700'
+                                  }`}
+                                >
+                                  {isCash ? <Wallet size={11} /> : isBank ? <Building2 size={11} /> : null}
+                                  <span>{chip.name}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Sales / Purchase Ledger Field (for Invoice Mode) */}
+                      {formData.mode === 'Invoice' && (formData.type === 'Sales' || formData.type === 'Purchase' || formData.type === 'Credit Note' || formData.type === 'Debit Note' || formData.type === 'Sales Order' || formData.type === 'Purchase Order' || formData.type === 'Delivery Note' || formData.type === 'Receipt Note' || formData.type === 'Rejection In' || formData.type === 'Rejection Out') && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-xs font-bold text-slate-700">
+                              2. {['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type) ? 'Sales Account' : 'Purchase Account'}
+                            </label>
+                            {formData.salesPurchaseLedgerId && (
+                              <span className="text-[11px] font-mono font-bold text-slate-600 tabular-nums">
+                                Bal: {formatBalance(ledgerBalances[formData.salesPurchaseLedgerId] || 0)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <div className="flex-1 min-w-0">
+                              <EasyPicker
+                                value={formData.salesPurchaseLedgerId || ''}
+                                onChange={(val) => setFormData({ ...formData, salesPurchaseLedgerId: val })}
+                                options={spPickerOptions}
+                                placeholder={`Select ${['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string) ? 'Sales' : 'Purchase'} Account...`}
+                                tallyField="salesPurchaseLedgerId"
+                                createNewLabel="+ Create New Account (Alt+C)"
+                                onCreateNew={() => {
+                                  setQuickLedgerTarget('salesPurchaseLedgerId');
+                                  setQuickLedgerData({
+                                    name: ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note'].includes(formData.type as string) ? 'Sales A/c' : 'Purchase A/c',
+                                    group: ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note'].includes(formData.type as string) ? 'Sales Accounts' : 'Purchase Accounts',
+                                    openingBalance: 0,
+                                    currentBalance: 0
+                                  });
+                                  setIsQuickLedgerModalOpen(true);
+                                }}
                               />
                             </div>
-                          </div>
-                        )}
-
-                        {/* Reference Order selection for DN/RN/Invoice/Rejections */}
-                        {['Delivery Note', 'Receipt Note', 'Sales', 'Purchase', 'Rejection In', 'Rejection Out'].includes(formData.type) && (
-                          <div className="flex items-center">
-                            <label className="w-36 text-xs font-bold text-gray-700 uppercase tracking-wide">Select Order/Note</label>
-                            <span className="mr-3 text-gray-400 font-bold">:</span>
-                            <div className="flex-1 flex items-center space-x-2">
-                              <select
-                                data-tally-field="referenceOrderNo"
-                                value={formData.referenceOrderNo || ''}
-                                onChange={(e) => {
-                                  const orderNo = e.target.value;
-                                  if (!orderNo) {
-                                    setFormData({ ...formData, referenceOrderNo: '', skipStockUpdate: false });
-                                    return;
-                                  }
-                                  
-                                  // Determine possible source voucher types
-                                  let sourceTypes: string[] = [];
-                                  if (formData.type === 'Sales') {
-                                    sourceTypes = ['Delivery Note', 'Sales Order'];
-                                  } else if (formData.type === 'Delivery Note') {
-                                    sourceTypes = ['Sales Order'];
-                                  } else if (formData.type === 'Rejection In') {
-                                    sourceTypes = ['Delivery Note'];
-                                  } else if (formData.type === 'Purchase') {
-                                    sourceTypes = ['Receipt Note', 'Purchase Order'];
-                                  } else if (formData.type === 'Receipt Note') {
-                                    sourceTypes = ['Purchase Order'];
-                                  } else if (formData.type === 'Rejection Out') {
-                                    sourceTypes = ['Receipt Note'];
-                                  }
-
-                                  // Find the best source voucher (prefer Note over Order)
-                                  let sourceVoucher = null;
-                                  for (const type of sourceTypes) {
-                                    sourceVoucher = vouchers.find(v => v.type === type && (v.orderNumber === orderNo || v.voucherNumber === orderNo || v.referenceOrderNo === orderNo) && v.ledgerId === formData.ledgerId);
-                                    if (sourceVoucher) break;
-                                  }
-                                  
-                                  if (sourceVoucher) {
-                                    // Load items from source
-                                    let newItems = sourceVoucher.items ? sourceVoucher.items.map(item => ({ ...item })) : [];
-                                    
-                                    // Subtract Rejections if it's a final bill (Sales/Purchase)
-                                    if (['Sales', 'Purchase'].includes(formData.type as string)) {
-                                      // Search for Rejection In/Out documents matching this reference number to subtract quantity.
-                                      // Supporting both Rejection In and Rejection Out to cover any user choice seamlessly.
-                                      const rejections = vouchers.filter(v => 
-                                        (v.type === 'Rejection In' || v.type === 'Rejection Out') && 
-                                        (v.referenceOrderNo === orderNo || v.orderNumber === orderNo || v.voucherNumber === orderNo) && 
-                                        v.ledgerId === formData.ledgerId
-                                      );
-                                      
-                                      rejections.forEach(rej => {
-                                        if (rej.items) {
-                                          rej.items.forEach(rejItem => {
-                                            const itemIdx = newItems.findIndex(i => i.productId === rejItem.productId);
-                                            if (itemIdx !== -1) {
-                                              const currentQty = newItems[itemIdx].quantity || 0;
-                                              const rejQty = rejItem.quantity || 0;
-                                              newItems[itemIdx].quantity = Math.max(0, currentQty - rejQty);
-                                              
-                                              if (newItems[itemIdx].actualQuantity !== undefined) {
-                                                const currentAct = Number(newItems[itemIdx].actualQuantity) || 0;
-                                                const rejAct = rejItem.actualQuantity !== undefined ? Number(rejItem.actualQuantity) : rejQty;
-                                                newItems[itemIdx].actualQuantity = Math.max(0, currentAct - rejAct);
-                                              }
-                                              if (newItems[itemIdx].billedQuantity !== undefined) {
-                                                const currentBilled = Number(newItems[itemIdx].billedQuantity) || 0;
-                                                const rejBilled = rejItem.billedQuantity !== undefined ? Number(rejItem.billedQuantity) : rejQty;
-                                                newItems[itemIdx].billedQuantity = Math.max(0, currentBilled - rejBilled);
-                                              }
-
-                                              newItems[itemIdx].amount = (newItems[itemIdx].billedQuantity !== undefined ? Number(newItems[itemIdx].billedQuantity) : (newItems[itemIdx].quantity || 0)) * (newItems[itemIdx].rate || 0);
-                                            }
-                                          });
-                                        }
-                                      });
-                                    }
-
-                                    // Find if it's a tracking note (RN/DN)
-                                    const isTrackingNote = sourceVoucher.type === 'Delivery Note' || sourceVoucher.type === 'Receipt Note';
-                                    const shouldSkipStock = ['Sales', 'Purchase'].includes(formData.type as string) && isTrackingNote;
-
-                                    setFormData({
-                                      ...formData,
-                                      referenceOrderNo: orderNo,
-                                      referenceVoucherId: sourceVoucher.id,
-                                      salesPurchaseLedgerId: sourceVoucher.salesPurchaseLedgerId || formData.salesPurchaseLedgerId,
-                                      skipStockUpdate: shouldSkipStock,
-                                      items: newItems.length > 0 ? newItems : [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }],
-                                      narration: `Against ${sourceVoucher.type}: ${orderNo}. ${sourceVoucher.narration || ''}`
-                                    });
-                                    if (shouldSkipStock) {
-                                      toast.success(`Loaded from ${sourceVoucher.type}: Inventory update will be skipped for this bill as it was handled by the note.`);
-                                    } else {
-                                      toast.success(`Loaded items from ${sourceVoucher.type}: ${orderNo}`);
-                                    }
-                                  } else {
-                                    setFormData({ ...formData, referenceOrderNo: orderNo });
-                                  }
-                                }}
-                                className="flex-1 bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] focus:ring-1 focus:ring-teal-100 p-2 text-xs font-bold font-mono outline-none rounded-sm transition-all shadow-sm"
+                            {['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note', 'Rejection Out'].includes(formData.type as string) && matchingPurchaseLedgers.length === 0 && (
+                              <button
+                                type="button"
+                                onClick={handleCreateDefaultPurchaseLedger}
+                                className="px-2.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
                               >
-                                <option value="">End of List / Not Applicable</option>
-                                {vouchers
-                                  .filter(v => {
-                                    let targetTypes: string[] = [];
-                                    if (formData.type === 'Sales') {
-                                      targetTypes = ['Delivery Note', 'Sales Order'];
-                                    } else if (formData.type === 'Delivery Note') {
-                                      targetTypes = ['Sales Order'];
-                                    } else if (formData.type === 'Rejection In') {
-                                      targetTypes = ['Delivery Note'];
-                                    } else if (formData.type === 'Purchase') {
-                                      targetTypes = ['Receipt Note', 'Purchase Order'];
-                                    } else if (formData.type === 'Receipt Note') {
-                                      targetTypes = ['Purchase Order'];
-                                    } else if (formData.type === 'Rejection Out') {
-                                      targetTypes = ['Receipt Note'];
-                                    }
-                                    return targetTypes.includes(v.type) && v.ledgerId === formData.ledgerId && (v.orderNumber || v.voucherNumber);
-                                  })
-                                  .map(v => {
-                                    const refNo = v.orderNumber || v.voucherNumber;
-                                    return (
-                                      <option key={v.id} value={refNo}>{refNo} ({v.type} - {v.date})</option>
-                                    );
-                                  })
-                                }
-                              </select>
-                            </div>
-                          </div>
-                        )}
-
-                        {formData.skipStockUpdate && (
-                          <div className="flex items-center ml-[152px] -mt-1 mb-2">
-                             <div className="flex items-center text-[10px] text-orange-600 bg-orange-50 px-2 py-0.5 rounded border border-orange-100 font-bold">
-                               <AlertCircle className="w-3 h-3 mr-1" />
-                               Inventory already updated via tracking note. Skipping stock adjustment for this bill.
-                             </div>
-                          </div>
-                        )}
-
-                        <div className="flex items-center">
-                          <label className="w-36 text-xs font-bold text-gray-700 uppercase tracking-wide">
-                            {['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type) ? 'Sales Ledger' : 'Purchase Ledger'}
-                          </label>
-                          <span className="mr-3 text-gray-400 font-bold">:</span>
-                          <div className="flex-1 flex items-center group relative">
-                            <select
-                              data-tally-field="salesPurchaseLedgerId"
-                              required
-                              value={formData.salesPurchaseLedgerId || ''}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                if (val === '__AUTO_CREATE_PURCHASE__') {
-                                  handleCreateDefaultPurchaseLedger();
-                                  return;
-                                }
-                                if (val === '__AUTO_CREATE_SALES__') {
-                                  handleCreateDefaultSalesLedger();
-                                  return;
-                                }
-                                setFormData({ ...formData, salesPurchaseLedgerId: val });
-                              }}
-                              className="flex-1 bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] focus:ring-1 focus:ring-teal-100 p-2 text-xs font-bold font-mono outline-none rounded-sm transition-all shadow-sm"
-                            >
-                              <option value="">Select {['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string) ? 'Sales' : 'Purchase'} Ledger</option>
-                              {['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note', 'Rejection Out'].includes(formData.type as string) ? (
-                                <>
-                                  {matchingPurchaseLedgers.length > 0 ? (
-                                    <optgroup label="Purchase Accounts">
-                                      {matchingPurchaseLedgers.map(l => (
-                                        <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                      ))}
-                                    </optgroup>
-                                  ) : (
-                                    <option value="__AUTO_CREATE_PURCHASE__" className="text-teal-700 font-bold">
-                                      ⚡ No Purchase Ledger found — Click to create "Purchase A/c"
-                                    </option>
-                                  )}
-                                  {otherExpenseLedgers.length > 0 && (
-                                    <optgroup label="Direct / Indirect Expenses">
-                                      {otherExpenseLedgers.map(l => (
-                                        <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                      ))}
-                                    </optgroup>
-                                  )}
-                                  <optgroup label="All Other Ledgers">
-                                    {ledgers
-                                      .filter(l => !matchingPurchaseLedgers.some(m => m.id === l.id) && !otherExpenseLedgers.some(m => m.id === l.id))
-                                      .map(l => (
-                                        <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                      ))}
-                                  </optgroup>
-                                </>
-                              ) : (
-                                <>
-                                  {matchingSalesLedgers.length > 0 ? (
-                                    <optgroup label="Sales Accounts">
-                                      {matchingSalesLedgers.map(l => (
-                                        <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                      ))}
-                                    </optgroup>
-                                  ) : (
-                                    <option value="__AUTO_CREATE_SALES__" className="text-teal-700 font-bold">
-                                      ⚡ No Sales Ledger found — Click to create "Sales A/c"
-                                    </option>
-                                  )}
-                                  {otherIncomeLedgers.length > 0 && (
-                                    <optgroup label="Direct / Indirect Incomes">
-                                      {otherIncomeLedgers.map(l => (
-                                        <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                      ))}
-                                    </optgroup>
-                                  )}
-                                  <optgroup label="All Other Ledgers">
-                                    {ledgers
-                                      .filter(l => !matchingSalesLedgers.some(m => m.id === l.id) && !otherIncomeLedgers.some(m => m.id === l.id))
-                                      .map(l => (
-                                        <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                      ))}
-                                  </optgroup>
-                                </>
-                              )}
-                            </select>
+                                <Plus size={13} /> Auto Purchase A/c
+                              </button>
+                            )}
+                            {['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string) && matchingSalesLedgers.length === 0 && (
+                              <button
+                                type="button"
+                                onClick={handleCreateDefaultSalesLedger}
+                                className="px-2.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+                              >
+                                <Plus size={13} /> Auto Sales A/c
+                              </button>
+                            )}
                             {formData.salesPurchaseLedgerId && (
                               <button
                                 type="button"
@@ -3069,60 +3267,141 @@ export default function Vouchers() {
                                     setIsQuickLedgerModalOpen(true);
                                   }
                                 }}
-                                className="ml-1 p-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded border border-blue-200 transition-colors"
-                                title="Quick Edit Ledger"
+                                className="p-2 bg-white text-blue-700 hover:bg-blue-50 rounded-lg border border-slate-300 transition-colors shrink-0 cursor-pointer"
+                                title="Edit account"
                               >
                                 <Edit2 size={14} />
                               </button>
                             )}
-                            {['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note', 'Rejection Out'].includes(formData.type as string) && matchingPurchaseLedgers.length === 0 && (
-                              <button
-                                type="button"
-                                onClick={handleCreateDefaultPurchaseLedger}
-                                className="ml-2 px-2 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold shadow-xs flex items-center gap-1 shrink-0"
-                                title="Quick Create Default Purchase A/c"
-                              >
-                                <Plus size={13} /> Create Purchase A/c
-                              </button>
-                            )}
-                            {['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string) && matchingSalesLedgers.length === 0 && (
-                              <button
-                                type="button"
-                                onClick={handleCreateDefaultSalesLedger}
-                                className="ml-2 px-2 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold shadow-xs flex items-center gap-1 shrink-0"
-                                title="Quick Create Default Sales A/c"
-                              >
-                                <Plus size={13} /> Create Sales A/c
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setQuickLedgerTarget('salesPurchaseLedgerId');
-                                setQuickLedgerData({ 
-                                  name: ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note'].includes(formData.type as string) ? 'Sales A/c' : 'Purchase A/c', 
-                                  group: ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note'].includes(formData.type as string) ? 'Sales Accounts' : 'Purchase Accounts',
-                                  openingBalance: 0,
-                                  currentBalance: 0
-                                });
-                                setIsQuickLedgerModalOpen(true);
-                              }}
-                              className="ml-2 p-1.5 bg-teal-50 text-teal-700 hover:bg-teal-100 rounded border border-teal-200 transition-colors"
-                              title="Quick Create Ledger (Alt+C)"
-                            >
-                              <Plus size={14} />
-                            </button>
                           </div>
                         </div>
-                        {formData.salesPurchaseLedgerId && (
-                          <div className="flex items-center -mt-1.5">
-                            <div className="w-36"></div>
-                            <span className="mr-3 ml-1 text-transparent">:</span>
-                            <div className="text-[11px] font-bold text-teal-700 uppercase tracking-wider bg-teal-50 px-2 py-0.5 rounded-sm border border-teal-100">
-                              Current Balance: {formatBalance(ledgerBalances[formData.salesPurchaseLedgerId] || 0)}
-                            </div>
+                      )}
+                    </div>
+
+                    {/* Optional Order / Delivery Note Linking (Hidden unless Orders or Extra Fields enabled) */}
+                    {formData.mode === 'Invoice' && (['Sales Order', 'Purchase Order'].includes(formData.type as string) || showExtraColumns || !!formData.referenceOrderNo) && (
+                      <div className="pt-3 border-t border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {['Sales Order', 'Purchase Order'].includes(formData.type as string) && (
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Order Number</label>
+                            <input
+                              type="text"
+                              data-tally-field="orderNumber"
+                              value={formData.orderNumber || ''}
+                              onChange={(e) => setFormData({ ...formData, orderNumber: e.target.value })}
+                              placeholder="Enter Order Number"
+                              className="w-full bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 px-3 py-2 text-xs font-semibold font-mono outline-none rounded-lg transition-all"
+                            />
                           </div>
                         )}
+
+                        {['Delivery Note', 'Receipt Note', 'Sales', 'Purchase', 'Rejection In', 'Rejection Out'].includes(formData.type as string) && (
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 mb-1">Link Order / Delivery Note (Optional)</label>
+                            <select
+                              data-tally-field="referenceOrderNo"
+                              value={formData.referenceOrderNo || ''}
+                              onChange={(e) => {
+                                const orderNo = e.target.value;
+                                if (!orderNo) {
+                                  setFormData({ ...formData, referenceOrderNo: '', skipStockUpdate: false });
+                                  return;
+                                }
+                                let sourceTypes: string[] = [];
+                                if (formData.type === 'Sales') sourceTypes = ['Delivery Note', 'Sales Order'];
+                                else if (formData.type === 'Delivery Note') sourceTypes = ['Sales Order'];
+                                else if (formData.type === 'Rejection In') sourceTypes = ['Delivery Note'];
+                                else if (formData.type === 'Purchase') sourceTypes = ['Receipt Note', 'Purchase Order'];
+                                else if (formData.type === 'Receipt Note') sourceTypes = ['Purchase Order'];
+                                else if (formData.type === 'Rejection Out') sourceTypes = ['Receipt Note'];
+
+                                let sourceVoucher = null;
+                                for (const type of sourceTypes) {
+                                  sourceVoucher = vouchers.find(v => v.type === type && (v.orderNumber === orderNo || v.voucherNumber === orderNo || v.referenceOrderNo === orderNo) && v.ledgerId === formData.ledgerId);
+                                  if (sourceVoucher) break;
+                                }
+
+                                if (sourceVoucher) {
+                                  let newItems = sourceVoucher.items ? sourceVoucher.items.map(item => ({ ...item })) : [];
+                                  if (['Sales', 'Purchase'].includes(formData.type as string)) {
+                                    const rejections = vouchers.filter(v =>
+                                      (v.type === 'Rejection In' || v.type === 'Rejection Out') &&
+                                      (v.referenceOrderNo === orderNo || v.orderNumber === orderNo || v.voucherNumber === orderNo) &&
+                                      v.ledgerId === formData.ledgerId
+                                    );
+                                    rejections.forEach(rej => {
+                                      if (rej.items) {
+                                        rej.items.forEach(rejItem => {
+                                          const itemIdx = newItems.findIndex(i => i.productId === rejItem.productId);
+                                          if (itemIdx !== -1) {
+                                            const currentQty = newItems[itemIdx].quantity || 0;
+                                            const rejQty = rejItem.quantity || 0;
+                                            newItems[itemIdx].quantity = Math.max(0, currentQty - rejQty);
+                                            if (newItems[itemIdx].actualQuantity !== undefined) {
+                                              const currentAct = Number(newItems[itemIdx].actualQuantity) || 0;
+                                              const rejAct = rejItem.actualQuantity !== undefined ? Number(rejItem.actualQuantity) : rejQty;
+                                              newItems[itemIdx].actualQuantity = Math.max(0, currentAct - rejAct);
+                                            }
+                                            if (newItems[itemIdx].billedQuantity !== undefined) {
+                                              const currentBilled = Number(newItems[itemIdx].billedQuantity) || 0;
+                                              const rejBilled = rejItem.billedQuantity !== undefined ? Number(rejItem.billedQuantity) : rejQty;
+                                              newItems[itemIdx].billedQuantity = Math.max(0, currentBilled - rejBilled);
+                                            }
+                                            newItems[itemIdx].amount = (newItems[itemIdx].billedQuantity !== undefined ? Number(newItems[itemIdx].billedQuantity) : (newItems[itemIdx].quantity || 0)) * (newItems[itemIdx].rate || 0);
+                                          }
+                                        });
+                                      }
+                                    });
+                                  }
+                                  const isTrackingNote = sourceVoucher.type === 'Delivery Note' || sourceVoucher.type === 'Receipt Note';
+                                  const shouldSkipStock = ['Sales', 'Purchase'].includes(formData.type as string) && isTrackingNote;
+                                  setFormData({
+                                    ...formData,
+                                    referenceOrderNo: orderNo,
+                                    referenceVoucherId: sourceVoucher.id,
+                                    salesPurchaseLedgerId: sourceVoucher.salesPurchaseLedgerId || formData.salesPurchaseLedgerId,
+                                    skipStockUpdate: shouldSkipStock,
+                                    items: newItems.length > 0 ? newItems : [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }],
+                                    narration: `Against ${sourceVoucher.type}: ${orderNo}. ${sourceVoucher.narration || ''}`
+                                  });
+                                  if (shouldSkipStock) {
+                                    toast.success(`Loaded from ${sourceVoucher.type}: Inventory update will be skipped for this bill.`);
+                                  } else {
+                                    toast.success(`Loaded items from ${sourceVoucher.type}: ${orderNo}`);
+                                  }
+                                } else {
+                                  setFormData({ ...formData, referenceOrderNo: orderNo });
+                                }
+                              }}
+                              className="w-full bg-white border border-slate-300 focus:border-blue-600 px-3 py-2 text-xs font-semibold outline-none rounded-lg"
+                            >
+                              <option value="">None (Direct Entry)</option>
+                              {vouchers
+                                .filter(v => {
+                                  let targetTypes: string[] = [];
+                                  if (formData.type === 'Sales') targetTypes = ['Delivery Note', 'Sales Order'];
+                                  else if (formData.type === 'Delivery Note') targetTypes = ['Sales Order'];
+                                  else if (formData.type === 'Rejection In') targetTypes = ['Delivery Note'];
+                                  else if (formData.type === 'Purchase') targetTypes = ['Receipt Note', 'Purchase Order'];
+                                  else if (formData.type === 'Receipt Note') targetTypes = ['Purchase Order'];
+                                  else if (formData.type === 'Rejection Out') targetTypes = ['Receipt Note'];
+                                  return targetTypes.includes(v.type) && v.ledgerId === formData.ledgerId && (v.orderNumber || v.voucherNumber);
+                                })
+                                .map(v => {
+                                  const refNo = v.orderNumber || v.voucherNumber;
+                                  return <option key={v.id} value={refNo}>{refNo} ({v.type} - {v.date})</option>;
+                                })
+                              }
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {formData.skipStockUpdate && (
+                      <div className="flex items-center text-xs text-amber-800 bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-200 font-medium">
+                        <AlertCircle className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                        Inventory already updated via tracking note. Stock adjustment skipped for this bill.
                       </div>
                     )}
                   </div>
@@ -3292,93 +3571,107 @@ export default function Vouchers() {
                   </div>
                 )}
 
-                {/* No Stock Items alert banner for Invoice vouchers */}
-                {formData.mode === 'Invoice' && products.length === 0 && (
-                  <div className="mb-3 p-3 bg-amber-50 border border-amber-200 rounded-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2 font-mono">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>Is company me abhi koi Stock Item nahi hai. Entry karne ke liye stock item banayein ya sample items add karein:</span>
+                {/* Double Entry Live Balance Bar */}
+                {formData.mode === 'Double Entry' && (
+                  <div className="mb-3 p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums">
+                      <div>
+                        <span className="text-slate-500 mr-1.5">Total Dr:</span>
+                        <strong className="text-blue-700">{formatCurrency(drTotal)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 mr-1.5">Total Cr:</span>
+                        <strong className="text-rose-700">{formatCurrency(crTotal)}</strong>
+                      </div>
+                      <div>
+                        {Math.abs(drTotal - crTotal) < 0.01 ? (
+                          <span className="inline-flex items-center gap-1 font-sans font-semibold text-emerald-700">
+                            <Check size={14} /> Balanced
+                          </span>
+                        ) : (
+                          <span className="font-sans font-semibold text-amber-700">
+                            Diff: <span className="font-mono">{formatCurrency(Math.abs(drTotal - crTotal))}</span> ({drTotal > crTotal ? 'Cr needed' : 'Dr needed'})
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    {Math.abs(drTotal - crTotal) >= 0.01 && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setQuickProductTargetIndex(0);
-                          setQuickProductData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
-                          setIsQuickProductModalOpen(true);
-                        }}
-                        className="px-3 py-1 bg-[#004d5a] hover:bg-[#003842] text-white rounded text-xs font-bold flex items-center gap-1 shadow-xs shrink-0 cursor-pointer"
+                        onClick={handleAutoBalanceDoubleEntry}
+                        className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
-                        <Plus size={14} /> + Naya Stock Item Banayein (Alt+C)
+                        <Zap size={13} className="text-amber-300" /> Auto-Balance Difference
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleCreateSampleProducts}
-                        className="px-3 py-1 bg-teal-600 hover:bg-teal-700 text-white rounded text-xs font-bold flex items-center gap-1 shadow-xs shrink-0 cursor-pointer"
-                        title="3 Sample items create karein (Item A, Item B, Raw Material)"
-                      >
-                        <Sparkles size={14} /> ⚡ 3 Sample Items Banayein
-                      </button>
-                    </div>
+                    )}
                   </div>
                 )}
 
-                {/* Particulars Table */}
-                <div className="border border-gray-450 bg-white rounded-sm overflow-hidden mt-4">
-                  <table className="w-full text-xs font-mono border-collapse">
+                {/* Particulars / Items Table */}
+                <div className="border border-slate-200 bg-white rounded-xl overflow-hidden mt-3 shadow-xs">
+                  <div className="overflow-x-auto">
+                  <table className="w-full text-xs border-collapse">
                     <thead>
-                      <tr className="bg-[#004d5a] text-white border-b border-gray-300">
+                      <tr className="bg-[#0f2942] text-white border-b border-slate-700">
                         {formData.mode === 'Double Entry' && (
-                          <th className="text-left py-2.5 px-3 font-bold w-16 uppercase tracking-wider text-[#ffcb2b] border-r border-[#005a69]">Dr/Cr</th>
+                          <th className="text-left py-2.5 px-3 font-semibold w-20 text-amber-300 border-r border-slate-700">Dr / Cr</th>
                         )}
                         {formData.mode === 'Invoice' ? (
                           <>
-                            <th className="text-left py-2.5 px-4 font-bold min-w-[120px] uppercase tracking-wider text-gray-100">Item Name</th>
-                            {showGodown && (
-                              <th className="text-left py-2.5 px-4 font-bold min-w-[100px] border-l border-gray-300 uppercase tracking-wider text-gray-100">{formData.type === 'Stock Journal' ? 'Src Godown' : 'Godown'}</th>
+                            <th className="text-left py-2.5 px-3 font-semibold min-w-[210px] text-slate-100">{voucherGuide.particularsLabel}</th>
+                            {effectiveShowGodown && (
+                              <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-slate-100">{formData.type === 'Stock Journal' ? 'Src Godown' : 'Godown'}</th>
                             )}
-                            {showGodown && formData.type === 'Stock Journal' && (
-                              <th className="text-left py-2.5 px-4 font-bold min-w-[100px] border-l border-gray-300 uppercase tracking-wider text-gray-100">Dst Godown</th>
+                            {effectiveShowGodown && formData.type === 'Stock Journal' && (
+                              <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-slate-100">Dst Godown</th>
                             )}
-                            {showBatch && (
+                            {effectiveShowBatch && (
                               <>
-                                <th className="text-left py-2.5 px-4 font-bold min-w-[80px] border-l border-gray-300 uppercase tracking-wider text-gray-100">Batch</th>
-                                <th className="text-left py-2.5 px-4 font-bold min-w-[100px] border-l border-gray-300 uppercase tracking-wider text-gray-100">Mfg Date</th>
-                                <th className="text-left py-2.5 px-4 font-bold min-w-[100px] border-l border-gray-300 uppercase tracking-wider text-gray-100">Exp Date</th>
+                                <th className="text-left py-2.5 px-3 font-semibold min-w-[90px] border-l border-slate-700 text-slate-100">Batch</th>
+                                <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-slate-100">Mfg Date</th>
+                                <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-slate-100">Exp Date</th>
                               </>
                             )}
-                            {showSeparateQty ? (
+                            {isPhysicalStock ? (
                               <>
-                                <th className="text-right py-2.5 px-4 font-bold min-w-[80px] border-l border-gray-300 uppercase tracking-wider text-amber-300">Actual Qty</th>
-                                <th className="text-right py-2.5 px-4 font-bold min-w-[80px] border-l border-gray-300 uppercase tracking-wider text-blue-300">Billed Qty</th>
+                                <th className="text-right py-2.5 px-3 font-semibold min-w-[85px] border-l border-slate-700 text-slate-300">Book Qty</th>
+                                <th className="text-right py-2.5 px-3 font-semibold min-w-[95px] border-l border-slate-700 text-amber-300">Physical Qty</th>
+                                <th className="text-right py-2.5 px-3 font-semibold min-w-[85px] border-l border-slate-700 text-sky-300">Variance</th>
+                              </>
+                            ) : effectiveShowSeparateQty ? (
+                              <>
+                                <th className="text-right py-2.5 px-3 font-semibold min-w-[85px] border-l border-slate-700 text-amber-300">Actual Qty</th>
+                                <th className="text-right py-2.5 px-3 font-semibold min-w-[85px] border-l border-slate-700 text-sky-300">Billed Qty</th>
                               </>
                             ) : (
-                              <th className="text-right py-2.5 px-4 font-bold min-w-[80px] border-l border-gray-300 uppercase tracking-wider text-gray-100">Quantity</th>
+                              <th className="text-right py-2.5 px-3 font-semibold min-w-[85px] border-l border-slate-700 text-slate-100">Qty</th>
                             )}
-                            <th className="text-right py-2.5 px-4 font-bold min-w-[100px] border-l border-gray-300 uppercase tracking-wider text-gray-100">Rate</th>
-                            {showDiscount && (
-                              <th className="text-right py-2.5 px-4 font-bold min-w-[80px] border-l border-gray-300 uppercase tracking-wider text-gray-100">Disc %</th>
+                            <th className="text-right py-2.5 px-3 font-semibold min-w-[100px] border-l border-slate-700 text-slate-100">Rate</th>
+                            {effectiveShowDiscount && (
+                              <th className="text-right py-2.5 px-3 font-semibold min-w-[80px] border-l border-slate-700 text-slate-100">Disc %</th>
                             )}
-                            <th className="text-right py-2.5 px-4 font-bold min-w-[100px] border-l border-gray-300 uppercase tracking-wider text-gray-100">Amount</th>
+                            <th className="text-right py-2.5 px-3 font-semibold min-w-[120px] border-l border-slate-700 text-slate-100">{isPhysicalStock ? 'Stock Value' : 'Amount'}</th>
                           </>
                         ) : (
                           <>
-                            <th className="text-left py-2.5 px-4 font-bold w-[60%] uppercase tracking-wider text-gray-100 font-mono">Particulars</th>
-                            <th className="text-right py-2.5 px-4 border-l border-gray-300 font-bold w-[40%] uppercase tracking-wider text-gray-100 font-mono">Amount</th>
+                            <th className="text-left py-2.5 px-4 font-semibold w-[62%] text-slate-100">{voucherGuide.particularsLabel}</th>
+                            <th className="text-right py-2.5 px-4 border-l border-slate-700 font-semibold w-[38%] text-slate-100">Amount</th>
                           </>
                         )}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-200">
+                    <tbody className="divide-y divide-slate-200">
                       {(formData.items || []).map((item, index) => (
-                        <tr key={index} className="hover:bg-[#fcfcf0] group transition-colors">
+                        <tr key={index} className="even:bg-slate-50/50 hover:bg-blue-50/30 group transition-colors">
                           {formData.mode === 'Double Entry' && (
-                            <td className="py-2 px-3 border-r border-gray-200">
+                            <td className="py-2 px-2.5 border-r border-slate-200">
                              <select
                                 data-tally-field={`item-type-${index}`}
                                 value={item.type || 'Dr'}
                                 onChange={(e) => updateItem(index, 'type', e.target.value)}
-                                className="w-full border border-gray-200 bg-transparent focus:bg-[#ffffcc] focus:ring-1 focus:ring-teal-600 focus:border-teal-600 rounded p-1 text-xs font-mono font-bold outline-none uppercase transition-colors"
+                                className={`w-full border border-slate-300 rounded-lg p-1.5 text-xs font-bold outline-none cursor-pointer transition-colors ${
+                                  (item.type || 'Dr') === 'Dr' ? 'bg-blue-50 text-blue-700' : 'bg-rose-50 text-rose-700'
+                                }`}
                               >
                                 <option value="Dr">Dr</option>
                                 <option value="Cr">Cr</option>
@@ -3386,70 +3679,18 @@ export default function Vouchers() {
                             </td>
                           )}
                           <td className="py-2 px-3">
-                            <div className="flex flex-col group relative">
-                              <div className="flex items-center">
+                            <div className="flex flex-col">
+                              <div className="flex items-center gap-1.5">
                                 {formData.mode === 'Invoice' ? (
-                                  <div className="flex-1 flex items-center gap-1 relative">
-                                    <select
-                                      data-tally-field={`item-name-${index}`}
+                                  <div className="flex-1 min-w-0">
+                                    <EasyPicker
                                       value={item.productId || ''}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        if (val === '__CREATE_NEW_ITEM__') {
-                                          setQuickProductTargetIndex(index);
-                                          setQuickProductData({
-                                            name: '',
-                                            hsnCode: '',
-                                            unit: 'Pcs',
-                                            openingStock: 0,
-                                            stockQuantity: 0,
-                                            purchasePrice: 0,
-                                            salesPrice: 0,
-                                            gstRate: 18,
-                                            decimalPlaces: 0
-                                          });
-                                          setIsQuickProductModalOpen(true);
-                                          return;
-                                        }
-                                        if (val === '__CREATE_SAMPLE_ITEMS__') {
-                                          handleCreateSampleProducts();
-                                          return;
-                                        }
-                                        updateItem(index, 'productId', val);
-                                      }}
-                                      className="flex-1 bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] focus:ring-1 focus:ring-teal-100 p-1.5 text-xs font-mono font-bold outline-none rounded-sm transition-all shadow-2xs cursor-pointer"
-                                    >
-                                      <option value="">-- Select Stock Item / Product --</option>
-                                      {products.length === 0 ? (
-                                        <>
-                                          <option value="__CREATE_NEW_ITEM__" className="text-teal-700 font-bold">
-                                            ➕ + Naya Stock Item Banayein (Alt+C)
-                                          </option>
-                                          <option value="__CREATE_SAMPLE_ITEMS__" className="text-blue-700 font-bold">
-                                            ⚡ 3 Sample Items Add Karein
-                                          </option>
-                                        </>
-                                      ) : (
-                                        <>
-                                          {products.map(p => {
-                                            const rate = ['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note'].includes(formData.type as string)
-                                              ? (p.purchasePrice || 0)
-                                              : (p.salesPrice || 0);
-                                            return (
-                                              <option key={p.id} value={p.id}>
-                                                {p.name} [{p.stockQuantity || 0} {p.unit || 'PCS'} in Stock | {currencySymbol}{rate}]
-                                              </option>
-                                            );
-                                          })}
-                                          <option value="__CREATE_NEW_ITEM__" className="text-teal-700 font-bold">
-                                            ➕ + Naya Stock Item Banayein (Alt+C)
-                                          </option>
-                                        </>
-                                      )}
-                                    </select>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
+                                      onChange={(val) => updateItem(index, 'productId', val)}
+                                      options={productPickerOptions}
+                                      placeholder="Search item by name or HSN..."
+                                      tallyField={`item-name-${index}`}
+                                      createNewLabel="+ New Stock Item (Alt+C)"
+                                      onCreateNew={() => {
                                         setQuickProductTargetIndex(index);
                                         setQuickProductData({
                                           name: '',
@@ -3464,39 +3705,23 @@ export default function Vouchers() {
                                         });
                                         setIsQuickProductModalOpen(true);
                                       }}
-                                      className="p-1 bg-teal-50 text-teal-700 hover:bg-teal-100 rounded border border-teal-200 transition-colors shrink-0"
-                                      title="Create new stock item (Alt+C)"
-                                    >
-                                      <Plus size={13} />
-                                    </button>
+                                    />
                                   </div>
                                 ) : (
-                                  <div className="flex-1 relative">
-                                    <select
-                                      data-tally-field={`item-name-${index}`}
+                                  <div className="flex-1 min-w-0">
+                                    <EasyPicker
                                       value={item.ledgerId || ''}
-                                      onChange={(e) => updateItem(index, 'ledgerId', e.target.value)}
-                                      className="w-full bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] focus:ring-1 focus:ring-teal-100 p-1.5 text-xs font-mono font-bold outline-none rounded-sm transition-all shadow-2xs cursor-pointer"
-                                    >
-                                      <option value="">-- Select Ledger Account --</option>
-                                      {ledgers
-                                        .filter(l => {
-                                          if (formData.mode !== 'Double Entry') {
-                                            const cashBankGroups = ['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'];
-                                            if (formData.type === 'Payment' || formData.type === 'Receipt') {
-                                              return !cashBankGroups.includes(l.group);
-                                            }
-                                            if (formData.type === 'Contra') {
-                                              return cashBankGroups.includes(l.group);
-                                            }
-                                          }
-                                          return true;
-                                        })
-                                        .sort((a, b) => a.name.localeCompare(b.name))
-                                        .map(l => (
-                                          <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
-                                        ))}
-                                    </select>
+                                      onChange={(val) => updateItem(index, 'ledgerId', val)}
+                                      options={particularLedgerPickerOptions}
+                                      placeholder={`Search ${voucherGuide.particularsLabel.toLowerCase()}...`}
+                                      tallyField={`item-name-${index}`}
+                                      createNewLabel="+ New Ledger Account (Alt+C)"
+                                      onCreateNew={() => {
+                                        setQuickLedgerTargetIndex(index);
+                                        setQuickLedgerData({ name: '', group: 'Current Assets', openingBalance: 0, currentBalance: 0 });
+                                        setIsQuickLedgerModalOpen(true);
+                                      }}
+                                    />
                                   </div>
                                 )}
                                 {formData.mode !== 'Invoice' && item.ledgerId && (
@@ -3510,73 +3735,48 @@ export default function Vouchers() {
                                         setIsQuickLedgerModalOpen(true);
                                       }
                                     }}
-                                    className="ml-1 p-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded border border-blue-200 transition-colors shrink-0"
-                                    title="Quick edit ledger"
+                                    className="p-1.5 bg-white text-blue-700 hover:bg-blue-50 rounded-lg border border-slate-200 transition-colors shrink-0 cursor-pointer"
+                                    title="Edit ledger"
                                   >
-                                    <Edit2 size={12} />
+                                    <Edit2 size={13} />
                                   </button>
                                 )}
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    if (formData.mode === 'Invoice') {
-                                      setQuickProductTargetIndex(index);
-                                      setQuickProductData({
-                                        name: '',
-                                        hsnCode: '',
-                                        unit: 'Pcs',
-                                        openingStock: 0,
-                                        stockQuantity: 0,
-                                        purchasePrice: 0,
-                                        salesPrice: 0,
-                                        gstRate: 18,
-                                        decimalPlaces: 0
-                                      });
-                                      setIsQuickProductModalOpen(true);
-                                    } else {
-                                      setQuickLedgerTargetIndex(index);
-                                      setQuickLedgerData({ name: '', group: 'Current Assets', openingBalance: 0, currentBalance: 0 });
-                                      setIsQuickLedgerModalOpen(true);
-                                    }
-                                  }}
-                                  className="ml-1.5 p-1 bg-teal-50 text-teal-700 hover:bg-teal-100 rounded border border-teal-200 transition-colors shrink-0"
-                                  title={formData.mode === 'Invoice' ? "Quick create stock item (Alt+C)" : "Quick create ledger (Alt+C)"}
-                                >
-                                  <Plus size={12} />
-                                </button>
-                                <button
-                                  type="button"
                                   onClick={() => removeItem(index)}
-                                  className="ml-1 p-1 bg-red-50 text-red-600 hover:bg-red-100 rounded border border-red-200 transition-colors shrink-0"
-                                  title="Delete row"
+                                  className="p-1.5 bg-white text-rose-600 hover:bg-rose-50 rounded-lg border border-slate-200 transition-colors shrink-0 cursor-pointer"
+                                  title="Remove line"
                                 >
-                                  <X size={12} />
+                                  <Trash2 size={13} />
                                 </button>
                               </div>
-                              {/* Dynamic Stock Indicator / Ledger Balance */}
+                              {/* Live Stock / Ledger Balance Metadata */}
                               {formData.mode === 'Invoice' && item.productId && (
-                                <div className="flex items-center gap-2 mt-1">
-                                  <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                    📦 In Stock: {products.find(p => p.id === item.productId)?.stockQuantity || 0} {products.find(p => p.id === item.productId)?.unit || 'PCS'}
+                                <div className="flex items-center gap-3 mt-1 text-[11px] font-mono tabular-nums text-slate-500">
+                                  <span className="text-emerald-700 font-semibold">
+                                    In Stock: {(() => {
+                                      const prod = products.find(p => p.id === item.productId);
+                                      if (!prod) return 0;
+                                      const map = calculateProductStocks([prod], vouchers, godowns);
+                                      return map[prod.id!] !== undefined ? map[prod.id!] : (prod.stockQuantity || 0);
+                                    })()} {products.find(p => p.id === item.productId)?.unit || 'PCS'}
                                   </span>
                                   {products.find(p => p.id === item.productId)?.hsnCode && (
-                                    <span className="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
-                                      HSN: {products.find(p => p.id === item.productId)?.hsnCode}
-                                    </span>
+                                    <span>HSN: {products.find(p => p.id === item.productId)?.hsnCode}</span>
                                   )}
                                 </div>
                               )}
                               {formData.mode !== 'Invoice' && item.ledgerId && (
-                                <span className="text-[10px] font-bold text-teal-700 ml-1 mt-0.5 uppercase bg-teal-50 px-1 py-0.2 rounded-sm max-w-fit border border-teal-100">
-                                  Current Bal: {formatBalance(ledgerBalances[item.ledgerId] || 0)}
+                                <span className="text-[11px] font-mono tabular-nums text-slate-500 mt-1">
+                                  Current Bal: <strong className="text-slate-700">{formatBalance(ledgerBalances[item.ledgerId] || 0)}</strong>
                                 </span>
                               )}
                             </div>
                           </td>
                           {formData.mode === 'Invoice' && (
                             <>
-                              {showGodown && (
-                                <td className="py-1 px-3 border-l border-gray-200">
+                              {effectiveShowGodown && (
+                                <td className="py-1.5 px-2.5 border-l border-slate-200">
                                   <div className="flex items-center group">
                                     <div className="flex-1 relative">
                                       <input
@@ -3584,18 +3784,14 @@ export default function Vouchers() {
                                         value={item.godownId ? (godowns.find(g => g.id === item.godownId)?.name || item.godownId) : ''}
                                         onChange={(e) => {
                                           const godown = godowns.find(g => g.name === e.target.value);
-                                          if (godown) {
-                                            updateItem(index, 'godownId', godown.id);
-                                          } else {
-                                            updateItem(index, 'godownId', e.target.value);
-                                          }
+                                          updateItem(index, 'godownId', godown ? godown.id : e.target.value);
                                         }}
                                         placeholder="Main Location"
-                                        className="w-full border-none bg-transparent focus:bg-[#ffffcc] p-1 outline-none font-semibold text-xs text-gray-800"
+                                        className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md px-2 py-1.5 outline-none font-medium text-xs text-slate-800"
                                       />
                                       {item.productId && (item.godownId || 'Main Location') && (
-                                        <div className="text-[9px] text-gray-500 font-medium px-1 pb-1 truncate max-w-[100px]">
-                                          Stock: {calculateGodownStock(item.productId, item.godownId || 'Main Location', vouchers)} {products.find(p => p.id === item.productId)?.unit || ''}
+                                        <div className="text-[10px] text-slate-500 font-mono tabular-nums px-1 mt-0.5 truncate max-w-[110px]">
+                                          Stock: {calculateGodownStock(item.productId, item.godownId || 'Main Location', vouchers, products.find(p => p.id === item.productId)?.openingStock || 0, godowns)} {products.find(p => p.id === item.productId)?.unit || ''}
                                         </div>
                                       )}
                                       <datalist id={`godown-list-${index}`}>
@@ -3608,7 +3804,6 @@ export default function Vouchers() {
                                     <button
                                       type="button"
                                       onClick={async () => {
-                                        // Quick Create Godown logic
                                         const currentVal = item.godownId || '';
                                         if (currentVal && !godowns.find(g => g.id === currentVal) && currentVal !== 'Main Location') {
                                           try {
@@ -3621,23 +3816,23 @@ export default function Vouchers() {
                                             const docRef = await addDoc(collection(db, 'godowns'), newGodown);
                                             updateItem(index, 'godownId', docRef.id);
                                             toast.success(`Godown '${currentVal}' created.`);
-                                          } catch (e: any) {
+                                          } catch {
                                             toast.error('Failed to create Godown');
                                           }
                                         } else if (!currentVal || currentVal === 'Main Location') {
                                           toast.info('Type a new godown name first, then click +');
                                         }
                                       }}
-                                      className="ml-1.5 p-1 bg-teal-50 text-teal-700 hover:bg-teal-100 rounded opacity-0 group-hover:opacity-100 transition-opacity"
-                                      title="Quick create"
+                                      className="ml-1 p-1 bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-700 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                                      title="Quick create godown"
                                     >
-                                      <Plus size={10} />
+                                      <Plus size={11} />
                                     </button>
                                   </div>
                                 </td>
                               )}
-                              {showGodown && formData.type === 'Stock Journal' && (
-                                <td className="py-1 px-3 border-l border-gray-200">
+                              {effectiveShowGodown && formData.type === 'Stock Journal' && (
+                                <td className="py-1.5 px-2.5 border-l border-slate-200">
                                   <div className="flex items-center group">
                                     <div className="flex-1 relative">
                                       <input
@@ -3645,18 +3840,14 @@ export default function Vouchers() {
                                         value={item.destinationGodownId ? (godowns.find(g => g.id === item.destinationGodownId)?.name || item.destinationGodownId) : ''}
                                         onChange={(e) => {
                                           const godown = godowns.find(g => g.name === e.target.value);
-                                          if (godown) {
-                                            updateItem(index, 'destinationGodownId', godown.id);
-                                          } else {
-                                            updateItem(index, 'destinationGodownId', e.target.value);
-                                          }
+                                          updateItem(index, 'destinationGodownId', godown ? godown.id : e.target.value);
                                         }}
                                         placeholder="Main Location"
-                                        className="w-full border-none bg-transparent focus:bg-[#ffffcc] p-1 outline-none font-semibold text-xs text-gray-800"
+                                        className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md px-2 py-1.5 outline-none font-medium text-xs text-slate-800"
                                       />
                                       {item.productId && (item.destinationGodownId || 'Main Location') && (
-                                        <div className="text-[9px] text-gray-500 font-medium px-1 pb-1 truncate max-w-[100px]">
-                                          Stock: {calculateGodownStock(item.productId, item.destinationGodownId || 'Main Location', vouchers)} {products.find(p => p.id === item.productId)?.unit || ''}
+                                        <div className="text-[10px] text-slate-500 font-mono tabular-nums px-1 mt-0.5 truncate max-w-[110px]">
+                                          Stock: {calculateGodownStock(item.productId, item.destinationGodownId || 'Main Location', vouchers, products.find(p => p.id === item.productId)?.openingStock || 0, godowns)} {products.find(p => p.id === item.productId)?.unit || ''}
                                         </div>
                                       )}
                                       <datalist id={`dst-godown-list-${index}`}>
@@ -3681,115 +3872,153 @@ export default function Vouchers() {
                                             const docRef = await addDoc(collection(db, 'godowns'), newGodown);
                                             updateItem(index, 'destinationGodownId', docRef.id);
                                             toast.success(`Godown '${currentVal}' created.`);
-                                          } catch (e: any) {
+                                          } catch {
                                             toast.error('Failed to create Godown');
                                           }
                                         } else if (!currentVal || currentVal === 'Main Location') {
                                           toast.info('Type a new godown name first, then click +');
                                         }
                                       }}
-                                      className="ml-1.5 p-1 bg-teal-50 text-teal-700 hover:bg-teal-100 rounded opacity-0 group-hover:opacity-100 transition-opacity"
-                                      title="Quick create"
+                                      className="ml-1 p-1 bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-blue-700 rounded opacity-0 group-hover:opacity-100 transition-opacity"
+                                      title="Quick create godown"
                                     >
-                                      <Plus size={10} />
+                                      <Plus size={11} />
                                     </button>
                                   </div>
                                 </td>
                               )}
-                              {showBatch && (
+                              {effectiveShowBatch && (
                                 <>
-                                  <td className="py-1 px-3 border-l border-gray-200">
+                                  <td className="py-1.5 px-2.5 border-l border-slate-200">
                                     <input
                                       type="text"
                                       data-tally-field={`item-batch-${index}`}
                                       value={item.batchNumber || ''}
                                       onChange={(e) => updateItem(index, 'batchNumber', e.target.value)}
-                                      placeholder="Primary Batch"
-                                      className="w-full border-none bg-transparent focus:bg-[#ffffcc] p-1 outline-none font-semibold text-xs text-gray-800"
+                                      placeholder="Batch No"
+                                      className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md px-2 py-1.5 outline-none font-medium text-xs text-slate-800"
                                     />
                                   </td>
-                                  <td className="py-1 px-3 border-l border-gray-200">
+                                  <td className="py-1.5 px-2.5 border-l border-slate-200">
                                     <input
                                       type="date"
                                       data-tally-field={`item-mfg-${index}`}
                                       value={item.manufacturingDate || ''}
                                       onChange={(e) => updateItem(index, 'manufacturingDate', e.target.value)}
-                                      className="w-full border-none bg-transparent focus:bg-[#ffffcc] p-1 outline-none font-semibold text-xs text-gray-800"
+                                      className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md px-2 py-1.5 outline-none font-mono text-xs text-slate-800"
                                     />
                                   </td>
-                                  <td className="py-1 px-3 border-l border-gray-200">
+                                  <td className="py-1.5 px-2.5 border-l border-slate-200">
                                     <input
                                       type="date"
                                       data-tally-field={`item-exp-${index}`}
                                       value={item.expiryDate || ''}
                                       onChange={(e) => updateItem(index, 'expiryDate', e.target.value)}
-                                      className="w-full border-none bg-transparent focus:bg-[#ffffcc] p-1 outline-none font-semibold text-xs text-gray-800"
+                                      className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md px-2 py-1.5 outline-none font-mono text-xs text-slate-800"
                                     />
                                   </td>
                                 </>
                               )}
-                              {showSeparateQty ? (
+                              {isPhysicalStock ? (
                                 <>
-                                  <td className="py-1 px-3 border-l border-gray-200">
+                                  <td className="py-1.5 px-2.5 border-l border-slate-200 text-right font-mono font-semibold tabular-nums text-xs text-slate-600 bg-slate-50/70">
+                                    {item.systemQuantity ?? 0} {products.find(p => p.id === item.productId)?.unit || ''}
+                                  </td>
+                                  <td className="py-1.5 px-2.5 border-l border-slate-200">
                                     <input
                                       type="number"
-                                      data-tally-field={`item-actualQty-${index}`}
-                                      value={item.actualQuantity !== undefined ? item.actualQuantity : (item.quantity !== undefined ? item.quantity : '')}
-                                      onChange={(e) => updateItem(index, 'actualQuantity', e.target.value === '' ? '' : Number(e.target.value))}
+                                      inputMode="decimal"
+                                      data-tally-field={`item-quantity-${index}`}
+                                      value={item.quantity !== undefined && String(item.quantity) !== '' ? item.quantity : ''}
+                                      onChange={(e) => updateItem(index, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
+                                      onFocus={(e) => e.target.select()}
                                       placeholder="0"
-                                      className="w-full border-none bg-transparent focus:bg-[#ffffcc] text-right p-1 outline-none font-semibold text-xs text-amber-950"
+                                      className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md text-right px-2 py-1.5 outline-none font-mono font-semibold tabular-nums"
                                       min="0"
                                       step="any"
                                     />
                                   </td>
-                                  <td className="py-1 px-3 border-l border-gray-200">
+                                  <td className="py-1.5 px-2.5 border-l border-slate-200 text-right font-mono font-bold tabular-nums text-xs bg-slate-50/70">
+                                    {(() => {
+                                      const diff = (Number(item.quantity) || 0) - (Number(item.systemQuantity) || 0);
+                                      if (diff > 0) return <span className="text-emerald-700">+{diff}</span>;
+                                      if (diff < 0) return <span className="text-rose-700">{diff}</span>;
+                                      return <span className="text-slate-500">0</span>;
+                                    })()}
+                                  </td>
+                                </>
+                              ) : effectiveShowSeparateQty ? (
+                                <>
+                                  <td className="py-1.5 px-2.5 border-l border-slate-200">
                                     <input
                                       type="number"
-                                      data-tally-field={`item-billedQty-${index}`}
-                                      value={item.billedQuantity !== undefined ? item.billedQuantity : (item.quantity !== undefined ? item.quantity : '')}
-                                      onChange={(e) => updateItem(index, 'billedQuantity', e.target.value === '' ? '' : Number(e.target.value))}
+                                      inputMode="decimal"
+                                      data-tally-field={`item-actualQty-${index}`}
+                                      value={item.actualQuantity !== undefined && String(item.actualQuantity) !== '' ? item.actualQuantity : ''}
+                                      onChange={(e) => updateItem(index, 'actualQuantity', e.target.value === '' ? '' : Number(e.target.value))}
+                                      onFocus={(e) => e.target.select()}
                                       placeholder="0"
-                                      className="w-full border-none bg-transparent focus:bg-[#ffffcc] text-right p-1 outline-none font-semibold text-xs text-blue-950"
+                                      className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md text-right px-2 py-1.5 outline-none font-mono font-semibold tabular-nums text-xs text-slate-800"
+                                      min="0"
+                                      step="any"
+                                    />
+                                  </td>
+                                  <td className="py-1.5 px-2.5 border-l border-slate-200">
+                                    <input
+                                      type="number"
+                                      inputMode="decimal"
+                                      data-tally-field={`item-billedQty-${index}`}
+                                      value={item.billedQuantity !== undefined && String(item.billedQuantity) !== '' ? item.billedQuantity : ''}
+                                      onChange={(e) => updateItem(index, 'billedQuantity', e.target.value === '' ? '' : Number(e.target.value))}
+                                      onFocus={(e) => e.target.select()}
+                                      placeholder="0"
+                                      className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md text-right px-2 py-1.5 outline-none font-mono font-semibold tabular-nums text-xs text-slate-800"
                                       min="0"
                                       step="any"
                                     />
                                   </td>
                                 </>
                               ) : (
-                                <td className="py-1 px-3 border-l border-gray-200">
+                                <td className="py-1.5 px-2.5 border-l border-slate-200">
                                   <input
                                     type="number"
+                                    inputMode="decimal"
                                     data-tally-field={`item-quantity-${index}`}
-                                    value={item.quantity !== undefined ? item.quantity : ''}
+                                    value={item.quantity !== undefined && String(item.quantity) !== '' ? item.quantity : ''}
                                     onChange={(e) => updateItem(index, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
+                                    onFocus={(e) => e.target.select()}
                                     placeholder="0"
-                                    className="w-full border-none bg-transparent focus:bg-[#ffffcc] text-right p-1 outline-none font-semibold"
+                                    className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md text-right px-2 py-1.5 outline-none font-mono font-semibold tabular-nums"
                                     min="0"
                                     step="any"
                                   />
                                 </td>
                               )}
-                              <td className="py-1 px-3 border-l border-gray-200">
+                              <td className="py-1.5 px-2.5 border-l border-slate-200">
                                 <input
                                   type="number"
+                                  inputMode="decimal"
                                   data-tally-field={`item-rate-${index}`}
-                                  value={item.rate !== undefined ? item.rate : ''}
+                                  value={!item.rate ? '' : item.rate}
                                   onChange={(e) => updateItem(index, 'rate', e.target.value === '' ? '' : Number(e.target.value))}
+                                  onFocus={(e) => e.target.select()}
                                   placeholder="0.00"
-                                  className="w-full border-none bg-transparent focus:bg-[#ffffcc] text-right p-1 outline-none font-semibold"
+                                  className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md text-right px-2 py-1.5 outline-none font-mono font-semibold tabular-nums"
                                   min="0"
                                   step="any"
                                 />
                               </td>
-                              {showDiscount && (
-                                <td className="py-1 px-3 border-l border-gray-200">
+                              {effectiveShowDiscount && (
+                                <td className="py-1.5 px-2.5 border-l border-slate-200">
                                   <input
                                     type="number"
+                                    inputMode="decimal"
                                     data-tally-field={`item-discount-${index}`}
-                                    value={item.discount !== undefined ? item.discount : ''}
+                                    value={!item.discount ? '' : item.discount}
                                     onChange={(e) => updateItem(index, 'discount', e.target.value === '' ? '' : Number(e.target.value))}
-                                    placeholder="0%"
-                                    className="w-full border-none bg-transparent focus:bg-[#ffffcc] text-right p-1 outline-none font-semibold"
+                                    onFocus={(e) => e.target.select()}
+                                    placeholder="0"
+                                    className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md text-right px-2 py-1.5 outline-none font-mono font-semibold tabular-nums"
                                     min="0"
                                     max="100"
                                     step="any"
@@ -3798,12 +4027,15 @@ export default function Vouchers() {
                               )}
                             </>
                           )}
-                          <td className="py-1 px-3 border-l border-gray-200 text-right">
+                          <td className="py-1.5 px-2.5 border-l border-slate-200 text-right">
                             <input
                               type="number"
+                              inputMode="decimal"
                               data-tally-field={`item-amount-${index}`}
-                              value={item.amount !== undefined ? item.amount : 0}
-                              onChange={(e) => updateItem(index, 'amount', Number(e.target.value))}
+                              value={!item.amount ? '' : item.amount}
+                              onChange={(e) => updateItem(index, 'amount', e.target.value === '' ? '' : Number(e.target.value))}
+                              onFocus={(e) => e.target.select()}
+                              placeholder="0.00"
                               onBlur={() => {
                                 if (formData.mode !== 'Invoice' && item.ledgerId) {
                                   const ledger = ledgers.find(l => l.id === item.ledgerId);
@@ -3812,80 +4044,73 @@ export default function Vouchers() {
                                   }
                                 }
                               }}
-                              className="w-full border-none bg-[#f1f3f1] focus:bg-[#ffffcc] text-right font-bold p-1 outline-none rounded-sm border border-gray-200 focus:border-teal-600 focus:ring-0"
+                              className="w-full border border-slate-200 bg-slate-50 focus:bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 text-right font-mono font-bold tabular-nums px-2 py-1.5 outline-none rounded-md"
                               step="any"
                             />
                             {formData.mode !== 'Invoice' && item.ledgerId && ledgers.find(l => l.id === item.ledgerId)?.costCentersEnabled && (
                               <button
                                 type="button"
                                 onClick={() => setCostCenterModal({ index })}
-                                className="block w-full mt-1 text-[9px] font-bold text-center text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 py-0.5 rounded transition-colors"
+                                className="block w-full mt-1 text-[10px] font-semibold text-center text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 py-0.5 rounded transition-colors cursor-pointer"
                               >
-                                Allocations ({item.costCenterAllocations?.length || 0})
+                                Cost Centers ({item.costCenterAllocations?.length || 0})
                               </button>
                             )}
                           </td>
                         </tr>
                       ))}
-                      {/* Add Item Row */}
-                      <tr className="border-b border-gray-50 bg-[#fafafa]">
-                        <td className="py-2 px-4" colSpan={formData.mode === 'Double Entry' ? 2 : 1}>
+
+                      {/* Add Line Button Row */}
+                      <tr className="border-t border-slate-200 bg-slate-50/70">
+                        <td className="py-2 px-3" colSpan={formData.mode === 'Double Entry' ? 2 : 1}>
                           <button
                             type="button"
                             onClick={addItem}
-                            className="text-[#004d5a] hover:text-[#003c47] text-[11px] font-bold flex items-center gap-1 bg-white border border-gray-350 px-2 py-1 rounded shadow-xs active:scale-95 transition-all"
+                            className="text-[#0f2942] hover:bg-[#0f2942] hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 bg-white border border-slate-300 px-3 py-1.5 rounded-lg shadow-2xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
                           >
-                            <Plus size={12} /> {formData.mode === 'Invoice' ? 'Add Item Line' : 'Add Particular'}
+                            <Plus size={13} /> {formData.mode === 'Invoice' ? 'Add Another Item' : 'Add Another Line'}
                           </button>
                         </td>
                         <td
-                          className="px-4 border-l border-gray-50"
+                          className="px-3 border-l border-slate-100"
                           colSpan={formData.mode === 'Invoice' ? (invoiceTotalCols - 1) : 1}
                         ></td>
                       </tr>
-                      {/* Empty rows for visual layout space matching classic accounting sheets */}
-                      {[...Array(Math.max(0, 4 - (formData.items?.length || 0)))].map((_, i) => (
-                        <tr key={i} className="h-9 border-b border-gray-50 text-[13px]">
-                          {formData.mode === 'Double Entry' && <td className="px-4 border-r border-gray-50 h-full"></td>}
-                          <td className="px-4 h-full" colSpan={formData.mode === 'Invoice' ? (invoiceTotalCols - 1) : 1}></td>
-                          <td className="px-4 border-l border-gray-50 h-full"></td>
-                        </tr>
-                      ))}
 
-                      {/* Dynamic Subtotal and Taxes rows calculated live */}
+                      {/* Subtotal & Live Tax Breakdown */}
                       {formData.mode !== 'Double Entry' && (
                         <>
-                          <tr className="border-t-2 border-gray-300 font-bold bg-[#fafafa] text-[12px]">
-                            <td className="py-1.5 px-4 text-left text-gray-700">Subtotal</td>
-                            {formData.mode === 'Invoice' && (
-                              <td className="border-l border-gray-200" colSpan={invoiceTotalCols - 2}></td>
+                          <tr className="border-t border-slate-200 font-semibold bg-slate-50/80 text-xs">
+                            <td className="py-2 px-4 text-left text-slate-700">Subtotal</td>
+                            {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                              <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
                             )}
-                            <td className="py-1.5 px-4 border-l border-gray-200 text-right text-gray-800">
+                            <td className="py-2 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-800">
                               {formatCurrency(formData.amount || 0)}
                             </td>
                           </tr>
 
                           {formData.withTax && (formData.taxType === 'GST' || !formData.taxType) && !formData.isInterState && (
                             <>
-                              <tr className="border-t border-gray-200 text-[11px] bg-[#fafafa]">
-                                <td className="py-1 px-4 text-left text-gray-600 font-medium">
-                                  CGST {(Number(formData.gstRate) || 18) / 2}%
+                              <tr className="border-t border-slate-100 text-xs bg-white">
+                                <td className="py-1.5 px-4 text-left text-slate-600">
+                                  CGST ({(Number(formData.gstRate) || 18) / 2}%)
                                 </td>
-                                {formData.mode === 'Invoice' && (
-                                  <td className="border-l border-gray-200" colSpan={invoiceTotalCols - 2}></td>
+                                {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                  <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
                                 )}
-                                <td className="py-1 px-4 border-l border-gray-200 text-right text-gray-700">
+                                <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
                                   {formatCurrency(formData.cgst || 0)}
                                 </td>
                               </tr>
-                              <tr className="border-t border-gray-200 text-[11px] bg-[#fafafa]">
-                                <td className="py-1 px-4 text-left text-gray-600 font-medium font-mono">
-                                  SGST {(Number(formData.gstRate) || 18) / 2}%
+                              <tr className="border-t border-slate-100 text-xs bg-white">
+                                <td className="py-1.5 px-4 text-left text-slate-600">
+                                  SGST ({(Number(formData.gstRate) || 18) / 2}%)
                                 </td>
-                                {formData.mode === 'Invoice' && (
-                                  <td className="border-l border-gray-200" colSpan={invoiceTotalCols - 2}></td>
+                                {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                  <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
                                 )}
-                                <td className="py-1 px-4 border-l border-gray-200 text-right text-gray-700">
+                                <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
                                   {formatCurrency(formData.sgst || 0)}
                                 </td>
                               </tr>
@@ -3893,70 +4118,70 @@ export default function Vouchers() {
                           )}
 
                           {formData.withTax && (formData.taxType === 'GST' || !formData.taxType) && formData.isInterState && (
-                            <tr className="border-t border-gray-200 text-[11px] bg-[#fafafa]">
-                              <td className="py-1 px-4 text-left text-gray-600 font-medium">
-                                IGST {formData.gstRate || 18}%
+                            <tr className="border-t border-slate-100 text-xs bg-white">
+                              <td className="py-1.5 px-4 text-left text-slate-600">
+                                IGST ({formData.gstRate || 18}%)
                               </td>
-                              {formData.mode === 'Invoice' && (
-                                <td className="border-l border-gray-200" colSpan={invoiceTotalCols - 2}></td>
+                              {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
                               )}
-                              <td className="py-1 px-4 border-l border-gray-200 text-right text-gray-700">
+                              <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
                                 {formatCurrency(formData.igst || 0)}
                               </td>
                             </tr>
                           )}
 
                           {formData.withTax && (formData.taxType === 'VAT' || formData.taxType === 'Sales Tax' || formData.taxType === 'Tax') && (
-                            <tr className="border-t border-gray-200 text-[11px] bg-[#fafafa]">
-                              <td className="py-1 px-4 text-left text-gray-600 font-medium">
-                                {(formData.taxType === 'Sales Tax' ? 'Sales Tax' : formData.taxType === 'Tax' ? 'Tax' : 'VAT')} {formData.gstRate !== undefined ? formData.gstRate : defaultTaxRate}%
+                            <tr className="border-t border-slate-100 text-xs bg-white">
+                              <td className="py-1.5 px-4 text-left text-slate-600">
+                                {(formData.taxType === 'Sales Tax' ? 'Sales Tax' : formData.taxType === 'Tax' ? 'Tax' : 'VAT')} ({formData.gstRate !== undefined ? formData.gstRate : defaultTaxRate}%)
                               </td>
-                              {formData.mode === 'Invoice' && (
-                                <td className="border-l border-gray-200" colSpan={invoiceTotalCols - 2}></td>
+                              {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
                               )}
-                              <td className="py-1 px-4 border-l border-gray-200 text-right text-gray-700">
+                              <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
                                 {formatCurrency(formData.vatAmount || 0)}
                               </td>
                             </tr>
                           )}
 
                           {formData.withTax && formData.taxType === 'TDS' && (
-                            <tr className="border-t border-gray-200 text-[11px] bg-red-50/50">
-                              <td className="py-1 px-4 text-left text-red-700 font-bold font-mono">
-                                TDS Deduction (-) {formData.gstRate || 18}%
+                            <tr className="border-t border-slate-100 text-xs bg-rose-50/50">
+                              <td className="py-1.5 px-4 text-left text-rose-700 font-semibold">
+                                TDS Deduction (-{formData.gstRate || 18}%)
                               </td>
-                              {formData.mode === 'Invoice' && (
-                                <td className="border-l border-gray-200" colSpan={invoiceTotalCols - 2}></td>
+                              {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
                               )}
-                              <td className="py-1 px-4 border-l border-gray-200 text-right text-red-700 font-extrabold">
+                              <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-rose-700 font-bold">
                                 -{formatCurrency(formData.tdsAmount || 0)}
                               </td>
                             </tr>
                           )}
 
                           {formData.withTax && formData.taxType === 'Excise' && (
-                            <tr className="border-t border-gray-200 text-[11px] bg-[#fafafa]">
-                              <td className="py-1 px-4 text-left text-gray-600 font-medium">
-                                Excise Duty {formData.gstRate || 18}%
+                            <tr className="border-t border-slate-100 text-xs bg-white">
+                              <td className="py-1.5 px-4 text-left text-slate-600">
+                                Excise Duty ({formData.gstRate || 18}%)
                               </td>
-                              {formData.mode === 'Invoice' && (
-                                <td className="border-l border-gray-200" colSpan={invoiceTotalCols - 2}></td>
+                              {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
                               )}
-                              <td className="py-1 px-4 border-l border-gray-200 text-right text-gray-700">
+                              <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
                                 {formatCurrency(formData.exciseAmount || 0)}
                               </td>
                             </tr>
                           )}
 
                           {formData.withTax && formData.taxType === 'Service Tax' && (
-                            <tr className="border-t border-gray-200 text-[11px] bg-[#fafafa]">
-                              <td className="py-1 px-4 text-left text-gray-600 font-medium">
-                                Service Tax {formData.gstRate || 18}%
+                            <tr className="border-t border-slate-100 text-xs bg-white">
+                              <td className="py-1.5 px-4 text-left text-slate-600">
+                                Service Tax ({formData.gstRate || 18}%)
                               </td>
-                              {formData.mode === 'Invoice' && (
-                                <td className="border-l border-gray-200" colSpan={invoiceTotalCols - 2}></td>
+                              {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
                               )}
-                              <td className="py-1 px-4 border-l border-gray-200 text-right text-gray-700">
+                              <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
                                 {formatCurrency(formData.serviceTaxAmount || 0)}
                               </td>
                             </tr>
@@ -3964,24 +4189,24 @@ export default function Vouchers() {
                         </>
                       )}
 
-                      {/* Grand Total Row with iconic double lines */}
-                      <tr className="border-t-2 border-b-4 border-double border-gray-500 font-bold bg-[#faf8f0] text-[13px]">
-                        <td className="py-2.5 px-4 text-left text-[#004d5a] uppercase font-bold tracking-wide">
-                          Total Amount Value
-                        </td>
-                        {formData.mode === 'Invoice' && (
-                          <>
-                            <td className="border-l border-gray-200"></td>
-                            <td className="border-l border-gray-200"></td>
-                            <td className="border-l border-gray-200"></td>
-                          </>
+                      {/* Grand Total Row */}
+                      <tr className="border-t-2 border-slate-300 font-bold bg-slate-100/90 text-sm">
+                        {formData.mode === 'Double Entry' && (
+                          <td className="border-r border-slate-200"></td>
                         )}
-                        <td className="py-2.5 px-4 border-l border-gray-200 text-right text-[#004d5a] text-sm font-extrabold">
+                        <td className="py-2.5 px-4 text-left text-[#0f2942] font-bold">
+                          Grand Total
+                        </td>
+                        {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                          <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                        )}
+                        <td className="py-2.5 px-4 border-l border-slate-200 text-right text-[#0f2942] font-mono font-extrabold tabular-nums">
                           {formatCurrency(formData.totalAmount || 0)}
                         </td>
                       </tr>
                     </tbody>
                   </table>
+                  </div>
                 </div>
 
                 {/* Additional Costs for Manufacturing Journal */}
@@ -4115,7 +4340,7 @@ export default function Vouchers() {
                                     additionalCharges: [...(formData.additionalCharges || []), { ledgerId: '', amount: 0 }]
                                   });
                                 }}
-                                className="text-[#004d5a] hover:text-teal-700 font-bold text-[10px] uppercase flex items-center gap-1 px-2 py-1 rounded bg-teal-100/50 hover:bg-teal-100 transition-colors pointer-cursor"
+                                className="text-[#0f2942] hover:text-blue-700 font-bold text-[10px] uppercase flex items-center gap-1 px-2 py-1 rounded bg-blue-100/60 hover:bg-blue-100 transition-colors cursor-pointer"
                               >
                                 <Plus size={12} /> Add Additional Cost
                               </button>
@@ -4126,228 +4351,341 @@ export default function Vouchers() {
                   </div>
                 )}
 
-                {/* Bottom Narration Area */}
-                <div className="mt-6 border-t border-gray-250 pt-4 max-w-4xl relative">
-                  <div className="flex items-start">
-                    <label className="w-36 text-xs font-bold text-gray-700 pt-2 flex items-center gap-1.5 uppercase tracking-wide">
-                      Narration
+                {/* Bottom Tax Controls & 1-Click Narration Section */}
+                <div className="mt-5 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                  {/* Narration + Quick Chips */}
+                  <div className={`${showGst && formData.mode !== 'Double Entry' && !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(formData.type as string) ? 'xl:col-span-7' : 'xl:col-span-12'} bg-slate-50/70 border border-slate-200 rounded-xl p-4 relative`}>
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="text-xs font-bold text-slate-700">
+                        Narration / Note (Optional)
+                      </label>
                       <button
                         type="button"
                         onClick={handleAiNarration}
                         disabled={isAiSuggesting}
-                        className="p-1 text-purple-600 hover:bg-purple-50 rounded transition-colors disabled:opacity-50"
-                        title="AI Suggest Narration"
+                        className="px-2.5 py-1 text-xs font-semibold text-violet-700 bg-violet-50 hover:bg-violet-100 rounded-md border border-violet-200 transition-colors flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                        title="Generate smart narration note"
                       >
-                        {isAiSuggesting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                        {isAiSuggesting ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+                        <span>Suggest Note</span>
                       </button>
-                    </label>
-                    <span className="mr-3 text-gray-400 pt-2 font-bold">:</span>
-                    <div className="flex-1 relative">
-                      <textarea
-                        data-tally-field="narration"
-                        value={formData.narration}
-                        onChange={(e) => setFormData({ ...formData, narration: e.target.value })}
-                        className="w-full bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] focus:ring-1 focus:ring-teal-100 p-2.5 text-xs outline-none h-16 resize-none shadow-sm transition-all rounded-sm font-mono font-semibold"
-                        placeholder="Enter narration remarks or accept AI suggestions..."
-                      />
-                      {showAiSuggestions && (
-                        <div className="absolute left-0 bottom-full mb-2 w-full bg-white rounded-lg shadow-2xl border border-purple-100 z-50 overflow-hidden animate-in fade-in slide-in-from-bottom-2 font-sans">
-                          <div className="bg-purple-50 px-3 py-2 border-b border-purple-100 flex items-center justify-between">
-                            <span className="text-[10px] font-bold text-purple-700 uppercase tracking-wider flex items-center gap-1">
-                              <Sparkles size={10} /> AI Narrative Suggestions
-                            </span>
-                            <button onClick={() => setShowAiSuggestions(false)} className="text-purple-400 hover:text-purple-600">
-                              <X size={12} />
+                    </div>
+                    <textarea
+                      data-tally-field="narration"
+                      value={formData.narration}
+                      onChange={(e) => setFormData({ ...formData, narration: e.target.value })}
+                      className="w-full bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 p-2.5 text-xs outline-none h-16 resize-none transition-all rounded-lg"
+                      placeholder="Write remarks or click a quick note below..."
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                      {voucherGuide.quickNarrations.map((note, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setFormData({ ...formData, narration: note })}
+                          className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-white border border-slate-200 text-slate-600 hover:border-blue-400 hover:text-blue-700 transition-colors cursor-pointer"
+                        >
+                          + {note}
+                        </button>
+                      ))}
+                    </div>
+
+                    {showAiSuggestions && (
+                      <div className="absolute left-0 bottom-full mb-2 w-full bg-white rounded-xl shadow-2xl border border-violet-100 z-50 overflow-hidden">
+                        <div className="bg-violet-50 px-3 py-2 border-b border-violet-100 flex items-center justify-between">
+                          <span className="text-xs font-bold text-violet-700 flex items-center gap-1">
+                            <Sparkles size={12} /> Narrative Suggestions
+                          </span>
+                          <button type="button" onClick={() => setShowAiSuggestions(false)} className="text-violet-400 hover:text-violet-700 cursor-pointer">
+                            <X size={13} />
+                          </button>
+                        </div>
+                        <div className="max-h-48 overflow-y-auto">
+                          {aiSuggestions.map((suggestion, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() => {
+                                setFormData({ ...formData, narration: suggestion });
+                                setShowAiSuggestions(false);
+                              }}
+                              className="w-full text-left px-4 py-2 text-xs text-slate-700 hover:bg-violet-50 transition-colors border-b border-slate-100 last:border-0"
+                            >
+                              {suggestion}
                             </button>
-                          </div>
-                          <div className="max-h-48 overflow-y-auto">
-                            {aiSuggestions.map((suggestion, i) => (
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Easy Tax & GST Presets Panel */}
+                  {showGst && formData.mode !== 'Double Entry' && !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(formData.type as string) && (
+                    <div className="xl:col-span-5 bg-slate-50/70 border border-slate-200 rounded-xl p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={formData.withTax}
+                            onChange={(e) => setFormData({ ...formData, withTax: e.target.checked })}
+                            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                          <span className="text-xs font-bold text-slate-800">Apply GST / Tax</span>
+                        </label>
+                        {formData.mode === 'Invoice' && (
+                          <label className="flex items-center gap-1.5 cursor-pointer text-[11px] font-medium text-slate-600">
+                            <input
+                              type="checkbox"
+                              checked={!!(formData.useSeparateQtyColumns !== undefined ? formData.useSeparateQtyColumns : activeCompany?.useSeparateQtyColumns)}
+                              onChange={(e) => handleSeparateQtyToggle(e.target.checked)}
+                              className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-0 cursor-pointer"
+                            />
+                            <span>Actual &amp; Billed Qty</span>
+                          </label>
+                        )}
+                      </div>
+
+                      {formData.withTax && (
+                        <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {[0, 5, 12, 18, 28].map((pct) => (
                               <button
-                                key={i}
+                                key={pct}
                                 type="button"
-                                onClick={() => {
-                                  setFormData({ ...formData, narration: suggestion });
-                                  setShowAiSuggestions(false);
-                                }}
-                                className="w-full text-left px-4 py-2 text-xs text-gray-700 hover:bg-purple-50 transition-colors border-b border-gray-50 last:border-0"
+                                onClick={() => setFormData({ ...formData, gstRate: pct })}
+                                className={`px-2.5 py-1 rounded-md text-xs font-mono font-bold transition-all border cursor-pointer ${
+                                  (formData.gstRate ?? 18) === pct
+                                    ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:border-blue-400'
+                                }`}
                               >
-                                {suggestion}
+                                {pct}%
                               </button>
                             ))}
+                            <div className="flex items-center bg-white border border-slate-300 rounded-md px-2 py-1">
+                              <input
+                                type="number"
+                                inputMode="decimal"
+                                min="0"
+                                max="100"
+                                value={formData.gstRate === undefined || (formData.gstRate as any) === '' ? '' : formData.gstRate}
+                                onChange={(e) => setFormData({ ...formData, gstRate: (e.target.value === '' ? '' : Number(e.target.value)) as any })}
+                                onFocus={(e) => e.target.select()}
+                                placeholder="0"
+                                className="w-10 text-xs font-mono font-bold text-right outline-none bg-transparent"
+                              />
+                              <span className="text-xs text-slate-400 ml-0.5">%</span>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <select
+                              value={formData.taxType || defaultTaxType}
+                              onChange={(e) => setFormData({ ...formData, taxType: e.target.value as any })}
+                              className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                            >
+                              <option value="GST">GST (CGST + SGST / IGST)</option>
+                              <option value="VAT">VAT</option>
+                              <option value="Sales Tax">Sales Tax</option>
+                              <option value="Tax">Standard Tax</option>
+                              <option value="TDS">TDS Deduction</option>
+                              <option value="Excise">Excise Duty</option>
+                              <option value="Service Tax">Service Tax</option>
+                            </select>
+
+                            {(formData.taxType === 'GST' || !formData.taxType) && (
+                              <label className="flex items-center gap-1.5 cursor-pointer text-xs font-medium text-slate-700">
+                                <input
+                                  type="checkbox"
+                                  checked={formData.isInterState}
+                                  onChange={(e) => setFormData({ ...formData, isInterState: e.target.checked })}
+                                  className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-0 cursor-pointer"
+                                />
+                                <span>Outside State (IGST)</span>
+                              </label>
+                            )}
                           </div>
                         </div>
                       )}
+
+                      <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm">
+                        <span className="font-semibold text-slate-600">Net Payable</span>
+                        <span className="font-mono font-extrabold text-[#0f2942] tabular-nums text-base">
+                          {formatCurrency(formData.totalAmount || 0)}
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
 
               {/* Bottom Action Bar */}
-              <div className="h-14 bg-[#faf8f5] border-t border-gray-300 flex items-center justify-end px-6 space-x-3 shrink-0 rounded-b font-mono">
-                <button type="button" onClick={() => setViewMode('list')} className="px-4 py-1.5 text-xs font-semibold text-gray-700 bg-gray-200 border border-gray-300 hover:bg-gray-300 rounded active:scale-95 transition-all">
-                  {t('cancel')} (Esc)
-                </button>
-                {isEditing && (
-                  <>
-                    <button 
-                      type="button" 
-                      onClick={() => {
-                        if (editingId) {
-                          const v = vouchers.find(v => v.id === editingId);
-                          if (v) handleDelete(v);
-                        }
-                      }} 
-                      className="px-4 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded active:scale-95 transition-all"
-                    >
-                      Delete (Alt+D)
-                    </button>
-                    {formData.status !== 'Cancelled' && (
-                      <button 
-                        type="button" 
+              <div className="min-h-14 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between px-5 py-2 gap-3 shrink-0 rounded-b-xl">
+                <div className="hidden md:flex items-center gap-3 text-[11px] text-slate-500">
+                  <span><strong className="text-slate-700">Enter</strong> Next Field</span>
+                  <span><strong className="text-slate-700">Alt+C</strong> New Party / Item</span>
+                  <span><strong className="text-slate-700">Ctrl+A</strong> Save</span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('list')}
+                    className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-300 hover:bg-slate-200 rounded-lg active:scale-95 transition-all whitespace-nowrap cursor-pointer"
+                  >
+                    {t('cancel')} (Esc)
+                  </button>
+                  {isEditing && (
+                    <>
+                      <button
+                        type="button"
                         onClick={() => {
                           if (editingId) {
                             const v = vouchers.find(v => v.id === editingId);
-                            if (v) handleCancelVoucher(v);
+                            if (v) handleDelete(v);
                           }
-                        }} 
-                        className="px-4 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-300 hover:bg-slate-200 rounded active:scale-95 transition-all animate-pulse"
+                        }}
+                        className="px-3.5 py-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-lg active:scale-95 transition-all whitespace-nowrap cursor-pointer"
                       >
-                        Cancel Voucher (Alt+X)
+                        Delete (Alt+D)
                       </button>
-                    )}
-                  </>
-                )}
-                <button data-tally-field="submit" type="submit" className="px-6 py-1.5 bg-[#004d5a] hover:bg-[#003c46] border-b-2 border-[#002f3c] text-[#ffcb2b] text-xs font-bold rounded shadow-sm active:scale-95 transition-all uppercase tracking-wider">
-                  {isEditing ? 'Accept & Update (Ctrl+A)' : 'Accept (Ctrl+A)'}
-                </button>
+                      {formData.status !== 'Cancelled' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingId) {
+                              const v = vouchers.find(v => v.id === editingId);
+                              if (v) handleCancelVoucher(v);
+                            }
+                          }}
+                          className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-300 hover:bg-slate-200 rounded-lg active:scale-95 transition-all whitespace-nowrap cursor-pointer"
+                        >
+                          Cancel Voucher (Alt+X)
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button
+                    type="submit"
+                    onClick={() => { saveAndPrintRef.current = true; }}
+                    className="px-4 py-2 bg-white hover:bg-slate-50 text-[#0f2942] border border-[#0f2942]/30 text-xs font-semibold rounded-lg active:scale-95 transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Printer size={14} /> Save &amp; Print
+                  </button>
+                  <button
+                    data-tally-field="submit"
+                    type="submit"
+                    onClick={() => { saveAndPrintRef.current = false; }}
+                    className="px-5 py-2 bg-gradient-to-r from-[#0f2942] to-blue-700 hover:from-[#163d66] hover:to-blue-600 text-amber-300 text-xs font-bold rounded-lg shadow-sm active:scale-95 transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  >
+                    <Check size={14} /> {isEditing ? 'Update Voucher (Ctrl+A)' : 'Save Voucher (Ctrl+A)'}
+                  </button>
+                </div>
               </div>
                 </>
               )}
             </form>
 
-            {/* Right Sidebar for Shortcuts */}
-            <div className="w-64 bg-[#1f3d47] border-l border-[#142930] flex flex-col p-1.5 shrink-0 select-none text-white overflow-y-auto font-sans">
-              <div className="text-[10px] uppercase tracking-wider font-bold text-teal-300 px-3 py-2 border-b border-[#294c58] mb-1 font-mono">
-                {t('voucher_types')} / Shortcuts
+            {/* Right Smart Entry Assistant Sidebar */}
+            <aside className="w-72 hidden lg:flex bg-white border-l border-slate-200 flex-col p-4 shrink-0 text-slate-800 overflow-y-auto space-y-4">
+              {/* Live Account Balance Impact Card */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+                <h3 className="text-xs font-bold text-[#0f2942] flex items-center justify-between">
+                  <span>Account Impact</span>
+                  <span className="text-[11px] font-medium text-slate-500">{formData.type}</span>
+                </h3>
+                {formData.ledgerId ? (
+                  (() => {
+                    const selectedLedger = ledgers.find(l => l.id === formData.ledgerId);
+                    const currentBal = ledgerBalances[formData.ledgerId] || 0;
+                    const amt = Number(formData.totalAmount) || 0;
+                    const delta = ['Sales', 'Debit Note', 'Payment', 'Contra'].includes(formData.type as string) ? amt : -amt;
+                    const estimatedAfter = formData.status === 'Regular' || !formData.status ? currentBal + delta : currentBal;
+                    return (
+                      <div className="space-y-1.5 text-xs">
+                        <div className="font-semibold text-slate-800 truncate">{selectedLedger?.name}</div>
+                        <div className="flex justify-between text-slate-500">
+                          <span>Before:</span>
+                          <span className="font-mono tabular-nums font-medium text-slate-700">{formatBalance(currentBal)}</span>
+                        </div>
+                        <div className="flex justify-between text-slate-500">
+                          <span>This Entry:</span>
+                          <span className="font-mono tabular-nums font-semibold text-blue-700">{formatCurrency(amt)}</span>
+                        </div>
+                        <div className="pt-1.5 border-t border-slate-200 flex justify-between font-bold">
+                          <span className="text-slate-700">After Save:</span>
+                          <span className="font-mono tabular-nums text-[#0f2942]">{formatBalance(estimatedAfter)}</span>
+                        </div>
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Select a party, cash, or bank account to preview its live closing balance impact.
+                  </p>
+                )}
               </div>
-              <div className="flex-1 space-y-1">
-                <button
-                  type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, type: 'Contra', mode: 'Normal', voucherNumber: getNextVoucherNumber('Contra'), items: [{ ledgerId: '', amount: 0 }] }))}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold border rounded transition-all text-left ${
-                    formData.type === 'Contra' ? 'bg-[#ffcb2b] border-[#ffcb2b] text-[#002f3c]' : 'bg-[#294e5b] border-[#2b515f] text-gray-100 hover:bg-[#325f6e]'
-                  }`}
-                >
-                  <span>Contra</span>
-                  <kbd className={`px-1 rounded text-[10px] font-mono shadow ${
-                    formData.type === 'Contra' ? 'bg-[#1c333a] text-yellow-400' : 'bg-[#1c333a] text-yellow-500 font-bold'
-                  }`}>F4</kbd>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, type: 'Payment', mode: 'Normal', voucherNumber: getNextVoucherNumber('Payment'), items: [{ ledgerId: '', amount: 0 }] }))}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold border rounded transition-all text-left ${
-                    formData.type === 'Payment' ? 'bg-[#ffcb2b] border-[#ffcb2b] text-[#002f3c]' : 'bg-[#294e5b] border-[#2b515f] text-gray-100 hover:bg-[#325f6e]'
-                  }`}
-                >
-                  <span>Payment</span>
-                  <kbd className="px-1 rounded text-[10px] font-mono bg-[#1c333a] text-yellow-500 font-bold shadow">F5</kbd>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, type: 'Receipt', mode: 'Normal', voucherNumber: getNextVoucherNumber('Receipt'), items: [{ ledgerId: '', amount: 0 }] }))}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold border rounded transition-all text-left ${
-                    formData.type === 'Receipt' ? 'bg-[#ffcb2b] border-[#ffcb2b] text-[#002f3c]' : 'bg-[#294e5b] border-[#2b515f] text-gray-100 hover:bg-[#325f6e]'
-                  }`}
-                >
-                  <span>Receipt</span>
-                  <kbd className="px-1 rounded text-[10px] font-mono bg-[#1c333a] text-yellow-500 font-bold shadow">F6</kbd>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, type: 'Journal', mode: 'Double Entry', voucherNumber: getNextVoucherNumber('Journal'), items: [{ ledgerId: '', amount: 0, type: 'Dr' }] }))}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold border rounded transition-all text-left ${
-                    formData.type === 'Journal' ? 'bg-[#ffcb2b] border-[#ffcb2b] text-[#002f3c]' : 'bg-[#294e5b] border-[#2b515f] text-gray-100 hover:bg-[#325f6e]'
-                  }`}
-                >
-                  <span>Journal</span>
-                  <kbd className="px-1 rounded text-[10px] font-mono bg-[#1c333a] text-yellow-500 font-bold shadow">F7</kbd>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSelectSalesVoucher}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold border rounded transition-all text-left ${
-                    formData.type === 'Sales' ? 'bg-[#ffcb2b] border-[#ffcb2b] text-[#002f3c]' : 'bg-[#294e5b] border-[#2b515f] text-gray-100 hover:bg-[#325f6e]'
-                  }`}
-                >
-                  <span>Sales</span>
-                  <kbd className="px-1 rounded text-[10px] font-mono bg-[#1c333a] text-yellow-500 font-bold shadow">F8</kbd>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSelectPurchaseVoucher}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold border rounded transition-all text-left ${
-                    formData.type === 'Purchase' ? 'bg-[#ffcb2b] border-[#ffcb2b] text-[#002f3c]' : 'bg-[#294e5b] border-[#2b515f] text-gray-100 hover:bg-[#325f6e]'
-                  }`}
-                >
-                  <span>Purchase</span>
-                  <kbd className="px-1 rounded text-[10px] font-mono bg-[#1c333a] text-yellow-500 font-bold shadow">F9</kbd>
-                </button>
 
-                <div className="h-px bg-[#294c58] my-2"></div>
-
-                <button
-                  type="button"
-                  onClick={() => setIsOtherVouchersOpen(true)}
-                  className={`w-full flex items-center justify-between px-3 py-2 text-xs font-bold border rounded transition-all text-left ${
-                    isOtherVouchersOpen ? 'bg-amber-400 border-amber-400 text-[#002f3c]' : 'bg-[#214b59] border-amber-500/50 text-amber-300 hover:bg-[#2a5d6e] hover:border-amber-400'
-                  }`}
-                >
-                  <span className="flex items-center gap-1.5 uppercase tracking-wide">
-                    <Sparkles size={13} className="text-amber-400 animate-pulse" />
-                    Other Vouchers
-                  </span>
-                  <kbd className="px-1 rounded text-[10px] font-mono bg-[#1c333a] text-yellow-500 font-bold shadow">F10</kbd>
-                </button>
-
-                <div className="pt-2"></div>
-                <div className="text-[10px] uppercase tracking-wider font-bold text-teal-300 px-3 py-1.5 border-b border-[#294c58] mb-1 font-mono">
-                  {t('actions')} / Config
+              {/* Quick Templates Section */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-[#0f2942]">Quick Templates</h3>
+                  <button
+                    type="button"
+                    onClick={handleSaveTemplate}
+                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                  >
+                    + Save
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={toggleMode}
-                  className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold bg-[#294e5b] border border-[#2b515f] hover:bg-[#325f6e] hover:border-yellow-400 rounded transition-all text-left"
-                >
-                  <span>Change Mode</span>
-                  <kbd className="px-1 rounded text-[9px] font-mono bg-[#1c333a] text-orange-400 font-bold shadow">Ctrl+H</kbd>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setViewMode('list')}
-                  className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-semibold bg-[#294e5b] border border-[#2b515f] hover:bg-[#325f6e] hover:border-yellow-400 rounded transition-[#ffffcc] text-left"
-                >
-                  <span>Day Book</span>
-                  <kbd className="px-1 rounded text-[9px] font-mono bg-[#1c333a] text-orange-400 font-bold shadow">Alt+F</kbd>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleSaveTemplate}
-                  className="w-full flex items-center justify-between px-3 py-1.5 text-yellow-400 bg-[#294e5b] border border-[#2b515f] hover:bg-[#325f6e] hover:border-yellow-400 rounded transition-all text-left"
-                >
-                  <span>Save Template</span>
-                  <kbd className="px-1 rounded text-[9px] font-mono bg-[#1c333a] text-orange-400 font-bold shadow">Alt+S</kbd>
-                </button>
+                {templates.filter(t => t.type === formData.type).length > 0 ? (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {templates.filter(t => t.type === formData.type).map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => handleLoadTemplate(tpl)}
+                        className="w-full text-left p-2 bg-white hover:bg-blue-50 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <div className="text-xs font-semibold text-slate-800 truncate">{tpl.name}</div>
+                        <div className="text-[11px] text-slate-500 font-mono tabular-nums">{formatCurrency(tpl.amount)}</div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    Save recurring {formData.type} bills here for 1-click entry next time.
+                  </p>
+                )}
               </div>
-              <div className="border-t border-[#294c58] p-3 text-[10px] text-gray-400 space-y-1 font-mono select-none">
-                <p><span className="text-yellow-400 font-bold">↵ Enter</span>: Next Field</p>
-                <p><span className="text-yellow-400 font-bold">Ctrl+A</span>: Quick Accept</p>
-                <p><span className="text-yellow-400 font-bold">Esc</span>: Quit Workspace</p>
+
+              {/* Collapsible Keyboard Shortcuts Cheatsheet */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowShortcutsGuide(!showShortcutsGuide)}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-xs font-bold text-[#0f2942] transition-colors cursor-pointer"
+                >
+                  <span>Keyboard Shortcuts</span>
+                  {showShortcutsGuide ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </button>
+                {showShortcutsGuide && (
+                  <div className="p-3 bg-white space-y-1.5 text-[11px] border-t border-slate-200">
+                    <div className="flex justify-between"><span className="text-slate-600">Contra / Transfer</span><kbd className="font-mono font-bold text-[#0f2942]">F4</kbd></div>
+                    <div className="flex justify-between"><span className="text-slate-600">Payment</span><kbd className="font-mono font-bold text-[#0f2942]">F5</kbd></div>
+                    <div className="flex justify-between"><span className="text-slate-600">Receipt</span><kbd className="font-mono font-bold text-[#0f2942]">F6</kbd></div>
+                    <div className="flex justify-between"><span className="text-slate-600">Journal</span><kbd className="font-mono font-bold text-[#0f2942]">F7</kbd></div>
+                    <div className="flex justify-between"><span className="text-slate-600">Sales Invoice</span><kbd className="font-mono font-bold text-[#0f2942]">F8</kbd></div>
+                    <div className="flex justify-between"><span className="text-slate-600">Purchase Bill</span><kbd className="font-mono font-bold text-[#0f2942]">F9</kbd></div>
+                    <div className="flex justify-between"><span className="text-slate-600">Other Vouchers</span><kbd className="font-mono font-bold text-[#0f2942]">F10</kbd></div>
+                    <div className="flex justify-between"><span className="text-slate-600">Switch Mode</span><kbd className="font-mono font-bold text-[#0f2942]">Ctrl+H</kbd></div>
+                    <div className="flex justify-between"><span className="text-slate-600">Day Book</span><kbd className="font-mono font-bold text-[#0f2942]">Alt+F</kbd></div>
+                    <div className="flex justify-between"><span className="text-slate-600">New Party / Item</span><kbd className="font-mono font-bold text-[#0f2942]">Alt+C</kbd></div>
+                    <div className="flex justify-between"><span className="text-slate-600">Save Voucher</span><kbd className="font-mono font-bold text-[#0f2942]">Ctrl+A</kbd></div>
+                  </div>
+                )}
               </div>
-            </div>
+            </aside>
           </div>
         </div>
 
@@ -4356,27 +4694,27 @@ export default function Vouchers() {
         /* Day Book View (Master-Detail) */
         <div className="flex-1 flex overflow-hidden font-mono">
           {/* Left Sidebar: Voucher List */}
-          <div className="w-96 bg-[#002f3c] text-white flex flex-col border-r border-[#004d5a] shadow-lg z-10 font-mono">
-            <div className="p-4 bg-[#004d5a] border-b-2 border-[#003c46]">
+          <div className="w-96 bg-[#0b1c36] text-white flex flex-col border-r border-slate-800 shadow-lg z-10 font-mono">
+            <div className="p-4 bg-gradient-to-r from-[#0f2942] to-[#163d66] border-b border-slate-700">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xs font-bold uppercase tracking-widest text-[#ffcb2b] border-l-2 border-[#ffcb2b] pl-2">{t('day_book')}</h2>
+                <h2 className="text-xs font-bold uppercase tracking-widest text-amber-300">{t('day_book')}</h2>
                 <div className="flex gap-2">
                   <button 
                     onClick={handleExportExcel} 
-                    className="text-[10px] bg-emerald-600 text-white px-2 py-1 rounded-none hover:bg-emerald-700 font-bold uppercase flex items-center gap-1"
+                    className="text-[10px] bg-emerald-600 text-white px-2.5 py-1 rounded-md hover:bg-emerald-700 font-bold uppercase flex items-center gap-1"
                     title="Export to Excel"
                   >
                     <Download size={10} /> XL
                   </button>
-                  <button onClick={() => setViewMode('entry')} className="text-[10px] bg-[#ffcb2b] text-[#002f3c] px-2.5 py-1 rounded-none hover:bg-yellow-400 font-bold uppercase">{t('entry_v')}</button>
+                  <button onClick={() => setViewMode('entry')} className="text-[10px] bg-amber-400 text-[#0f2942] px-2.5 py-1 rounded-md hover:bg-amber-300 font-bold uppercase">{t('entry_v')}</button>
                 </div>
               </div>
               <div className="relative group">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#ffcb2b]/60" size={12} />
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={12} />
                 <input
                   type="text"
                   placeholder={t('search_vouchers')}
-                  className="w-full bg-[#003c46] border border-teal-800 rounded-none text-xs py-1.5 pl-8 pr-3 outline-none text-[#ffcb2b] placeholder-[#ffcb2b]/40 focus:border-[#ffcb2b]"
+                  className="w-full bg-[#09182e] border border-slate-700 rounded-lg text-xs py-1.5 pl-8 pr-3 outline-none text-white placeholder-slate-400 focus:border-amber-400"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
@@ -4385,7 +4723,7 @@ export default function Vouchers() {
 
             <div className="flex-1 overflow-y-auto custom-scrollbar">
               {filteredVouchers.length === 0 ? (
-                <div className="p-8 text-center text-teal-200/60 italic text-xs">
+                <div className="p-8 text-center text-slate-400 italic text-xs">
                   {t('no_vouchers_found')}
                 </div>
               ) : (
@@ -4396,10 +4734,10 @@ export default function Vouchers() {
                     onClick={() => {
                       setSelectedIndex(index);
                     }}
-                    className={`p-3 cursor-pointer border-b border-[#004d5a]/35 transition-all relative group ${
+                    className={`p-3 cursor-pointer border-b border-slate-800/80 transition-all relative group ${
                       selectedIndex === index 
-                        ? 'bg-[#ffcb2b] text-[#002f3c] font-bold border-l-4 border-l-[#ffcb2b]' 
-                        : 'hover:bg-[#003c46] text-white'
+                        ? 'bg-amber-400 text-[#0f2942] font-bold' 
+                        : 'hover:bg-[#122b4d] text-white'
                     } ${
                       voucher.status === 'Cancelled' ? 'opacity-50 line-through text-rose-300' :
                       voucher.status === 'Optional' ? 'border-dashed border-orange-400' : ''
@@ -4407,9 +4745,9 @@ export default function Vouchers() {
                   >
                     <div className="flex justify-between items-start mb-1">
                       <div className="flex flex-col">
-                        <span className={`text-[9px] font-bold uppercase tracking-wider ${selectedIndex === index ? 'text-[#002f3c]/70' : 'text-teal-300'}`}>{formatDateForDisplay(voucher.date)}</span>
+                        <span className={`text-[9px] font-bold uppercase tracking-wider ${selectedIndex === index ? 'text-[#0f2942]/75' : 'text-sky-300'}`}>{formatDateForDisplay(voucher.date)}</span>
                         <div className="flex items-center gap-1.5">
-                          <span className={`text-[10px] font-mono ${selectedIndex === index ? 'text-[#002f3c]' : 'text-yellow-400'}`}>#{voucher.voucherNumber}</span>
+                          <span className={`text-[10px] font-mono ${selectedIndex === index ? 'text-[#0f2942]' : 'text-amber-300'}`}>#{voucher.voucherNumber}</span>
                           {voucher.status && voucher.status !== 'Regular' && (
                             <span className={`text-[8px] font-mono font-bold px-1 rounded-sm ${
                               voucher.status === 'Cancelled' ? 'bg-rose-950 text-rose-300 border border-rose-800' :
@@ -4421,27 +4759,36 @@ export default function Vouchers() {
                           )}
                         </div>
                       </div>
-                      <span className={`text-[9px] px-1.5 py-0.5 rounded-none font-bold uppercase ${
-                        selectedIndex === index ? 'bg-[#002f3c]/10 text-[#002f3c] border border-[#002f3c]/30' :
-                        voucher.type === 'Sales' ? 'bg-emerald-950/40 text-emerald-300 border border-emerald-800' :
-                        voucher.type === 'Purchase' ? 'bg-sky-950/40 text-sky-300 border border-sky-800' :
-                        voucher.type === 'Payment' ? 'bg-rose-950/40 text-rose-300 border border-rose-800' :
-                        voucher.type === 'Receipt' ? 'bg-cyan-950/40 text-cyan-300 border border-cyan-800' :
-                        'bg-gray-800 text-gray-300'
+                      <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
+                        selectedIndex === index ? 'bg-[#0f2942]/10 text-[#0f2942] border border-[#0f2942]/30' :
+                        voucher.type === 'Sales' ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-700' :
+                        voucher.type === 'Purchase' ? 'bg-sky-950/60 text-sky-300 border border-sky-700' :
+                        voucher.type === 'Payment' ? 'bg-rose-950/60 text-rose-300 border border-rose-700' :
+                        voucher.type === 'Receipt' ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-700' :
+                        'bg-slate-800 text-slate-300'
                       }`}>
                         {voucher.type}
                       </span>
                     </div>
                     
                     <div className="text-xs font-bold truncate mb-1">
-                      {ledgers.find(l => l.id === (voucher.mode === 'Invoice' ? voucher.ledgerId : (voucher.type === 'Receipt' || voucher.type === 'Contra' || voucher.type === 'Purchase' ? voucher.creditLedgerId : voucher.debitLedgerId)))?.name || 'Cash/Bank'}
+                      {voucher.type === 'Stock Journal'
+                        ? (() => {
+                            const firstItem = voucher.items?.[0];
+                            const src = firstItem?.godownId ? (godowns.find(g => g.id === firstItem.godownId)?.name || firstItem.godownId) : 'Main Location';
+                            const dst = firstItem?.destinationGodownId ? (godowns.find(g => g.id === firstItem.destinationGodownId)?.name || firstItem.destinationGodownId) : 'Main Location';
+                            return `${src} → ${dst}`;
+                          })()
+                        : voucher.type === 'Physical Stock'
+                          ? `${voucher.items?.length || 0} item${(voucher.items?.length || 0) === 1 ? '' : 's'} verified`
+                          : (ledgers.find(l => l.id === (voucher.mode === 'Invoice' ? voucher.ledgerId : (voucher.type === 'Receipt' || voucher.type === 'Contra' || voucher.type === 'Purchase' ? voucher.creditLedgerId : voucher.debitLedgerId)))?.name || 'Cash/Bank')}
                     </div>
                     
                     <div className="flex justify-between items-center text-[10px]">
-                      <span className={`italic truncate max-w-[150px] ${selectedIndex === index ? 'text-[#002f3c]/70' : 'text-gray-300'}`}>
+                      <span className={`italic truncate max-w-[150px] ${selectedIndex === index ? 'text-[#0f2942]/75' : 'text-slate-300'}`}>
                         {voucher.narration || 'No narration'}
                       </span>
-                      <span className={`font-bold ${selectedIndex === index ? 'text-[#002f3c]' : 'text-[#ffcb2b]'}`}>
+                      <span className={`font-bold tabular-nums ${selectedIndex === index ? 'text-[#0f2942]' : 'text-amber-300'}`}>
                         {voucher.status === 'Cancelled' ? formatCurrency(0) : formatCurrency(voucher.totalAmount)}
                       </span>
                     </div>
@@ -4450,7 +4797,7 @@ export default function Vouchers() {
               )}
             </div>
 
-            <div className="p-2.5 bg-[#004d5a] border-t border-[#003c46] flex justify-between items-center text-[10px] text-[#ffcb2b] font-bold">
+            <div className="p-2.5 bg-[#0f2942] border-t border-slate-700 flex justify-between items-center text-[10px] text-amber-300 font-bold tabular-nums">
               <span>{filteredVouchers.length} {t('vouchers')}</span>
               <span className="flex items-center gap-1">
                 {t('total')}: {formatCurrency(filteredVouchers.reduce((sum, v) => sum + v.totalAmount, 0))}
@@ -4459,14 +4806,14 @@ export default function Vouchers() {
           </div>
 
           {/* Right Content: Voucher Details View */}
-          <div className="flex-1 bg-[#fdfcf0] overflow-y-auto custom-scrollbar p-6 relative">
+          <div className="flex-1 bg-[#e8eef5] overflow-y-auto custom-scrollbar p-6 relative">
             {filteredVouchers[selectedIndex] ? (
               <div className="max-w-4xl mx-auto">
                 {/* Action Toolbar */}
-                <div className="mb-4 flex justify-between items-center bg-[#004d5a] p-2 px-4 rounded-none border border-[#003c46] text-white">
+                <div className="mb-4 flex justify-between items-center bg-gradient-to-r from-[#0f2942] to-[#163d66] p-2.5 px-4 rounded-xl border border-slate-700/60 text-white shadow-sm">
                   <div className="flex items-center gap-4">
-                    <h3 className="text-xs font-bold text-[#ffcb2b] uppercase tracking-wider flex items-center gap-2">
-                      <FileText size={14} className="text-[#ffcb2b]" />
+                    <h3 className="text-xs font-bold text-amber-300 uppercase tracking-wider flex items-center gap-2">
+                      <FileText size={14} className="text-amber-300" />
                       {t('voucher_details')}
                     </h3>
                   </div>
@@ -4489,13 +4836,13 @@ export default function Vouchers() {
                           toast.info(`Duplicating ${v.type} #${v.voucherNumber}`);
                         }
                       }}
-                      className="flex items-center gap-1.5 px-3 py-1 bg-indigo-600 text-white hover:bg-indigo-700 rounded-none text-xs font-bold transition-all shadow-sm"
+                      className="flex items-center gap-1.5 px-3 py-1 bg-indigo-600 text-white hover:bg-indigo-500 rounded-lg text-xs font-bold transition-all shadow-sm"
                     >
                       <Copy size={12} /> {t('duplicate')}
                     </button>
                     <button
                       onClick={() => handleEdit(filteredVouchers[selectedIndex])}
-                      className="flex items-center gap-1.5 px-3 py-1 bg-[#ffcb2b] text-[#002f3c] hover:bg-yellow-400 rounded-none text-xs font-bold transition-all shadow-sm"
+                      className="flex items-center gap-1.5 px-3 py-1 bg-amber-400 text-[#0f2942] hover:bg-amber-300 rounded-lg text-xs font-bold transition-all shadow-sm"
                     >
                       <Edit2 size={12} /> {t('edit')}
                     </button>
@@ -4504,13 +4851,13 @@ export default function Vouchers() {
                         setPrintingVoucher(filteredVouchers[selectedIndex]);
                         setShowPrintPreview(true);
                       }}
-                      className="flex items-center gap-1.5 px-3 py-1 bg-[#003c46] text-[#ffcb2b] hover:bg-[#002f3c] border border-[#ffcb2b]/30 rounded-none text-xs font-bold transition-all shadow-sm"
+                      className="flex items-center gap-1.5 px-3 py-1 bg-white/10 text-white hover:bg-white/20 border border-white/20 rounded-lg text-xs font-bold transition-all shadow-sm"
                     >
                       <Printer size={12} /> {t('print_alt_p')}
                     </button>
                     <button
                       onClick={() => handleDelete(filteredVouchers[selectedIndex])}
-                      className="flex items-center gap-1.5 px-3 py-1 bg-red-700 text-white hover:bg-red-800 rounded-none text-xs font-bold transition-all shadow-sm"
+                      className="flex items-center gap-1.5 px-3 py-1 bg-rose-600 text-white hover:bg-rose-700 rounded-lg text-xs font-bold transition-all shadow-sm"
                     >
                       <Trash2 size={12} /> {t('delete_alt_d')}
                     </button>
@@ -4518,7 +4865,7 @@ export default function Vouchers() {
                 </div>
 
                 {/* Voucher Content */}
-                <div className="bg-white shadow-md rounded-none border border-[#003c46]/30 overflow-hidden transform transition-all">
+                <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden transform transition-all">
                   <VoucherPrint 
                     voucher={filteredVouchers[selectedIndex]} 
                     ledgers={ledgers}
@@ -4529,9 +4876,9 @@ export default function Vouchers() {
                 </div>
               </div>
             ) : (
-              <div className="h-full flex flex-col items-center justify-center text-gray-400">
-                <FileText size={80} className="opacity-10 mb-4" />
-                <h3 className="text-xl font-bold text-gray-500">{t('no_voucher_selected')}</h3>
+              <div className="h-full flex flex-col items-center justify-center text-slate-400">
+                <FileText size={80} className="opacity-20 mb-4" />
+                <h3 className="text-xl font-bold text-slate-500">{t('no_voucher_selected')}</h3>
               </div>
             )}
           </div>
@@ -4771,13 +5118,13 @@ export default function Vouchers() {
       )}
 
       {costCenterModal && (
-        <div className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#eef3ee] border-2 border-[#002f3c] w-full max-w-md shadow-2xl relative flex flex-col">
-            <div className="bg-[#002f3c] text-white px-4 py-2 flex justify-between items-center border-b-[3px] border-[#ffcb2b]">
-              <h2 className="text-sm font-black uppercase tracking-widest font-mono">Cost Centre Allocations</h2>
-              <button type="button" onClick={() => setCostCenterModal(null)} className="text-[#eef3ee] hover:text-[#ffcb2b] transition-colors"><X size={18} /></button>
+        <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-2xl relative flex flex-col overflow-hidden">
+            <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white px-4 py-3 flex justify-between items-center border-b-2 border-amber-400">
+              <h2 className="text-sm font-bold uppercase tracking-wider font-mono">Cost Centre Allocations</h2>
+              <button type="button" onClick={() => setCostCenterModal(null)} className="text-slate-300 hover:text-amber-300 transition-colors"><X size={18} /></button>
             </div>
-            <div className="p-4 flex-1">
+            <div className="p-4 flex-1 bg-[#e8eef5]">
               {(() => {
                 const item = formData.items![costCenterModal.index];
                 const totalTarget = item.amount || 0;
@@ -4787,16 +5134,16 @@ export default function Vouchers() {
 
                 return (
                   <div className="space-y-4">
-                    <div className="flex justify-between items-center text-xs font-bold text-[#002f3c]">
+                    <div className="flex justify-between items-center text-xs font-bold text-[#0f2942] bg-white p-2.5 rounded-lg border border-slate-200 tabular-nums">
                       <span>Amount: {totalTarget}</span>
-                      <span className={remaining === 0 ? "text-green-600" : "text-red-500"}>Remaining: {remaining}</span>
+                      <span className={remaining === 0 ? "text-emerald-600" : "text-rose-600"}>Remaining: {remaining}</span>
                     </div>
 
-                    <table className="w-full text-left bg-white border border-[#003c46]/20">
+                    <table className="w-full text-left bg-white border border-slate-200 rounded-lg overflow-hidden">
                       <thead>
-                        <tr className="bg-[#004d5a] text-[#ffcb2b] text-[10px] uppercase font-bold font-mono">
-                          <th className="p-2 border-r border-[#003c46]/45">Cost Centre</th>
-                          <th className="p-2 border-r border-[#003c46]/45 w-32 text-right">Amount</th>
+                        <tr className="bg-[#0f2942] text-amber-300 text-[10px] uppercase font-bold font-mono">
+                          <th className="p-2 border-r border-slate-700">Cost Centre</th>
+                          <th className="p-2 border-r border-slate-700 w-32 text-right">Amount</th>
                           <th className="p-2 w-10 text-center">Act</th>
                         </tr>
                       </thead>
@@ -4890,11 +5237,11 @@ export default function Vouchers() {
                 );
               })()}
             </div>
-            <div className="bg-gray-100 p-3 flex justify-end">
+            <div className="bg-slate-50 border-t border-slate-200 p-3 flex justify-end">
               <button 
                 type="button" 
                 onClick={() => setCostCenterModal(null)}
-                className="bg-[#004d5a] hover:bg-[#003c46] text-[#ffcb2b] px-6 py-1.5 text-xs font-bold tracking-wider rounded uppercase transition-colors"
+                className="bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-6 py-1.5 text-xs font-bold tracking-wider rounded-lg uppercase transition-colors"
               >
                 Done
               </button>
@@ -4904,12 +5251,12 @@ export default function Vouchers() {
       )}
 
       {isOtherVouchersOpen && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-910/60 backdrop-blur-sm p-4">
-          <div className="bg-[#1c333a] border border-[#ffcb2b] w-full max-w-sm rounded shadow-2xl overflow-hidden font-mono text-gray-100 flex flex-col">
-            {/* Header in Classic Style */}
-            <div className="bg-[#0f2127] border-b border-[#294c58] px-3.5 py-2 flex items-center justify-between select-none">
-              <span className="text-[#ffcb2b] font-bold text-xs uppercase tracking-wider flex items-center gap-1.5">
-                <Sparkles size={13} className="text-amber-400 animate-pulse" />
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+          <div className="bg-[#0b1c36] border border-amber-400/70 w-full max-w-sm rounded-xl shadow-2xl overflow-hidden font-mono text-slate-100 flex flex-col">
+            {/* Header in Executive Style */}
+            <div className="bg-[#09182e] border-b border-slate-800 px-3.5 py-2.5 flex items-center justify-between select-none">
+              <span className="text-amber-300 font-bold text-xs uppercase tracking-wider flex items-center gap-1.5">
+                <Sparkles size={13} className="text-amber-400" />
                 List of Voucher Types
               </span>
               <button 
@@ -4917,7 +5264,7 @@ export default function Vouchers() {
                   setIsOtherVouchersOpen(false);
                   setOtherVoucherSearch('');
                 }} 
-                className="text-gray-400 hover:text-white transition-colors"
+                className="text-slate-400 hover:text-white transition-colors"
                 id="close-other-vouchers-btn"
               >
                 <X size={15} />
@@ -4925,23 +5272,23 @@ export default function Vouchers() {
             </div>
 
             {/* Search Input Box */}
-            <div className="p-2 border-b border-[#294c58] bg-[#12242a]">
+            <div className="p-2 border-b border-slate-800 bg-[#0f2942]">
               <div className="relative">
-                <Search className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-400" size={13} />
+                <Search className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" size={13} />
                 <input
                   ref={otherSearchInputRef}
                   type="text"
                   placeholder="Typing filters..."
                   value={otherVoucherSearch}
                   onChange={(e) => setOtherVoucherSearch(e.target.value)}
-                  className="w-full bg-[#1c333a] border border-[#294c58] rounded pl-7 pr-2 py-1 text-xs text-white focus:outline-none focus:border-[#ffcb2b] outline-none placeholder-gray-500 font-mono"
+                  className="w-full bg-[#09182e] border border-slate-700 rounded-lg pl-7 pr-2 py-1 text-xs text-white focus:outline-none focus:border-amber-400 outline-none placeholder-slate-500 font-mono"
                   id="other-voucher-search-input"
                 />
               </div>
             </div>
 
             {/* Vouchers List */}
-            <div className="max-h-[280px] overflow-y-auto p-1 bg-[#0f2127]/50">
+            <div className="max-h-[280px] overflow-y-auto p-1.5 bg-[#0b1c36]">
               {filteredOtherList.length > 0 ? (
                 Object.entries(
                   filteredOtherList.reduce((acc, current) => {
@@ -4951,7 +5298,7 @@ export default function Vouchers() {
                   }, {} as Record<string, typeof FLATTENED_OTHER_VOUCHERS>)
                 ).map(([category, items]) => (
                   <div key={category} className="mb-2 last:mb-0">
-                    <div className="text-[10px] uppercase text-teal-400 font-bold px-2 py-1 select-none tracking-wide text-left">
+                    <div className="text-[10px] uppercase text-sky-400 font-bold px-2 py-1 select-none tracking-wide text-left">
                       {category}
                     </div>
                     <div className="space-y-0.5">
@@ -4967,7 +5314,10 @@ export default function Vouchers() {
                                 type: item.type as any,
                                 mode: item.mode as any,
                                 voucherNumber: getNextVoucherNumber(item.type),
-                                items: item.items
+                                ledgerId: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(item.type) ? '' : prev.ledgerId,
+                                salesPurchaseLedgerId: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(item.type) ? '' : prev.salesPurchaseLedgerId,
+                                withTax: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(item.type) ? false : prev.withTax,
+                                items: item.items.map(i => ({ ...i }))
                               }));
                               setIsOtherVouchersOpen(false);
                               setOtherVoucherSearch('');
@@ -4976,15 +5326,15 @@ export default function Vouchers() {
                                 if (el) el.focus();
                               }, 100);
                             }}
-                            className={`flex items-center justify-between px-2.5 py-1 text-xs font-semibold rounded cursor-pointer transition-all select-none ${
+                            className={`flex items-center justify-between px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer transition-all select-none ${
                               isSelected
-                                ? 'bg-[#ffcb2b] text-[#002f3c]'
-                                : 'text-gray-200 hover:bg-[#203c44] hover:text-white'
+                                ? 'bg-amber-400 text-[#0f2942]'
+                                : 'text-slate-200 hover:bg-[#122b4d] hover:text-white'
                             }`}
                           >
                             <span>{item.type}</span>
                             <span className={`text-[9px] font-mono font-bold ${
-                              isSelected ? 'text-[#002f3c]/70' : 'text-orange-400'
+                              isSelected ? 'text-[#0f2942]/75' : 'text-amber-400'
                             }`}>
                               {item.shortcut}
                             </span>

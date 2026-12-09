@@ -667,22 +667,22 @@ export default function CompanyManagement() {
         </div>
       )}
 
-      <div className="border-b-2 border-[#004d5a] pb-3 flex items-center justify-between">
+      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-lg font-black uppercase tracking-widest text-[#004d5a] flex items-center gap-2">
-            <Building2 className="text-[#ffcb2b]" size={20} />
-            Company Hub
+          <h1 className="text-lg font-extrabold text-white tracking-tight flex items-center gap-2.5">
+            <Building2 className="text-amber-300" size={22} />
+            <span>Company Hub</span>
           </h1>
-          <p className="text-[11px] text-gray-500 font-sans mt-0.5">
-            Select, Create, Alter, Backup &amp; Restore companies. Use the side menu's "Company Settings" for active features.
+          <p className="text-xs text-sky-200 mt-0.5">
+            Select, Create, Alter, Backup &amp; Restore companies. Use Company Settings for active modules.
           </p>
         </div>
         {!showForm && (
           <button
             onClick={handleAddNew}
-            className="bg-[#146e85] hover:bg-[#0f5466] text-white px-4 py-2 border border-blue-900 rounded-sm text-xs font-bold tracking-wider transition-all flex items-center gap-1.5 shadow-sm uppercase shrink-0"
+            className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer"
           >
-            <Plus size={14} />
+            <Plus size={15} />
             <span>Create New Company</span>
           </button>
         )}
@@ -696,27 +696,27 @@ export default function CompanyManagement() {
               return (
                 <div 
                   key={c.id} 
-                  className={`border transition-all flex flex-col justify-between ${
+                  className={`rounded-xl border transition-all flex flex-col justify-between overflow-hidden ${
                     isActive 
-                      ? 'border-[#ffcb2b] bg-[#ffffea] shadow-md ring-1 ring-[#ffcb2b]' 
-                      : 'border-slate-200 bg-white hover:border-[#146e85] shadow-sm'
+                      ? 'border-emerald-500 border-t-4 border-t-emerald-600 bg-gradient-to-br from-emerald-50/70 via-white to-white shadow-md' 
+                      : 'border-slate-200 border-t-4 border-t-blue-600 bg-white hover:border-blue-400 shadow-xs'
                   }`}
                 >
                   <div className="p-4 space-y-3 flex-1">
                     <div className="flex items-start justify-between">
                       <div className="flex items-center space-x-3">
-                        <div className="w-12 h-12 bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden shrink-0">
+                        <div className="w-12 h-12 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
                           {c.logoUrl ? (
                             <img src={c.logoUrl} alt={c.name} className="w-full h-full object-contain" referrerPolicy="no-referrer" />
                           ) : (
-                            <Building2 size={24} className="text-slate-400" />
+                            <Building2 size={24} className="text-blue-600" />
                           )}
                         </div>
                         <div>
                           <h3 className="font-bold text-slate-900 text-sm line-clamp-1">{c.name}</h3>
-                          <div className="text-[10px] text-slate-500 font-sans flex items-center gap-1.5 mt-0.5">
+                          <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
                             <span>{c.state}, {c.country}</span>
-                            <span className="bg-slate-200 text-slate-700 text-[9px] px-1 py-0.2 rounded-xs font-mono font-semibold">
+                            <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] px-1.5 py-0.2 rounded font-mono font-semibold tabular-nums">
                               {c.taxType || getCountryTaxInfo(c.country).taxType} ({c.defaultTaxRate !== undefined ? c.defaultTaxRate : getCountryTaxInfo(c.country).defaultTaxRate}%)
                             </span>
                           </div>
@@ -724,29 +724,29 @@ export default function CompanyManagement() {
                       </div>
                       
                       {isActive && (
-                        <span className="px-2 py-0.5 bg-[#4caf50] text-white text-[9px] font-bold uppercase rounded-sm flex items-center gap-1">
+                        <span className="px-2 py-0.5 bg-emerald-600 text-white text-[10px] font-bold rounded-md flex items-center gap-1 shrink-0">
                           <Check size={10} /> Active
                         </span>
                       )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 text-[11px] bg-slate-50 p-2 border border-slate-100">
+                    <div className="grid grid-cols-3 gap-2 text-[11px] bg-slate-50/90 p-2.5 rounded-lg border border-slate-200/70">
                       <div>
-                        <span className="text-slate-400 font-sans block text-[9px]">FY Period</span>
-                        <span className="font-bold text-slate-700">{c.financialYear}</span>
+                        <span className="text-slate-500 block text-[10px]">FY Period</span>
+                        <span className="font-bold text-slate-800 tabular-nums">{c.financialYear}</span>
                       </div>
                       <div>
-                        <span className="text-slate-400 font-sans block text-[9px]">Currency</span>
+                        <span className="text-slate-500 block text-[10px]">Currency</span>
                         <span className="font-bold text-teal-800 flex items-center gap-1">
                           <span className="bg-teal-100 px-1 rounded text-[10px]">{c.currencySymbol || getCountryCurrency(c.country).symbol}</span>
-                          <span className="text-[10px] text-slate-500">{c.currencyCode || getCountryCurrency(c.country).code}</span>
+                          <span className="text-[10px] text-slate-600">{c.currencyCode || getCountryCurrency(c.country).code}</span>
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400 font-sans block text-[9px] truncate" title={c.taxLabel || getCountryTaxInfo(c.country).taxLabel}>
+                        <span className="text-slate-500 block text-[10px] truncate" title={c.taxLabel || getCountryTaxInfo(c.country).taxLabel}>
                           {c.taxLabel || getCountryTaxInfo(c.country).taxLabel}
                         </span>
-                        <span className="font-bold text-slate-700 truncate block font-mono" title={c.gstNumber}>
+                        <span className="font-bold text-slate-800 truncate block font-mono" title={c.gstNumber}>
                           {c.gstNumber ? c.gstNumber : (
                             <span className="text-slate-400 font-sans font-normal">Not Set</span>
                           )}
@@ -755,35 +755,35 @@ export default function CompanyManagement() {
                     </div>
                   </div>
 
-                  <div className="bg-[#f8fafc] px-3 py-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                  <div className="bg-slate-50 px-3.5 py-2.5 border-t border-slate-200/80 flex items-center justify-between text-[11px]">
                     <div className="flex items-center space-x-1">
                       <button
                         onClick={() => handleEdit(c)}
-                        className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                        className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
                         title="Edit / Alter company"
                       >
-                        <Edit2 size={13} />
+                        <Edit2 size={14} />
                       </button>
                       <button
                         onClick={() => setDeletingCompany(c)}
-                        className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors"
-                        title="Delete / Delete company"
+                        className="p-1.5 text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
+                        title="Delete company"
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={14} />
                       </button>
                     </div>
 
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => handleBackup(c.id!, c.name)}
-                        className="text-[11px] text-slate-600 hover:text-[#146e85] font-black flex items-center gap-1 border border-slate-200 px-2 py-1 bg-white hover:bg-slate-50"
+                        className="text-[11px] text-slate-700 hover:text-blue-800 font-bold flex items-center gap-1 border border-slate-200 rounded-md px-2.5 py-1 bg-white hover:bg-blue-50 cursor-pointer"
                         title="Download Backup"
                       >
                         <Download size={11} /> Backup
                       </button>
                       <button
                         onClick={() => triggerRestore(c.id!)}
-                        className="text-[11px] text-amber-700 hover:text-amber-800 font-black flex items-center gap-1 border border-amber-200 px-2 py-1 bg-amber-50 hover:bg-amber-100/50"
+                        className="text-[11px] text-amber-800 hover:text-amber-900 font-bold flex items-center gap-1 border border-amber-200 rounded-md px-2.5 py-1 bg-amber-50 hover:bg-amber-100 cursor-pointer"
                         title="Restore Backup to this company"
                       >
                         <Upload size={11} /> Restore
@@ -795,7 +795,7 @@ export default function CompanyManagement() {
                   {!isActive && (
                     <button
                       onClick={() => handleCompanySelect(c)}
-                      className="w-full text-center bg-[#d9e8ee] hover:bg-[#c2dce6] text-[#146e85] font-bold text-xs py-1.5 border-t border-slate-200 uppercase transition-colors"
+                      className="w-full text-center bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2 border-t border-blue-700 transition-colors cursor-pointer"
                     >
                       Select Company
                     </button>

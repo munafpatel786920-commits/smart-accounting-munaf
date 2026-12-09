@@ -112,6 +112,7 @@ export interface VoucherItem {
   manufacturingDate?: string;
   expiryDate?: string;
   quantity?: number;
+  systemQuantity?: number; // Book stock quantity at the time of Physical Stock Verification
   actualQuantity?: number; // Tally Prime separate Actual quantity
   billedQuantity?: number; // Tally Prime separate Billed quantity
   rate?: number;
@@ -123,7 +124,7 @@ export interface VoucherItem {
 
 export interface Voucher {
   id?: string;
-  type: 'Sales' | 'Purchase' | 'Payment' | 'Receipt' | 'Journal' | 'Contra' | 'Credit Note' | 'Debit Note' | 'Stock Journal' | 'Sales Order' | 'Purchase Order' | 'Delivery Note' | 'Receipt Note' | 'Rejection In' | 'Rejection Out' | 'Manufacturing Journal';
+  type: 'Sales' | 'Purchase' | 'Payment' | 'Receipt' | 'Journal' | 'Contra' | 'Credit Note' | 'Debit Note' | 'Stock Journal' | 'Sales Order' | 'Purchase Order' | 'Delivery Note' | 'Receipt Note' | 'Rejection In' | 'Rejection Out' | 'Manufacturing Journal' | 'Physical Stock';
   mode: 'Normal' | 'Invoice' | 'Double Entry';
   date: string;
   voucherNumber: string;

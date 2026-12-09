@@ -1,10 +1,11 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { collection, addDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { Product } from '../types';
+import { Product, Voucher, Godown } from '../types';
 import { formatCurrency } from '../lib/utils';
+import { calculateProductStocks } from '../lib/voucherUtils';
 import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
@@ -18,6 +19,8 @@ export default function Inventory() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [products, setProducts] = useState<Product[]>([]);
+  const [vouchers, setVouchers] = useState<Voucher[]>([]);
+  const [godowns, setGodowns] = useState<Godown[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -184,8 +187,32 @@ export default function Inventory() {
         }
       }
     );
-    return () => unsubscribe();
+
+    const unsubV = dataService.onSnapshotCollection<Voucher>(
+      'vouchers',
+      conditions,
+      (fetchedVouchers) => setVouchers(fetchedVouchers),
+      () => {}
+    );
+
+    const unsubG = dataService.onSnapshotCollection<Godown>(
+      'godowns',
+      conditions,
+      (fetchedGodowns) => setGodowns(fetchedGodowns),
+      () => {}
+    );
+
+    return () => {
+      unsubscribe();
+      unsubV();
+      unsubG();
+    };
   }, [activeCompany?.id]);
+
+  const liveProductStocks = useMemo(
+    () => calculateProductStocks(products, vouchers, godowns),
+    [products, vouchers, godowns]
+  );
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -372,10 +399,10 @@ export default function Inventory() {
     <div 
       ref={mainContainerRef}
       tabIndex={0}
-      className="h-full flex flex-col bg-[#fdfcf0] overflow-hidden outline-none font-mono text-[#002f3c]"
+      className="h-full flex flex-col bg-[#e8eef5] overflow-hidden outline-none font-sans text-slate-900"
     >
       {error && (
-        <div className="m-6 p-4 bg-red-50 border border-red-200 text-red-700 rounded-sm flex items-start gap-3 no-print">
+        <div className="m-4 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start gap-3 no-print">
           <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
           <div className="flex-1">
             <p className="font-bold mb-1">Database Error</p>
@@ -386,7 +413,7 @@ export default function Inventory() {
                   href={error.match(/https:\/\/console\.firebase\.google\.com[^\s]*/)?.[0]} 
                   target="_blank" 
                   rel="noopener noreferrer"
-                  className="block mt-2 font-bold underline hover:text-red-800"
+                  className="block mt-2 font-bold underline hover:text-rose-800"
                 >
                   Click here to create the required index in Firebase Console
                 </a>
@@ -398,26 +425,29 @@ export default function Inventory() {
         </div>
       )}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <div className="bg-[#004d5a] border-b border-[#003c46] px-6 py-3 flex items-center justify-between shrink-0 text-white">
-          <h2 className="text-sm font-bold uppercase tracking-widest text-[#ffcb2b] font-mono border-l-2 border-[#ffcb2b] pl-2">{t('list_of_stock_items')}</h2>
-          <div className="flex items-center space-x-3">
+        <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] border-b border-[#1d4873] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0 text-white rounded-xl shadow-sm">
+          <div>
+            <h2 className="text-base font-extrabold tracking-tight text-white">{t('list_of_stock_items')}</h2>
+            <p className="text-[11px] text-sky-200 font-medium tabular-nums">{filteredProducts.length} stock items tracked</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#ffcb2b]/70" size={12} />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sky-200" size={14} />
               <input
                 type="text"
                 placeholder={t('search_items')}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-7 pr-3 py-1 bg-[#003c46] text-[#ffcb2b] placeholder-[#ffcb2b]/60 border border-[#ffcb2b]/30 rounded-none text-xs font-bold outline-none w-48 focus:border-[#ffcb2b]"
+                className="pl-8 pr-3 py-1.5 bg-white/10 text-white placeholder-sky-200/70 border border-white/20 rounded-lg text-xs font-medium outline-none w-48 focus:border-amber-300 focus:bg-white/15"
               />
             </div>
             
             <button 
               onClick={downloadTemplate}
-              className="bg-[#003c46] hover:bg-[#002f3c] text-[#ffcb2b] px-3 py-1 border border-[#ffcb2b]/30 rounded-none text-[11px] font-bold font-mono tracking-wider transition-all flex items-center gap-1.5"
+              className="bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
               title={t('download_excel_template')}
             >
-              <FileText size={12} />
+              <FileText size={13} />
               <span>{t('template')}</span>
             </button>
             
@@ -432,12 +462,12 @@ export default function Inventory() {
               <button 
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing}
-                className="bg-[#003c46] hover:bg-[#002f3c] text-[#ffcb2b] px-3 py-1 border border-[#ffcb2b]/30 rounded-none text-[11px] font-bold font-mono tracking-wider transition-all flex items-center gap-1.5 disabled:opacity-50"
+                className="bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {importing ? (
                   <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white"></div>
                 ) : (
-                  <Upload size={12} />
+                  <Upload size={13} />
                 )}
                 <span>{t('import')}</span>
               </button>
@@ -449,34 +479,34 @@ export default function Inventory() {
                 setFormData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18 });
                 setIsModalOpen(true);
               }}
-              className="bg-[#ffcb2b] hover:bg-[#ffd54f] text-[#002f3c] px-3 py-1 border border-[#002f3c]/20 rounded-none text-[11px] font-bold font-mono tracking-wider transition-all flex items-center gap-1.5 shadow-sm"
+              className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
-              <Plus size={12} />
+              <Plus size={14} />
               {t('add_product')}
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto bg-[#fdfcf0] p-4">
-          <div className="bg-[#fcfcf0] border border-[#003c46]/45 rounded-none shadow-sm overflow-hidden">
-            <table className="w-full text-xs text-left font-mono">
-              <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold border-b border-[#003c46] uppercase">
+        <div className="flex-1 overflow-y-auto pt-4">
+          <div className="bg-white border border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-[#0f2942] text-white font-bold border-b border-slate-300">
                 <tr>
-                  <th className="py-2.5 px-4 font-mono">{t('product')}</th>
-                  <th className="py-2.5 px-4 font-mono">{t('opening')}</th>
-                  <th className="py-2.5 px-4 font-mono">{t('current_stock')}</th>
-                  <th className="py-2.5 px-4 text-right font-mono">{t('sales_price')}</th>
-                  <th className="py-2.5 px-4 text-right w-24 font-mono">{t('actions')}</th>
+                  <th className="py-3 px-4">{t('product')}</th>
+                  <th className="py-3 px-4">{t('opening')}</th>
+                  <th className="py-3 px-4">{t('current_stock')}</th>
+                  <th className="py-3 px-4 text-right">{t('sales_price')}</th>
+                  <th className="py-3 px-4 text-right w-44">{t('actions')}</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#003c46]/20 bg-white">
+              <tbody className="divide-y divide-slate-200/80 bg-white">
                 {filteredProducts.map((product, index) => (
                   <tr 
                     key={product.id} 
-                    className={`transition-all cursor-pointer border-b border-[#003c46]/10 ${
+                    className={`transition-colors cursor-pointer ${
                       selectedIndex === index 
-                        ? 'bg-[#ffffcc] text-[#002f3c] font-bold border-l-4 border-[#004d5a]' 
-                        : 'hover:bg-[#ffffcc]/40 text-[#002f3c]'
+                        ? 'bg-blue-50 text-slate-900 font-semibold' 
+                        : 'even:bg-slate-50/70 hover:bg-sky-50/70 text-slate-800'
                     }`}
                     onClick={() => {
                       setSelectedIndex(index);
@@ -484,31 +514,38 @@ export default function Inventory() {
                     }}
                     onDoubleClick={() => handleEdit(product)}
                   >
-                    <td className="py-2 px-4">
-                      <div className="flex flex-col font-mono">
-                        <span className="font-bold">{product.name}</span>
-                        <span className="text-[10px] text-gray-500 mt-0.5 font-sans">{product.hsnCode || t('no_hsn')}</span>
+                    <td className="py-2.5 px-4">
+                      <div className="flex flex-col">
+                        <span className="font-bold text-slate-900">{product.name}</span>
+                        <span className="text-[11px] text-slate-500 mt-0.5 font-mono">{product.hsnCode || t('no_hsn')}</span>
                       </div>
                     </td>
-                    <td className="py-2 px-4 uppercase">
+                    <td className="py-2.5 px-4 font-mono tabular-nums text-slate-700">
                       {(product.openingStock || 0).toFixed(product.decimalPlaces || 0)} {product.unit}
                     </td>
-                    <td className="py-2 px-4">
-                      <span className={`font-bold ${product.stockQuantity < 10 ? 'text-red-700' : ''}`}>
-                        {(product.stockQuantity || 0).toFixed(product.decimalPlaces || 0)} {product.unit}
-                      </span>
+                    <td className="py-2.5 px-4 font-mono tabular-nums">
+                      {(() => {
+                        const liveQty = (product.id && liveProductStocks[product.id] !== undefined)
+                          ? liveProductStocks[product.id]
+                          : (product.stockQuantity || 0);
+                        return (
+                          <span className={`font-bold ${liveQty < 10 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                            {liveQty.toFixed(product.decimalPlaces || 0)} {product.unit}
+                          </span>
+                        );
+                      })()}
                     </td>
-                    <td className="py-2 px-4 text-right font-bold text-gray-900">
-                      {formatCurrency(product.salesPrice)}
+                    <td className="py-2.5 px-4 text-right font-extrabold text-slate-900 font-mono tabular-nums">
+                      {formatCurrency(product.salesPrice, activeCompany?.currencySymbol)}
                     </td>
-                    <td className="py-2 px-4 text-right space-x-1.5 text-xs whitespace-nowrap">
-                      <button onClick={(e) => { e.stopPropagation(); setSelectedSummaryProduct(product); }} className="p-1 px-1.5 text-teal-850 hover:bg-teal-50 border border-teal-350 rounded-none font-bold inline-flex items-center gap-0.5">
-                        <Eye size={12} className="text-teal-750 font-bold" /> Summary
+                    <td className="py-2.5 px-4 text-right space-x-1.5 text-xs whitespace-nowrap">
+                      <button onClick={(e) => { e.stopPropagation(); setSelectedSummaryProduct(product); }} className="px-2 py-1 text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md font-bold inline-flex items-center gap-1 cursor-pointer">
+                        <Eye size={12} /> Summary
                       </button>
-                      <button onClick={(e) => { e.stopPropagation(); handleEdit(product); }} className="p-1 px-1.5 text-blue-800 hover:bg-blue-10 border border-blue-350 rounded-none font-bold">
+                      <button onClick={(e) => { e.stopPropagation(); handleEdit(product); }} className="px-2 py-1 text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer">
                         Edit
                       </button>
-                      <button onClick={(e) => { e.stopPropagation(); setDeletingProduct(product); }} className="p-1 px-1.5 text-red-800 hover:bg-red-10 font-bold border border-red-350 rounded-none">
+                      <button onClick={(e) => { e.stopPropagation(); setDeletingProduct(product); }} className="px-2 py-1 text-rose-800 bg-rose-50 hover:bg-rose-100 font-bold border border-rose-200 rounded-md cursor-pointer">
                         Del
                       </button>
                     </td>
@@ -516,7 +553,7 @@ export default function Inventory() {
                 ))}
                 {filteredProducts.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-[#002f3c]/60 italic">
+                    <td colSpan={5} className="py-10 text-center text-slate-400">
                       {t('no_products_found')}
                     </td>
                   </tr>
@@ -572,24 +609,24 @@ export default function Inventory() {
       )}
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-[#fdfcf0] border-2 border-[#004d5a] w-full max-w-2xl overflow-hidden shadow-2xl rounded-none font-mono">
-            <div className="p-4 bg-[#004d5a] text-[#ffcb2b] border-b border-[#003c46] flex items-center justify-between">
-              <h2 className="text-sm font-bold uppercase tracking-wider">{editingId ? t('edit') : t('add_product')}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="p-1 uppercase font-bold text-xs hover:bg-[#003c46] text-[#ffcb2b]">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
+          <div className="bg-white border border-slate-200 w-full max-w-2xl overflow-hidden shadow-2xl rounded-xl font-sans">
+            <div className="px-6 py-4 bg-gradient-to-r from-[#0f2942] to-[#0f4c5c] text-white border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-sm font-bold tracking-wide">{editingId ? t('edit') : t('add_product')}</h2>
+              <button onClick={() => setIsModalOpen(false)} className="p-1.5 rounded-lg hover:bg-white/15 text-white cursor-pointer">
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleSubmit} className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-[#002f3c]">
+            <form onSubmit={handleSubmit} className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-800">
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('product_name')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('product_name')}</label>
                 <input
                   type="text"
                   required
                   ref={firstInputRef}
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1">
@@ -782,13 +819,13 @@ export default function Inventory() {
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-5 py-1.5 border border-[#003c46]/40 bg-[#003c46] hover:bg-[#002f3c] text-[#ffcb2b] font-bold rounded-none text-xs uppercase"
+                  className="px-5 py-2 border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg text-xs cursor-pointer"
                 >
                   {t('cancel')}
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-1.5 bg-[#ffcb2b] hover:bg-[#ffd54f] text-[#002f3c] border border-[#002f3c]/20 font-bold rounded-none text-xs uppercase"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-sm cursor-pointer"
                 >
                   {t('save')}
                 </button>

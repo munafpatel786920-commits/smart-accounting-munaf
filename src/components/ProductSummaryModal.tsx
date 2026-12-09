@@ -5,7 +5,7 @@ import { db, auth } from '../firebase';
 import { Product, Voucher, Godown } from '../types';
 import { formatCurrency } from '../lib/utils';
 import { X, Search, Calendar, Package, ArrowUpRight, ArrowDownLeft, Layers, Landmark, RefreshCw, Eye, FileSpreadsheet } from 'lucide-react';
-import { calculateGodownStock } from '../lib/voucherUtils';
+import { calculateGodownStock, calculateProductStocks, normalizeGodownKey } from '../lib/voucherUtils';
 import * as XLSX from 'xlsx';
 
 interface ProductSummaryModalProps {
@@ -76,7 +76,7 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
     };
   }, [companyId]);
 
-  // Calculations for transactions related to this product
+  // Calculations for transactions related to this product (chronological for accurate variance tracking)
   const productTransactions = React.useMemo(() => {
     const list: Array<{
       id: string;
@@ -93,21 +93,33 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
       rawVoucher: Voucher;
     }> = [];
 
-    vouchers.forEach(v => {
+    const runningGodown: Record<string, number> = {
+      'Main Location': Number(product.openingStock) || 0
+    };
+
+    const sortedVouchers = [...vouchers].sort(
+      (a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '')
+    );
+
+    sortedVouchers.forEach(v => {
       if (v.status === 'Optional' || v.status === 'Cancelled') return;
 
-      const vType = v.type || '';
-      
+      const vType = (v.type || '').trim();
+      const canSkip = ['Sales', 'Purchase'].includes(vType);
+      const isSkippedByNote = v.skipStockUpdate === true && canSkip;
+
       // Determine overall primary ledger party name
-      let partyId = v.ledgerId || v.debitLedgerId || v.creditLedgerId || '';
-      let partyName = ledgers.find(l => l.id === partyId)?.name || 'Cash/Bank / Auto';
+      const partyId = v.ledgerId || v.debitLedgerId || v.creditLedgerId || '';
+      const basePartyName = ledgers.find(l => l.id === partyId)?.name || 'Cash/Bank / Auto';
 
       // Check Manufacturing Journal manufactured output
       if (vType === 'Manufacturing Journal' && v.manufacturedProductId === product.id) {
         const manufacturedQty = Number(v.manufacturedQuantity) || 0;
-        const godownName = v.manufacturedGodownId === 'Main Location' || !v.manufacturedGodownId
+        const destKey = normalizeGodownKey(v.manufacturedGodownId, godowns);
+        runningGodown[destKey] = (runningGodown[destKey] || 0) + manufacturedQty;
+        const godownName = destKey === 'Main Location'
           ? 'Main Location'
-          : godowns.find(g => g.id === v.manufacturedGodownId)?.name || v.manufacturedGodownId;
+          : godowns.find(g => g.id === destKey)?.name || destKey;
 
         list.push({
           id: v.id || '',
@@ -128,34 +140,55 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
       if (v.items) {
         v.items.forEach(item => {
           if (item.productId === product.id) {
-            const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
-            const rate = Number(item.rate) || 0;
-            const amount = Number(item.amount) || (qty * rate);
+            const rawQty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
+            const rate = Number(item.rate) || product.purchasePrice || 0;
+            let txQty = rawQty;
+            let txAmount = Number(item.amount) || (rawQty * rate);
+            let partyName = basePartyName;
 
-            const srcGodownId = item.godownId || 'Main Location';
-            const godownName = srcGodownId === 'Main Location'
+            const srcKey = normalizeGodownKey(item.godownId, godowns);
+            const godownName = srcKey === 'Main Location'
               ? 'Main Location'
-              : godowns.find(g => g.id === srcGodownId)?.name || srcGodownId;
+              : godowns.find(g => g.id === srcKey)?.name || srcKey;
 
             let flowType: 'IN' | 'OUT' | 'TRANSFER' | 'ADJUSTMENT' = 'ADJUSTMENT';
 
             if (vType === 'Sales' || vType === 'Debit Note' || vType === 'Delivery Note' || vType === 'Rejection Out') {
               flowType = 'OUT';
+              if (!isSkippedByNote) {
+                runningGodown[srcKey] = (runningGodown[srcKey] || 0) - rawQty;
+              }
             } else if (vType === 'Purchase' || vType === 'Credit Note' || vType === 'Receipt Note' || vType === 'Rejection In') {
               flowType = 'IN';
+              if (!isSkippedByNote) {
+                runningGodown[srcKey] = (runningGodown[srcKey] || 0) + rawQty;
+              }
             } else if (vType === 'Stock Journal') {
               flowType = 'TRANSFER';
+              const dstKey = normalizeGodownKey(item.destinationGodownId, godowns);
+              runningGodown[srcKey] = (runningGodown[srcKey] || 0) - rawQty;
+              runningGodown[dstKey] = (runningGodown[dstKey] || 0) + rawQty;
+            } else if (vType === 'Physical Stock') {
+              const bookBefore = runningGodown[srcKey] || 0;
+              const diff = rawQty - bookBefore;
+              runningGodown[srcKey] = rawQty;
+              flowType = diff > 0 ? 'IN' : diff < 0 ? 'OUT' : 'ADJUSTMENT';
+              txQty = Math.abs(diff);
+              txAmount = txQty * rate;
+              partyName = `Physical Stock (Count: ${rawQty}, Book: ${bookBefore})`;
             } else if (vType === 'Manufacturing Journal') {
               // As a consumed material component
               flowType = 'OUT';
+              runningGodown[srcKey] = (runningGodown[srcKey] || 0) - rawQty;
               partyName = 'Manufacturing Raw Material';
             }
 
             let destinationGodownName = undefined;
             if (item.destinationGodownId) {
-              destinationGodownName = item.destinationGodownId === 'Main Location'
+              const dstKey = normalizeGodownKey(item.destinationGodownId, godowns);
+              destinationGodownName = dstKey === 'Main Location'
                 ? 'Main Location'
-                : godowns.find(g => g.id === item.destinationGodownId)?.name || item.destinationGodownId;
+                : godowns.find(g => g.id === dstKey)?.name || dstKey;
             }
 
             list.push({
@@ -167,9 +200,9 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
               flowType,
               godownName,
               destinationGodownName,
-              quantity: qty,
+              quantity: txQty,
               rate,
-              amount,
+              amount: txAmount,
               rawVoucher: v
             });
           }
@@ -177,8 +210,9 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
       }
     });
 
-    return list;
-  }, [vouchers, ledgers, godowns, product.id, product.purchasePrice]);
+    // Display latest first in Item History table
+    return list.reverse();
+  }, [vouchers, ledgers, godowns, product.id, product.openingStock, product.purchasePrice]);
 
   // Aggregate transaction stats
   const aggregateStats = React.useMemo(() => {
@@ -194,15 +228,16 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
       } else if (tx.flowType === 'OUT') {
         outwardQty += tx.quantity;
         outwardVal += tx.amount;
-      } else if (tx.flowType === 'TRANSFER') {
-        // Transfers don't change net company totals, but we could track them
       }
     });
 
     const openingStock = product.openingStock || 0;
     const openingValue = openingStock * (product.purchasePrice || 0);
 
-    const closingStock = (product.stockQuantity !== undefined) ? product.stockQuantity : (openingStock + inwardQty - outwardQty);
+    const calculatedStocks = calculateProductStocks([product], vouchers, godowns);
+    const closingStock = product.id && calculatedStocks[product.id] !== undefined
+      ? calculatedStocks[product.id]
+      : (openingStock + inwardQty - outwardQty);
     const closingValue = closingStock * (product.purchasePrice || 0);
 
     return {
@@ -215,24 +250,26 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
       closingStock,
       closingValue
     };
-  }, [productTransactions, product]);
+  }, [productTransactions, product, vouchers, godowns]);
 
   // Godown Breakdown calculations
   const godownStockBreakdown = React.useMemo(() => {
-    // Collect all godowns plus Main Location
-    const uniqueGodowns = ['Main Location', ...godowns.map(g => g.name || g.id || '')];
-    const uniqueDeduped = Array.from(new Set(uniqueGodowns));
+    const entries: Array<{ id: string; name: string }> = [{ id: 'Main Location', name: 'Main Location' }];
+    const seenKeys = new Set<string>(['Main Location']);
 
-    return uniqueDeduped.map(gName => {
-      // Find godown id or default to string name
-      const gObj = godowns.find(gd => gd.name === gName || gd.id === gName);
-      const stock = calculateGodownStock(product.id || '', gObj?.id || gName, vouchers);
-      return {
-        name: gName,
-        stock
-      };
-    }).filter(item => item.stock !== 0 || item.name === 'Main Location');
-  }, [godowns, vouchers, product.id]);
+    godowns.forEach(g => {
+      const key = normalizeGodownKey(g.id, godowns);
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key);
+        entries.push({ id: key, name: g.name || key });
+      }
+    });
+
+    return entries.map(g => ({
+      name: g.name,
+      stock: calculateGodownStock(product.id || '', g.id, vouchers, product.openingStock || 0, godowns)
+    })).filter(item => item.stock !== 0 || item.name === 'Main Location');
+  }, [godowns, vouchers, product.id, product.openingStock]);
 
   // Filter Transactions list based on filters
   const filteredTransactions = React.useMemo(() => {
@@ -435,6 +472,7 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
                   <option value="Delivery Note">Delivery Note</option>
                   <option value="Receipt Note">Receipt Note</option>
                   <option value="Manufacturing Journal">Manufacturing Journal</option>
+                  <option value="Physical Stock">Physical Stock</option>
                 </select>
               </div>
 

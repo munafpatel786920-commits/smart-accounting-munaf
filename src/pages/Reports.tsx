@@ -6,7 +6,7 @@ import { collection, onSnapshot, query, orderBy, where, doc, updateDoc, incremen
 import { db, auth } from '../firebase';
 import { Voucher, Ledger, Product, Company } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
-import { updateBalances, calculateGodownStock } from '../lib/voucherUtils';
+import { updateBalances, calculateGodownStock, calculateProductStocks, normalizeGodownKey } from '../lib/voucherUtils';
 import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, MessageCircle, Sparkles, Loader2, Bot } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
@@ -269,20 +269,86 @@ export default function Reports() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [reportType, vouchers, products, dateRange, selectedLedgerId]);
 
+  const calculatedProductStocks = React.useMemo(
+    () => calculateProductStocks(products, vouchers, godowns),
+    [products, vouchers, godowns]
+  );
+
+  const canonicalGodownList = React.useMemo(() => {
+    const entries: Array<{ id: string; name: string }> = [{ id: 'Main Location', name: 'Main Location' }];
+    const seen = new Set<string>(['Main Location']);
+    godowns.forEach(g => {
+      const key = normalizeGodownKey(g.id, godowns);
+      if (!seen.has(key)) {
+        seen.add(key);
+        entries.push({ id: key, name: g.name || key });
+      }
+    });
+    return entries;
+  }, [godowns]);
+
   const getStockStats = (productId: string) => {
     let inwards = 0;
     let outwards = 0;
+    const product = products.find(p => p.id === productId);
+    const runningGodown: Record<string, number> = {
+      'Main Location': Number(product?.openingStock) || 0
+    };
 
-    vouchers.forEach(v => {
-      if (v.mode === 'Invoice' && v.items) {
-        const item = v.items.find(i => i.productId === productId);
-        if (item) {
-          if (v.type === 'Purchase' || v.type === 'Credit Note') {
-            inwards += item.quantity;
-          } else if (v.type === 'Sales' || v.type === 'Debit Note') {
-            outwards += item.quantity;
-          }
+    const sorted = [...vouchers].sort(
+      (a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '')
+    );
+
+    sorted.forEach(v => {
+      if (v.status === 'Optional' || v.status === 'Cancelled') return;
+      const type = (v.type || '').trim();
+      const canSkip = ['Sales', 'Purchase'].includes(type);
+      const isSkippedByNote = v.skipStockUpdate === true && canSkip;
+
+      if (type === 'Manufacturing Journal') {
+        if (v.manufacturedProductId === productId) {
+          const mQty = Number(v.manufacturedQuantity) || 0;
+          const destKey = normalizeGodownKey(v.manufacturedGodownId, godowns);
+          runningGodown[destKey] = (runningGodown[destKey] || 0) + mQty;
+          inwards += mQty;
         }
+        if (v.items) {
+          v.items.forEach(item => {
+            if (item.productId === productId) {
+              const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
+              const srcKey = normalizeGodownKey(item.godownId, godowns);
+              runningGodown[srcKey] = (runningGodown[srcKey] || 0) - qty;
+              outwards += qty;
+            }
+          });
+        }
+        return;
+      }
+
+      if (v.mode === 'Invoice' && v.items) {
+        v.items.forEach(item => {
+          if (item.productId === productId && !isSkippedByNote) {
+            const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
+            const srcKey = normalizeGodownKey(item.godownId, godowns);
+            if (type === 'Purchase' || type === 'Credit Note' || type === 'Receipt Note' || type === 'Rejection In') {
+              runningGodown[srcKey] = (runningGodown[srcKey] || 0) + qty;
+              inwards += qty;
+            } else if (type === 'Sales' || type === 'Debit Note' || type === 'Delivery Note' || type === 'Rejection Out') {
+              runningGodown[srcKey] = (runningGodown[srcKey] || 0) - qty;
+              outwards += qty;
+            } else if (type === 'Stock Journal') {
+              const dstKey = normalizeGodownKey(item.destinationGodownId, godowns);
+              runningGodown[srcKey] = (runningGodown[srcKey] || 0) - qty;
+              runningGodown[dstKey] = (runningGodown[dstKey] || 0) + qty;
+            } else if (type === 'Physical Stock') {
+              const bookBefore = runningGodown[srcKey] || 0;
+              const diff = qty - bookBefore;
+              runningGodown[srcKey] = qty;
+              if (diff > 0) inwards += diff;
+              else if (diff < 0) outwards += Math.abs(diff);
+            }
+          }
+        });
       }
     });
 
@@ -690,7 +756,10 @@ export default function Reports() {
     const stockLedgersOpening = stockLedgers.reduce((s, l) => s + (Number(l.openingBalance) || 0), 0);
     const stockLedgersBal = stockLedgers.reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to), 0);
 
-    const productsStockValue = products.reduce((sum, p) => sum + ((p.stockQuantity || 0) * (p.purchasePrice || 0)), 0);
+    const productsStockValue = products.reduce((sum, p) => {
+      const qty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
+      return sum + (qty * (p.purchasePrice || 0));
+    }, 0);
     const productsOpeningStock = products.reduce((sum, p) => sum + ((p.openingStock || 0) * (p.purchasePrice || 0)), 0);
 
     const openingStockValue = stockLedgersOpening > 0 ? stockLedgersOpening : productsOpeningStock;
@@ -746,16 +815,17 @@ export default function Reports() {
     if (reportType === 'STOCK') {
       data = products.map(p => {
         const { inwards, outwards } = getStockStats(p.id!);
+        const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
         return {
           [t('product_name')]: p.name,
           [t('hsn_code')]: p.hsnCode || '',
           [t('opening_qty')]: p.openingStock || 0,
           [t('inwards_purchase')]: inwards,
           [t('outwards_sales')]: outwards,
-          [t('closing_qty')]: p.stockQuantity,
+          [t('closing_qty')]: closingQty,
           [t('unit')]: p.unit,
           [t('rate')]: p.purchasePrice,
-          [t('value')]: p.stockQuantity * p.purchasePrice
+          [t('value')]: closingQty * p.purchasePrice
         };
       });
       filename = "Stock_Summary.xlsx";
@@ -1083,28 +1153,29 @@ export default function Reports() {
       head = [[tEn('product'), tEn('hsn_code'), tEn('opening'), tEn('inwards'), tEn('outwards'), tEn('closing'), tEn('value')]];
       body = products.map(p => {
         const { inwards, outwards } = getStockStats(p.id!);
+        const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
         return [
           p.name,
           p.hsnCode || '-',
           (p.openingStock || 0).toString(),
           inwards.toString(),
           outwards.toString(),
-          `${p.stockQuantity} ${p.unit}`,
-          formatCurrency(p.stockQuantity * p.purchasePrice)
+          `${closingQty} ${p.unit}`,
+          formatCurrency(closingQty * p.purchasePrice)
         ];
       });
     } else if (reportType === 'GODOWN_SUMMARY') {
       head = [['Godown', 'Item Name', 'Available Stock', 'Value']];
       body = [];
-      [{ id: 'Main Location', name: 'Main Location' }, ...godowns].filter(g => selectedGodownId === 'all' || g.id === selectedGodownId).forEach(g => {
+      canonicalGodownList.filter(g => selectedGodownId === 'all' || normalizeGodownKey(selectedGodownId, godowns) === g.id).forEach(g => {
         const godownProducts = products.filter(p => {
-          const stock = calculateGodownStock(p.id!, g.id, vouchers);
-          return stock > 0 || (p.openingStock && p.openingStock > 0 && g.id === 'Main Location');
+          const stock = calculateGodownStock(p.id!, g.id, vouchers, p.openingStock || 0, godowns);
+          return stock !== 0;
         });
         if (godownProducts.length > 0) {
           body.push([{ content: g.name, colSpan: 4, styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } }]);
           godownProducts.forEach(p => {
-            const stock = calculateGodownStock(p.id!, g.id, vouchers) + (g.id === 'Main Location' ? (p.openingStock || 0) : 0);
+            const stock = calculateGodownStock(p.id!, g.id, vouchers, p.openingStock || 0, godowns);
             body.push([
               '',
               p.name,
@@ -1500,9 +1571,9 @@ export default function Reports() {
   };
 
   return (
-    <div className="space-y-6" id="report-print-area">
+    <div className="p-6 space-y-5 bg-[#e8eef5] min-h-full print:bg-white print:p-0" id="report-print-area">
       {error && (
-        <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-xl flex items-start gap-3 no-print">
+        <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start gap-3 no-print">
           <X className="w-5 h-5 flex-shrink-0 mt-0.5" />
           <div className="flex-1">
             <p className="font-bold mb-1">Database Error</p>
@@ -1513,7 +1584,7 @@ export default function Reports() {
                   href={error.match(/https:\/\/console\.firebase\.google\.com[^\s]*/)?.[0]} 
                   target="_blank" 
                   rel="noopener noreferrer"
-                  className="block mt-2 font-bold underline hover:text-red-800"
+                  className="block mt-2 font-bold underline hover:text-rose-800"
                 >
                   Click here to create the required index in Firebase Console
                 </a>
@@ -1525,86 +1596,89 @@ export default function Reports() {
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
-        <h1 className="text-2xl font-bold text-gray-900">{t('reports')}</h1>
-        <div className="flex items-center space-x-3">
+      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print shadow-sm">
+        <div>
+          <h1 className="text-lg font-extrabold uppercase tracking-tight text-white">{t('reports')}</h1>
+          <p className="text-xs text-sky-200 mt-0.5">Statutory Statements, Registers &amp; Financial Insights</p>
+        </div>
+        <div className="flex items-center flex-wrap gap-2.5">
           <button
             onClick={handleAiInsights}
             disabled={isAiLoading}
-            className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-purple-600 to-blue-600 text-white rounded-lg text-sm font-medium transition-all hover:scale-105 active:scale-95 disabled:opacity-70 disabled:cursor-wait shadow-md"
+            className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-violet-600 to-blue-600 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-all hover:opacity-95 disabled:opacity-70 disabled:cursor-wait shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {isAiLoading ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
+            {isAiLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
             <span>{t('AI Insights')}</span>
           </button>
           <button
             onClick={handlePrint}
-            className="flex items-center space-x-2 px-4 py-2 border border-gray-200 rounded-lg hover:bg-gray-50 text-sm font-medium transition-colors"
+            className="flex items-center space-x-2 px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Printer size={18} />
+            <Printer size={16} />
             <span>{t('print')}</span>
           </button>
           <button
             onClick={exportToPDF}
-            className="flex items-center space-x-2 px-4 py-2 border border-gray-200 rounded-lg hover:bg-gray-50 text-sm font-medium transition-colors"
+            className="flex items-center space-x-2 px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Download size={18} />
+            <Download size={16} />
             <span>{t('export_pdf')}</span>
           </button>
           <button
             onClick={exportToExcel}
-            className="flex items-center space-x-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-medium transition-colors"
+            className="flex items-center space-x-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <FileText size={18} />
+            <FileText size={16} />
             <span>{t('export_excel')}</span>
           </button>
         </div>
       </div>
 
-      <div className="flex border-b border-[#003c46] no-print overflow-x-auto bg-[#004d5a] p-1 rounded-sm gap-1">
+      <div className="flex border border-slate-700/20 no-print overflow-x-auto bg-[#0f2942] p-1.5 rounded-xl gap-1 shadow-sm">
         <button
           onClick={() => { setReportType('DAYBOOK'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-            reportType === 'DAYBOOK' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'DAYBOOK' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('daybook')}
         </button>
         <button
           onClick={() => { setReportType('LEDGER'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-            reportType === 'LEDGER' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'LEDGER' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('account_book')}
         </button>
         <button
           onClick={() => { setReportType('PL'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-            reportType === 'PL' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'PL' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('profit_and_loss')}
         </button>
         <button
           onClick={() => { setReportType('BS'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-            reportType === 'BS' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'BS' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('balance_sheet')}
         </button>
         <button
           onClick={() => { setReportType('GST'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-            reportType === 'GST' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'GST' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('gst_report')}
         </button>
         <button
           onClick={() => { setReportType('STOCK'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-            reportType === 'STOCK' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'STOCK' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('stock_summary')}
@@ -1612,8 +1686,8 @@ export default function Reports() {
         {activeCompany?.enableGodowns !== false && (
           <button
             onClick={() => { setReportType('GODOWN_SUMMARY'); setSelectedIndex(0); }}
-            className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-              reportType === 'GODOWN_SUMMARY' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+            className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+              reportType === 'GODOWN_SUMMARY' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
             }`}
           >
             Godown Summary
@@ -1621,40 +1695,40 @@ export default function Reports() {
         )}
         <button
           onClick={() => { setReportType('TRIAL_BALANCE'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-            reportType === 'TRIAL_BALANCE' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'TRIAL_BALANCE' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('trial_balance')}
         </button>
         <button
           onClick={() => { setReportType('CASH_FLOW'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-            reportType === 'CASH_FLOW' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'CASH_FLOW' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           Cash Flow
         </button>
         <button
           onClick={() => { setReportType('OUTSTANDING'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-            reportType === 'OUTSTANDING' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'OUTSTANDING' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           Outstanding
         </button>
         <button
           onClick={() => { setReportType('BRS'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-            reportType === 'BRS' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'BRS' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('BRS') || 'Bank reconciliation'}
         </button>
         <button
           onClick={() => { setReportType('POS_REGISTER'); setSelectedIndex(0); }}
-          className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm shrink-0 ${
-            reportType === 'POS_REGISTER' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'POS_REGISTER' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           POS Register
@@ -1662,8 +1736,8 @@ export default function Reports() {
         {activeCompany?.enableCostCenters !== false && (
           <button
             onClick={() => { setReportType('COST_CENTER'); setSelectedIndex(0); }}
-            className={`px-4 py-2 text-xs font-mono font-bold uppercase transition-colors rounded-sm ${
-              reportType === 'COST_CENTER' ? 'bg-[#ffcb2b] text-[#002f3c]' : 'text-white hover:bg-[#003c46] hover:text-[#ffcb2b]'
+            className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+              reportType === 'COST_CENTER' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
             }`}
           >
             Cost Centre
@@ -1671,10 +1745,10 @@ export default function Reports() {
         )}
       </div>
 
-      <div className="bg-[#fcfcf0] shadow-md border-2 border-[#003c46]/60 rounded-sm overflow-hidden print:overflow-visible p-6 border-t-[10px] border-t-[#004d5a] font-mono text-[#002f3c]">
-        <div className="flex flex-wrap items-end gap-3.5 mb-6 p-3 bg-[#eef3ee] border border-[#004d5a]/20 rounded-none no-print text-xs">
+      <div className="bg-white shadow-sm border border-slate-200/80 rounded-xl overflow-hidden print:overflow-visible p-6 border-t-4 border-t-[#0f2942] font-sans text-slate-800">
+        <div className="flex flex-wrap items-end gap-3.5 mb-6 p-3.5 bg-slate-50 border border-slate-200 rounded-xl no-print text-xs">
           <div className="space-y-0.5">
-            <label className="text-[10px] font-bold text-[#004d5a] uppercase">{t('from')}</label>
+            <label className="text-[10px] font-bold text-[#0f2942] uppercase">{t('from')}</label>
             <input
               type="date"
               value={dateRange.from}
@@ -1874,9 +1948,9 @@ export default function Reports() {
 
         <div className="overflow-x-auto print:overflow-visible">
           {reportType === 'PL' ? (
-            <div className="bg-[#fcfcf0] border border-[#003c46]/40 rounded-sm font-mono text-xs pb-8 text-[#002f3c]">
+            <div className="bg-white border border-slate-200 rounded-xl font-mono text-xs pb-8 text-[#002f3c]">
               {/* Header */}
-              <div className="grid grid-cols-2 border-b-2 border-[#003c46] bg-[#004d5a] font-bold text-[#ffcb2b] uppercase text-[11px] tracking-wider font-mono">
+              <div className="grid grid-cols-2 border-b-2 border-[#003c46] bg-[#0f2942] font-bold text-white uppercase text-[11px] tracking-wider">
                 <div className="flex justify-between p-3.5 border-r border-[#003c46]">
                   <span>Particulars</span>
                   <span>Amount</span>
@@ -2096,9 +2170,9 @@ export default function Reports() {
               })()}
             </div>
           ) : reportType === 'BS' ? (
-            <div className="bg-[#fcfcf0] border border-[#003c46]/40 rounded-sm font-mono text-xs pb-8 text-[#002f3c]">
+            <div className="bg-white border border-slate-200 rounded-xl font-mono text-xs pb-8 text-[#002f3c]">
               {/* Header */}
-              <div className="grid grid-cols-2 border-b-2 border-[#003c46] bg-[#004d5a] font-bold text-[#ffcb2b] uppercase text-[11px] tracking-wider font-mono">
+              <div className="grid grid-cols-2 border-b-2 border-[#003c46] bg-[#0f2942] font-bold text-white uppercase text-[11px] tracking-wider">
                 <div className="flex justify-between p-3.5 border-r border-[#003c46]">
                   <span>{t('liabilities')}</span>
                   <span>{t('amount')}</span>
@@ -3131,9 +3205,9 @@ export default function Reports() {
             </div>
           ) : reportType === 'TRIAL_BALANCE' ? (
             <div className="space-y-6">
-              <div className="bg-[#fcfcf0] border border-[#003c46]/40 rounded-sm overflow-hidden font-mono text-xs">
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs">
                 <table className="w-full text-left">
-                  <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold text-xs uppercase font-mono border-b-2 border-[#003c46]">
+                  <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
                     <tr>
                       <th className="px-4 py-2 border-r border-[#003c46]/50 last:border-r-0">{t('ledger_name')}</th>
                       <th className="px-4 py-2 border-r border-[#003c46]/50 last:border-r-0">{t('group')}</th>
@@ -3155,7 +3229,7 @@ export default function Reports() {
                         if (balance > 0) totalDebit += balance;
                         else totalCredit += Math.abs(balance);
                         return (
-                          <tr key={l.id} className={`hover:bg-[#ffffcc] transition-colors border-b border-gray-100 cursor-pointer ${selectedIndex === index ? 'bg-[#ffffcc] text-teal-900 border-l-4 border-teal-600 pl-2 font-semibold' : ''}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
+                          <tr key={l.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
                             <td className="px-4 py-2 font-bold text-[#002f3c]">{l.name}</td>
                             <td className="px-4 py-2 text-xs text-gray-500">{l.group}</td>
                             <td className="px-4 py-2 text-rose-700 text-right font-medium">
@@ -3381,9 +3455,9 @@ export default function Reports() {
                 </div>
               )}
 
-              <div className="bg-[#fcfcf0] border border-[#003c46]/45 rounded-sm overflow-hidden font-mono text-xs shadow-sm pb-8">
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs shadow-sm pb-8">
                 <table className="w-full text-left">
-                  <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold text-xs uppercase font-mono border-b-2 border-[#003c46]">
+                  <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
                     {!showOutstandingAging ? (
                       <tr>
                         <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0">{t('ledger_name')}</th>
@@ -3426,7 +3500,7 @@ export default function Reports() {
 
                         if (!showOutstandingAging) {
                           return (
-                            <tr key={l.id} className={`hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-100 cursor-pointer ${selectedIndex === index ? 'bg-[#ffffcc] text-[#002f3c] font-semibold border-l-4 border-teal-600 pl-2' : ''}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
+                            <tr key={l.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
                               <td className="px-4 py-2 font-bold text-[#002f3c]">{l.name}</td>
                               <td className="px-4 py-2 text-xs text-gray-400">{l.group}</td>
                               <td className="px-4 py-2 text-gray-600 text-right">{formatCurrency(l.openingBalance || 0)}</td>
@@ -3453,7 +3527,7 @@ export default function Reports() {
                         } else {
                           const aging = getLedgerOutstandingAging(l.id!, balance, outstandingType);
                           return (
-                            <tr key={l.id} className={`hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-100 cursor-pointer ${selectedIndex === index ? 'bg-[#ffffcc] text-[#002f3c] font-semibold border-l-4 border-teal-600 pl-2' : ''}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
+                            <tr key={l.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
                               <td className="px-4 py-2 font-bold text-[#002f3c]">{l.name}</td>
                               <td className="px-4 py-2 text-blue-700 text-right font-medium">{aging.current > 0 ? formatCurrency(aging.current) : '-'}</td>
                               <td className="px-4 py-2 text-emerald-700 text-right font-medium">{aging.intermediate > 0 ? formatCurrency(aging.intermediate) : '-'}</td>
@@ -3628,7 +3702,7 @@ export default function Reports() {
                     </div>
 
                     {/* Filter and Table Panel */}
-                    <div className="bg-[#fcfcf0] border border-[#003c46]/45 rounded-sm overflow-hidden shadow-sm">
+                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
                       <div className="bg-[#eef3ee] px-4 py-2.5 border-b border-[#003c46]/40 flex flex-wrap gap-4 items-center justify-between">
                         <div className="flex space-x-1">
                           <button
@@ -3666,7 +3740,7 @@ export default function Reports() {
                       </div>
 
                       <table className="w-full text-left font-mono text-xs">
-                        <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold text-xs uppercase font-mono border-b-2 border-[#003c46]">
+                        <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
                           <tr>
                             <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0">Voucher Date</th>
                             <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0">Type / No.</th>
@@ -3738,11 +3812,11 @@ export default function Reports() {
               })()}
             </div>
           ) : (
-            <div className="bg-[#fcfcf0] border border-[#003c46]/45 rounded-sm overflow-hidden font-mono text-xs shadow-sm pb-8">
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs shadow-sm pb-8">
               <table className="w-full text-left">
             {reportType === 'STOCK' ? (
               <>
-                <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold text-xs uppercase font-mono border-b-2 border-[#003c46]">
+                <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
                   <tr>
                     <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('product_name')}</th>
                     <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('opening')}</th>
@@ -3755,8 +3829,9 @@ export default function Reports() {
                 <tbody className="divide-y divide-gray-200">
                   {products.map((p, index) => {
                     const { inwards, outwards } = getStockStats(p.id!);
+                    const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
                     return (
-                      <tr key={p.id} className={`hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-100 cursor-pointer ${selectedIndex === index ? 'bg-[#ffffcc] text-[#002f3c] font-semibold border-l-4 border-teal-600 pl-2' : ''}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryProduct(p); }}>
+                      <tr key={p.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryProduct(p); }}>
                         <td className="px-4 py-2">
                           <div className="flex items-center space-x-2">
                             <Package size={14} className="text-teal-700" />
@@ -3776,10 +3851,10 @@ export default function Reports() {
                           -{outwards} {p.unit}
                         </td>
                         <td className="px-4 py-2 text-gray-900 font-bold">
-                          {p.stockQuantity} {p.unit}
+                          {closingQty} {p.unit}
                         </td>
                         <td className="px-4 py-2 font-bold text-gray-900 text-right">
-                          {formatCurrency(p.stockQuantity * p.purchasePrice)}
+                          {formatCurrency(closingQty * p.purchasePrice)}
                         </td>
                       </tr>
                     );
@@ -3800,7 +3875,10 @@ export default function Reports() {
                       <td className="px-4 py-2.5"></td>
                       <td className="px-4 py-2.5"></td>
                       <td className="px-4 py-2.5 text-right text-teal-800">
-                        {formatCurrency(products.reduce((sum, p) => sum + (p.stockQuantity * p.purchasePrice), 0))}
+                        {formatCurrency(products.reduce((sum, p) => {
+                          const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
+                          return sum + (closingQty * p.purchasePrice);
+                        }, 0))}
                       </td>
                     </tr>
                   </tfoot>
@@ -3808,7 +3886,7 @@ export default function Reports() {
               </>
             ) : reportType === 'GODOWN_SUMMARY' ? (
               <>
-                <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold text-xs uppercase font-mono border-b-2 border-[#003c46]">
+                <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
                   <tr>
                     <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Godown</th>
                     <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Item Name</th>
@@ -3817,10 +3895,10 @@ export default function Reports() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200">
-                  {[{ id: 'Main Location', name: 'Main Location' }, ...godowns].filter(g => selectedGodownId === 'all' || g.id === selectedGodownId).map((g, gIndex) => {
+                  {canonicalGodownList.filter(g => selectedGodownId === 'all' || normalizeGodownKey(selectedGodownId, godowns) === g.id).map((g) => {
                     const godownProducts = products.filter(p => {
-                      const stock = calculateGodownStock(p.id!, g.id, vouchers);
-                      return stock > 0 || (p.openingStock && p.openingStock > 0 && g.id === 'Main Location');
+                      const stock = calculateGodownStock(p.id!, g.id, vouchers, p.openingStock || 0, godowns);
+                      return stock !== 0;
                     });
                     
                     if (godownProducts.length === 0) return null;
@@ -3833,9 +3911,9 @@ export default function Reports() {
                           </td>
                         </tr>
                         {godownProducts.map((p, index) => {
-                          const stock = calculateGodownStock(p.id!, g.id, vouchers) + (g.id === 'Main Location' ? (p.openingStock || 0) : 0);
+                          const stock = calculateGodownStock(p.id!, g.id, vouchers, p.openingStock || 0, godowns);
                           return (
-                            <tr key={`${g.id}-${p.id}`} className={`hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-100 cursor-pointer ${selectedIndex === index ? 'bg-[#ffffcc] text-[#002f3c] font-semibold border-l-4 border-teal-600 pl-2' : ''}`} onClick={() => setSelectedIndex(index)}>
+                            <tr key={`${g.id}-${p.id}`} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => setSelectedIndex(index)}>
                               <td className="px-4 py-2"></td>
                               <td className="px-4 py-2">
                                 <div className="flex items-center space-x-2">
@@ -3862,7 +3940,7 @@ export default function Reports() {
               </>
             ) : reportType === 'COST_CENTER' ? (
               <>
-                <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold text-xs uppercase font-mono border-b-2 border-[#003c46]">
+                <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
                   <tr>
                     <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Cost Centre</th>
                     <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-right">Total Debit</th>
@@ -4031,7 +4109,7 @@ export default function Reports() {
             ) : reportType === 'LEDGER' ? (
               <>
                 {showInterestCalc ? (
-                  <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold text-xs uppercase font-mono border-b-2 border-[#003c46]">
+                  <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
                     <tr>
                       <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-left">{t('date')}</th>
                       <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-left">Voucher Particulars</th>
@@ -4042,7 +4120,7 @@ export default function Reports() {
                     </tr>
                   </thead>
                 ) : (
-                  <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold text-xs uppercase font-mono border-b-2 border-[#003c46]">
+                  <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
                     <tr>
                       <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('date')}</th>
                       <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('particulars')}</th>
@@ -4119,7 +4197,7 @@ export default function Reports() {
                             totalAccruedInterest += accruedInterest;
 
                             return (
-                              <tr key={v.id} className={`hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-100 cursor-pointer ${selectedIndex === index ? 'bg-[#ffffcc] text-[#002f3c] font-semibold border-l-4 border-teal-600 pl-2' : ''}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryVoucher(v); }}>
+                              <tr key={v.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryVoucher(v); }}>
                                 <td className="px-4 py-2 text-gray-900">{v.date}</td>
                                 <td className="px-4 py-2 font-bold text-[#002f3c]">
                                   {v.type} #{v.voucherNumber}
@@ -4195,7 +4273,7 @@ export default function Reports() {
                           runningBalance += (debit - credit);
                           
                           return (
-                            <tr key={v.id} className={`hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-100 cursor-pointer ${selectedIndex === index ? 'bg-[#ffffcc] text-[#002f3c] font-semibold border-l-4 border-teal-600 pl-2' : ''}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryVoucher(v); }}>
+                            <tr key={v.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryVoucher(v); }}>
                               <td className="px-4 py-2 text-gray-900">{v.date}</td>
                               <td className="px-4 py-2 font-bold text-[#002f3c]">
                                 {v.type} #{v.voucherNumber}
@@ -4244,7 +4322,7 @@ export default function Reports() {
               </>
             ) : reportType === 'POS_REGISTER' ? (
               <>
-                <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold text-[11px] uppercase font-mono border-b-2 border-[#003c46]">
+                <thead className="bg-[#0f2942] text-white font-bold text-[11px] uppercase border-b border-slate-200">
                   <tr>
                     <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Date</th>
                     <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Invoice No</th>
@@ -4344,7 +4422,7 @@ export default function Reports() {
               </>
             ) : (
               <>
-                <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold text-xs uppercase font-mono border-b-2 border-[#003c46]">
+                <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
                   <tr>
                     <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('date')}</th>
                     <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('voucher')}</th>
@@ -4365,8 +4443,8 @@ export default function Reports() {
                       return (
                         <tr 
                           key={v.id} 
-                          className={`hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-100 cursor-pointer ${
-                            selectedIndex === index ? 'bg-[#ffffcc] text-[#002f3c] font-semibold border-l-4 border-teal-600 pl-2' : ''
+                          className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${
+                            selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'
                           } ${
                             isCancelled ? 'opacity-50 line-through text-gray-500' : 
                             isOptional ? 'bg-orange-50/45 italic' : ''
@@ -4449,7 +4527,7 @@ export default function Reports() {
               ) : (
                 <div className="flex flex-col items-center justify-center py-20 text-gray-500 gap-4">
                   <Loader2 size={40} className="animate-spin text-purple-600" />
-                  <p className="animate-pulse font-medium">Generating financial insights...</p>
+                  <p className="font-medium text-purple-600">Generating financial insights...</p>
                 </div>
               )}
             </div>

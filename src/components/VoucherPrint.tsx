@@ -22,6 +22,11 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
   const creditLedger = ledgers.find(l => l.id === voucher.creditLedgerId);
 
   const printSeqQty = voucher.useSeparateQtyColumns !== undefined ? voucher.useSeparateQtyColumns : !!company?.useSeparateQtyColumns;
+  const isStockJournal = voucher.type === 'Stock Journal';
+  const isPhysicalStock = voucher.type === 'Physical Stock';
+  const resolveGodownName = (id?: string) => (id ? (godowns.find(g => g.id === id)?.name || id) : 'Main Location');
+  const uniqueSrcGodowns = Array.from(new Set((voucher.items || []).map(i => resolveGodownName(i.godownId))));
+  const uniqueDstGodowns = Array.from(new Set((voucher.items || []).map(i => resolveGodownName(i.destinationGodownId))));
 
   if (voucher.isPos) {
     const totalQty = voucher.items?.reduce((s, i) => s + (Number(i.quantity) || 0), 0) || 0;
@@ -220,20 +225,30 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
         </div>
         <div className="text-right flex flex-col items-end">
           <div className="border-2 border-[#000000] px-4 py-1 font-bold uppercase tracking-widest text-sm mb-2">
-            {voucher.type} VOUCHER
+            {isPhysicalStock ? 'PHYSICAL STOCK VERIFICATION' : `${voucher.type} VOUCHER`}
           </div>
           <p className="text-xs font-bold">Financial Year: {company?.financialYear}</p>
         </div>
       </div>
 
       {/* Voucher Info */}
-      <div className="flex justify-between mb-6 text-sm">
-        <div>
+      <div className="flex justify-between mb-6 text-sm gap-4">
+        <div className="space-y-1">
           <p><span className="font-bold">Voucher No:</span> {voucher.voucherNumber}</p>
           {voucher.type === 'Manufacturing Journal' ? (
             <>
               <p><span className="font-bold">Assembled Item:</span> {products.find(p => p.id === voucher.manufacturedProductId)?.name || 'Unknown Product'}</p>
               <p><span className="font-bold">Quantity Produced:</span> {voucher.manufacturedQuantity} {products.find(p => p.id === voucher.manufacturedProductId)?.unit || 'Pcs'}</p>
+            </>
+          ) : isStockJournal ? (
+            <>
+              <p><span className="font-bold">From Godown (Source):</span> {uniqueSrcGodowns.length > 0 ? uniqueSrcGodowns.join(', ') : 'Main Location'}</p>
+              <p><span className="font-bold">To Godown (Destination):</span> {uniqueDstGodowns.length > 0 ? uniqueDstGodowns.join(', ') : 'Main Location'}</p>
+            </>
+          ) : isPhysicalStock ? (
+            <>
+              <p><span className="font-bold">Godown(s) Verified:</span> {uniqueSrcGodowns.length > 0 ? uniqueSrcGodowns.join(', ') : 'Main Location'}</p>
+              <p><span className="font-bold">Items Verified:</span> {voucher.items?.length || 0} item{(voucher.items?.length || 0) === 1 ? '' : 's'}</p>
             </>
           ) : (
             <>
@@ -246,6 +261,14 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
         </div>
         <div className="text-right flex flex-col items-end">
           <p><span className="font-bold">Date:</span> {voucher.date}</p>
+          {isStockJournal && (
+            <p className="text-xs text-gray-700 mt-1"><span className="font-bold">Movement:</span> Stock Transfer ({voucher.items?.length || 0} item{(voucher.items?.length || 0) === 1 ? '' : 's'})</p>
+          )}
+          {isPhysicalStock && (
+            <p className="text-xs text-gray-700 mt-1">
+              <span className="font-bold">Audit Type:</span> Physical Stock Count
+            </p>
+          )}
           {voucher.type === 'Manufacturing Journal' && (
             <div className="mt-2 bg-teal-50 border border-teal-200 px-3 py-1.5 text-xs text-left rounded-sm font-mono shadow-sm">
               <span className="font-bold text-teal-800 text-[10px] block uppercase tracking-wider">Cost of 1 {products.find(p => p.id === voucher.manufacturedProductId)?.unit || 'Pc'}:</span>
@@ -263,9 +286,24 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
           <table className="w-full text-sm border-collapse">
             <thead>
               <tr className="border-b border-[#000000] bg-[#f9fafb]">
-                <th className="border-r border-[#000000] p-2 text-left">Particulars</th>
-                <th className="border-r border-[#000000] p-2 text-center w-20">HSN/SAC</th>
-                {printSeqQty ? (
+                <th className="border-r border-[#000000] p-2 text-left">{isStockJournal || isPhysicalStock ? 'Item Name' : 'Particulars'}</th>
+                {isStockJournal ? (
+                  <>
+                    <th className="border-r border-[#000000] p-2 text-left w-36">From Godown</th>
+                    <th className="border-r border-[#000000] p-2 text-left w-36">To Godown</th>
+                  </>
+                ) : isPhysicalStock ? (
+                  <th className="border-r border-[#000000] p-2 text-left w-36">Godown</th>
+                ) : (
+                  <th className="border-r border-[#000000] p-2 text-center w-20">HSN/SAC</th>
+                )}
+                {isPhysicalStock ? (
+                  <>
+                    <th className="border-r border-[#000000] p-2 text-right w-20">Book Qty</th>
+                    <th className="border-r border-[#000000] p-2 text-right w-24">Physical Qty</th>
+                    <th className="border-r border-[#000000] p-2 text-right w-20">Variance</th>
+                  </>
+                ) : printSeqQty ? (
                   <>
                     <th className="border-r border-[#000000] p-2 text-right w-20">Actual Qty</th>
                     <th className="border-r border-[#000000] p-2 text-right w-20">Billed Qty</th>
@@ -274,18 +312,22 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                   <th className="border-r border-[#000000] p-2 text-right w-20">Quantity</th>
                 )}
                 <th className="border-r border-[#000000] p-2 text-right w-24">Rate</th>
-                <th className="border-r border-[#000000] p-2 text-right w-24">Discount</th>
-                <th className="p-2 text-right w-24">Amount</th>
+                {!isStockJournal && !isPhysicalStock && (
+                  <th className="border-r border-[#000000] p-2 text-right w-24">Discount</th>
+                )}
+                <th className="p-2 text-right w-24">{isPhysicalStock ? 'Value' : 'Amount'}</th>
               </tr>
             </thead>
             <tbody>
               {voucher.items?.map((item, index) => {
                 const product = products.find(p => p.id === item.productId);
-                const godown = godowns.find(g => g.id === item.godownId);
+                const bookQty = Number(item.systemQuantity) || 0;
+                const physQty = Number(item.quantity) || 0;
+                const variance = physQty - bookQty;
                 return (
                   <tr key={index} className="border-b border-[#f3f4f6] last:border-b-0">
                     <td className="border-r border-[#000000] p-2">
-                      <div>{item.productName || product?.name || 'Unknown Item'}</div>
+                      <div className="font-medium">{item.productName || product?.name || 'Unknown Item'}</div>
                       {item.batchNumber && (
                         <div className="text-[10px] text-gray-500 italic mt-0.5 ml-2">
                           Batch: {item.batchNumber}
@@ -293,11 +335,29 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                           {item.expiryDate && <span className="ml-2">Exp: {item.expiryDate}</span>}
                         </div>
                       )}
-                      {item.godownId && <div className="text-[10px] text-gray-500 italic mt-0.5 ml-2">Src: {godowns.find(g => g.id === item.godownId)?.name || item.godownId}</div>}
-                      {item.destinationGodownId && <div className="text-[10px] text-gray-500 italic mt-0.5 ml-2">Dst: {godowns.find(g => g.id === item.destinationGodownId)?.name || item.destinationGodownId}</div>}
+                      {!isStockJournal && !isPhysicalStock && item.godownId && (
+                        <div className="text-[10px] text-gray-500 italic mt-0.5 ml-2">Godown: {resolveGodownName(item.godownId)}</div>
+                      )}
                     </td>
-                    <td className="border-r border-[#000000] p-2 text-center">{product?.hsnCode || '-'}</td>
-                    {printSeqQty ? (
+                    {isStockJournal ? (
+                      <>
+                        <td className="border-r border-[#000000] p-2 font-medium">{resolveGodownName(item.godownId)}</td>
+                        <td className="border-r border-[#000000] p-2 font-medium">{resolveGodownName(item.destinationGodownId)}</td>
+                      </>
+                    ) : isPhysicalStock ? (
+                      <td className="border-r border-[#000000] p-2 font-medium">{resolveGodownName(item.godownId)}</td>
+                    ) : (
+                      <td className="border-r border-[#000000] p-2 text-center">{product?.hsnCode || '-'}</td>
+                    )}
+                    {isPhysicalStock ? (
+                      <>
+                        <td className="border-r border-[#000000] p-2 text-right">{bookQty}</td>
+                        <td className="border-r border-[#000000] p-2 text-right font-bold">{physQty}</td>
+                        <td className={`border-r border-[#000000] p-2 text-right font-bold ${variance > 0 ? 'text-emerald-700' : variance < 0 ? 'text-rose-700' : 'text-gray-600'}`}>
+                          {variance > 0 ? `+${variance}` : variance}
+                        </td>
+                      </>
+                    ) : printSeqQty ? (
                       <>
                         <td className="border-r border-[#000000] p-2 text-right">{item.actualQuantity !== undefined ? item.actualQuantity : item.quantity}</td>
                         <td className="border-r border-[#000000] p-2 text-right">{item.billedQuantity !== undefined ? item.billedQuantity : item.quantity}</td>
@@ -305,8 +365,10 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                     ) : (
                       <td className="border-r border-[#000000] p-2 text-right">{item.quantity}</td>
                     )}
-                    <td className="border-r border-[#000000] p-2 text-right">{formatCurrency(item.rate)}</td>
-                    <td className="border-r border-[#000000] p-2 text-right">{item.discount !== undefined && item.discount > 0 ? `${item.discount}%` : '-'}</td>
+                    <td className="border-r border-[#000000] p-2 text-right">{formatCurrency(item.rate || 0)}</td>
+                    {!isStockJournal && !isPhysicalStock && (
+                      <td className="border-r border-[#000000] p-2 text-right">{item.discount !== undefined && item.discount > 0 ? `${item.discount}%` : '-'}</td>
+                    )}
                     <td className="p-2 text-right">{formatCurrency(item.amount)}</td>
                   </tr>
                 );
@@ -338,8 +400,21 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
               {[...Array(Math.max(0, 8 - (voucher.items?.length || 0)))].map((_, i) => (
                 <tr key={`empty-${i}`} className="h-8">
                   <td className="border-r border-[#000000] p-2"></td>
-                  <td className="border-r border-[#000000] p-2"></td>
-                  {printSeqQty ? (
+                  {isStockJournal ? (
+                    <>
+                      <td className="border-r border-[#000000] p-2"></td>
+                      <td className="border-r border-[#000000] p-2"></td>
+                    </>
+                  ) : (
+                    <td className="border-r border-[#000000] p-2"></td>
+                  )}
+                  {isPhysicalStock ? (
+                    <>
+                      <td className="border-r border-[#000000] p-2"></td>
+                      <td className="border-r border-[#000000] p-2"></td>
+                      <td className="border-r border-[#000000] p-2"></td>
+                    </>
+                  ) : printSeqQty ? (
                     <>
                       <td className="border-r border-[#000000] p-2"></td>
                       <td className="border-r border-[#000000] p-2"></td>
@@ -348,7 +423,7 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                     <td className="border-r border-[#000000] p-2"></td>
                   )}
                   <td className="border-r border-[#000000] p-2"></td>
-                  <td className="border-r border-[#000000] p-2"></td>
+                  {!isStockJournal && !isPhysicalStock && <td className="border-r border-[#000000] p-2"></td>}
                   <td className="p-2"></td>
                 </tr>
               ))}
@@ -409,10 +484,10 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
           <div className="flex justify-end border-b border-[#000000]">
             <div className="w-1/2 border-l border-[#000000] p-2 space-y-1 text-xs">
               <div className="flex justify-between">
-                <span>{voucher.mode === 'Double Entry' ? 'Total Amount:' : 'Sub Total:'}</span>
+                <span>{voucher.mode === 'Double Entry' ? 'Total Amount:' : isStockJournal ? 'Total Transfer Value:' : isPhysicalStock ? 'Total Verified Value:' : 'Sub Total:'}</span>
                 <span>{formatCurrency(voucher.amount)}</span>
               </div>
-              {voucher.mode !== 'Double Entry' && voucher.withTax !== false && (
+              {!isStockJournal && !isPhysicalStock && voucher.mode !== 'Double Entry' && voucher.withTax !== false && (
                 <>
                   {(!voucher.taxType || voucher.taxType === 'GST') && (
                     <>

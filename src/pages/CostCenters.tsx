@@ -143,43 +143,43 @@ export default function CostCenters() {
   );
 
   return (
-    <div className="space-y-4">
-      {/* Header */}
-      <div className="bg-white p-4 border border-[#003c46]/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-        <div className="flex items-center gap-3 text-[#002f3c]">
-          <div className="p-2 bg-[#ffcb2b]/20">
-            <PieChart size={24} className="text-[#004d5a]" />
+    <div className="p-6 space-y-5 bg-[#e8eef5] min-h-full">
+      {/* Executive Header Banner */}
+      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+        <div className="flex items-center gap-3.5">
+          <div className="p-2.5 bg-white/10 border border-white/20 rounded-xl text-amber-300">
+            <PieChart size={22} />
           </div>
           <div>
-            <h1 className="text-xl font-black uppercase tracking-tight text-[#002f3c]">Cost Centres</h1>
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-widest">{t('manage')} Cost Centres</p>
+            <h1 className="text-lg font-extrabold uppercase tracking-tight text-white">Cost Centres</h1>
+            <p className="text-xs font-medium text-sky-200 mt-0.5">{t('manage')} Cost Centres &amp; Department Categories</p>
           </div>
         </div>
         
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={16} />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
             <input
               type="text"
               placeholder={t('search')}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9 pr-4 py-1.5 bg-gray-50 border border-gray-300 text-sm font-medium outline-none focus:border-teal-500 focus:bg-white transition-colors min-w-[200px]"
+              className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 font-medium outline-none focus:ring-2 focus:ring-blue-400 min-w-[200px]"
             />
           </div>
           <button 
             onClick={exportToExcel}
-            className="p-1.5 bg-gray-100 text-gray-600 hover:bg-gray-200 border border-gray-300 transition-colors"
+            className="p-2 bg-white/10 hover:bg-white/20 text-white rounded-lg border border-white/20 transition-colors cursor-pointer"
             title={t('export_excel')}
           >
-            <FileDown size={18} />
+            <FileDown size={17} />
           </button>
           <button 
             onClick={() => {
               setCategoryFormData({ name: '' });
               setIsCategoryModalOpen(true);
             }}
-            className="bg-[#294e5b] hover:bg-[#325f6e] text-white px-4 py-1.5 border border-[#002f3c]/20 text-xs font-bold font-mono tracking-wider transition-all flex items-center gap-2 shadow-sm"
+            className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-xs font-bold tracking-wider transition-all flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus size={14} /> Category
           </button>
@@ -189,44 +189,46 @@ export default function CostCenters() {
               setFormData({ name: '', categoryId: '' });
               setIsModalOpen(true);
             }}
-            className="bg-[#ffcb2b] hover:bg-[#ffd54f] text-[#002f3c] px-4 py-1.5 border border-[#002f3c]/20 text-xs font-bold font-mono tracking-wider transition-all flex items-center gap-2 shadow-sm"
+            className="bg-amber-500 hover:bg-amber-400 text-[#0f2942] px-4 py-2 rounded-lg text-xs font-bold tracking-wider transition-all flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus size={14} /> Center
           </button>
         </div>
       </div>
 
-      <div className="bg-white border border-[#003c46]/20 shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="bg-[#004d5a] text-[#ffcb2b] text-[10px] uppercase tracking-wider font-mono border-b-2 border-[#003c46]">
-              <th className="p-3 border-r border-[#003c46]/45 w-16 text-center">#</th>
-              <th className="p-3 border-r border-[#003c46]/45">{t('name')}</th>
-              <th className="p-3 border-r border-[#003c46]/45">Category</th>
-              <th className="p-3 w-32 text-center">{t('actions')}</th>
+            <tr className="bg-[#0f2942] text-white text-[11px] uppercase tracking-wider font-bold">
+              <th className="p-3.5 w-16 text-center">#</th>
+              <th className="p-3.5">{t('name')}</th>
+              <th className="p-3.5">Category</th>
+              <th className="p-3.5 w-32 text-center">{t('actions')}</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#003c46]/10">
+          <tbody className="divide-y divide-slate-100">
             {filteredCostCenters.map((cc, index) => (
-              <tr key={cc.id} className="hover:bg-[#ffffcc]/40 transition-colors group">
-                <td className="p-3 text-xs font-medium text-gray-500 border-r border-[#003c46]/10 text-center">
+              <tr key={cc.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors group">
+                <td className="p-3.5 text-xs font-semibold text-slate-500 text-center tabular-nums">
                   {index + 1}
                 </td>
-                <td className="p-3 text-sm font-bold text-[#002f3c] border-r border-[#003c46]/10">
+                <td className="p-3.5 text-sm font-bold text-[#0f2942]">
                   {cc.name}
                 </td>
-                <td className="p-3 text-sm font-bold text-gray-600 border-r border-[#003c46]/10">
-                  {costCategories.find(c => c.id === cc.categoryId)?.name || 'Primary Cost Category'}
+                <td className="p-3.5 text-xs font-semibold">
+                  <span className="inline-block bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-0.5 rounded-md">
+                    {costCategories.find(c => c.id === cc.categoryId)?.name || 'Primary Cost Category'}
+                  </span>
                 </td>
-                <td className="p-3 text-right">
-                  <div className="flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <td className="p-3.5 text-right">
+                  <div className="flex items-center justify-center gap-1">
                     <button
                       onClick={() => {
                         setEditingId(cc.id || null);
                         setFormData({ name: cc.name, categoryId: cc.categoryId || '' });
                         setIsModalOpen(true);
                       }}
-                      className="p-1.5 text-teal-600 hover:bg-teal-50 rounded transition-colors"
+                      className="p-1.5 text-blue-600 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
                       title={t('edit')}
                     >
                       <Edit2 size={14} />
@@ -236,7 +238,7 @@ export default function CostCenters() {
                         setItemToDelete(cc.id || null);
                         setIsDeleteOpen(true);
                       }}
-                      className="p-1.5 text-red-600 hover:bg-red-50 rounded transition-colors"
+                      className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
                       title={t('delete')}
                     >
                       <Trash2 size={14} />
@@ -247,7 +249,7 @@ export default function CostCenters() {
             ))}
             {filteredCostCenters.length === 0 && (
               <tr>
-                <td colSpan={3} className="p-8 text-center text-gray-500 text-sm font-medium">
+                <td colSpan={4} className="p-8 text-center text-slate-500 text-sm font-medium">
                   {searchTerm ? 'No cost centres found matching your search.' : 'No cost centres created yet.'}
                 </td>
               </tr>
@@ -257,23 +259,23 @@ export default function CostCenters() {
       </div>
 
       {isModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-[#eef3ee] border-2 border-[#002f3c] w-full max-w-md shadow-2xl relative">
-            <div className="bg-[#002f3c] text-white px-4 py-2 flex justify-between items-center border-b-[3px] border-[#ffcb2b]">
-              <h2 className="text-sm font-black uppercase tracking-widest font-mono">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-2xl overflow-hidden relative">
+            <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white px-5 py-3.5 flex justify-between items-center">
+              <h2 className="text-xs font-bold uppercase tracking-widest">
                 {editingId ? 'Edit Cost Centre' : 'Create Cost Centre'}
               </h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-[#eef3ee] hover:text-[#ffcb2b] transition-colors"><X size={18} /></button>
+              <button onClick={() => setIsModalOpen(false)} className="text-sky-200 hover:text-white transition-colors cursor-pointer"><X size={18} /></button>
             </div>
             
             <form onSubmit={handleSubmit} className="p-5">
               <div className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold uppercase tracking-wider text-[#002f3c]">Category</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-700">Category</label>
                   <select
                     value={formData.categoryId}
                     onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
-                    className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-sm font-bold outline-none focus:border-[#ffcb2b] focus:ring-1 focus:ring-[#ffcb2b]"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-800 rounded-lg text-sm font-semibold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
                   >
                     <option value="">Primary Cost Category</option>
                     {costCategories.map(c => (
@@ -281,24 +283,24 @@ export default function CostCenters() {
                     ))}
                   </select>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold uppercase tracking-wider text-[#002f3c]">{t('name')} <span className="text-red-500">*</span></label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-700">{t('name')} <span className="text-rose-500">*</span></label>
                   <input
                     ref={firstInputRef}
                     required
                     type="text"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-sm font-bold outline-none focus:border-[#ffcb2b] focus:ring-1 focus:ring-[#ffcb2b]"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-800 rounded-lg text-sm font-semibold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
                   />
                 </div>
               </div>
               
               <div className="mt-6 flex justify-end gap-2">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-1.5 text-xs font-bold uppercase border border-[#003c46]/30 hover:bg-gray-200 transition-colors">
+                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-xs font-bold uppercase rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer">
                   {t('cancel')}
                 </button>
-                <button type="submit" className="px-4 py-1.5 bg-[#004d5a] hover:bg-[#003c46] text-[#ffcb2b] text-xs font-bold uppercase tracking-wider transition-colors shadow-sm">
+                <button type="submit" className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-colors shadow-sm cursor-pointer">
                   {t('save')}
                 </button>
               </div>
@@ -308,35 +310,35 @@ export default function CostCenters() {
       )}
 
       {isCategoryModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-[#eef3ee] border-2 border-[#002f3c] w-full max-w-md shadow-2xl relative">
-            <div className="bg-[#002f3c] text-white px-4 py-2 flex justify-between items-center border-b-[3px] border-[#ffcb2b]">
-              <h2 className="text-sm font-black uppercase tracking-widest font-mono">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-md shadow-2xl overflow-hidden relative">
+            <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white px-5 py-3.5 flex justify-between items-center">
+              <h2 className="text-xs font-bold uppercase tracking-widest">
                 Create Cost Category
               </h2>
-              <button onClick={() => setIsCategoryModalOpen(false)} className="text-[#eef3ee] hover:text-[#ffcb2b] transition-colors"><X size={18} /></button>
+              <button onClick={() => setIsCategoryModalOpen(false)} className="text-sky-200 hover:text-white transition-colors cursor-pointer"><X size={18} /></button>
             </div>
             
             <form onSubmit={handleCategorySubmit} className="p-5">
               <div className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold uppercase tracking-wider text-[#002f3c]">{t('name')} <span className="text-red-500">*</span></label>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-700">{t('name')} <span className="text-rose-500">*</span></label>
                   <input
                     required
                     autoFocus
                     type="text"
                     value={categoryFormData.name}
                     onChange={(e) => setCategoryFormData({ name: e.target.value })}
-                    className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-sm font-bold outline-none focus:border-[#ffcb2b] focus:ring-1 focus:ring-[#ffcb2b]"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 text-slate-800 rounded-lg text-sm font-semibold outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
                   />
                 </div>
               </div>
               
               <div className="mt-6 flex justify-end gap-2">
-                <button type="button" onClick={() => setIsCategoryModalOpen(false)} className="px-4 py-1.5 text-xs font-bold uppercase border border-[#003c46]/30 hover:bg-gray-200 transition-colors">
+                <button type="button" onClick={() => setIsCategoryModalOpen(false)} className="px-4 py-2 text-xs font-bold uppercase rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer">
                   {t('cancel')}
                 </button>
-                <button type="submit" className="px-4 py-1.5 bg-[#004d5a] hover:bg-[#003c46] text-[#ffcb2b] text-xs font-bold uppercase tracking-wider transition-colors shadow-sm">
+                <button type="submit" className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-colors shadow-sm cursor-pointer">
                   {t('save')}
                 </button>
               </div>
@@ -346,16 +348,16 @@ export default function CostCenters() {
       )}
 
       {isDeleteOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white border-t-4 border-red-600 w-full max-w-sm shadow-2xl">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <div className="bg-white border-t-4 border-rose-600 rounded-xl w-full max-w-sm shadow-2xl overflow-hidden">
             <div className="p-5">
-              <h3 className="text-lg font-black text-gray-900 mb-2">Delete Cost Centre?</h3>
-              <p className="text-sm text-gray-600 font-medium">Are you sure you want to delete this cost centre? This action cannot be undone.</p>
+              <h3 className="text-lg font-extrabold text-slate-900 mb-2">Delete Cost Centre?</h3>
+              <p className="text-sm text-slate-600 font-medium">Are you sure you want to delete this cost centre? This action cannot be undone.</p>
               <div className="mt-6 flex justify-end gap-2">
-                <button onClick={() => setIsDeleteOpen(false)} className="px-4 py-1.5 text-xs font-bold uppercase border border-gray-300 hover:bg-gray-100 transition-colors">
+                <button onClick={() => setIsDeleteOpen(false)} className="px-4 py-2 text-xs font-bold uppercase rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer">
                   {t('cancel')}
                 </button>
-                <button onClick={handleDelete} className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase transition-colors shadow-sm">
+                <button onClick={handleDelete} className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold uppercase transition-colors shadow-sm cursor-pointer">
                   {t('delete')}
                 </button>
               </div>

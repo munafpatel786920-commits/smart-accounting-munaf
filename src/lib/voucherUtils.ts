@@ -162,26 +162,60 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
   return balances;
 };
 
-export const calculateGodownStock = (productId: string, godownId: string, vouchers: Voucher[]) => {
-  let stock = 0;
+export const getMainLocationIds = (godowns: { id?: string; name?: string }[] = []): Set<string> => {
+  const ids = new Set<string>(['', 'Main Location', 'Primary']);
+  godowns.forEach(g => {
+    const n = (g.name || '').trim().toLowerCase();
+    if (n === 'main location' || n === 'primary') {
+      if (g.id) ids.add(g.id);
+      if (g.name) ids.add(g.name);
+    }
+  });
+  return ids;
+};
+
+export const normalizeGodownKey = (id: string | undefined, godowns: { id?: string; name?: string }[] = []): string => {
+  const raw = (id || '').trim();
+  if (!raw || raw === 'Main Location' || raw === 'Primary') return 'Main Location';
+  const mainIds = getMainLocationIds(godowns);
+  if (mainIds.has(raw)) return 'Main Location';
+  const byName = godowns.find(g => (g.name || '').trim().toLowerCase() === raw.toLowerCase());
+  if (byName?.id) return mainIds.has(byName.id) ? 'Main Location' : byName.id;
+  return raw;
+};
+
+export const calculateGodownStock = (
+  productId: string,
+  godownId: string,
+  vouchers: Voucher[],
+  openingStock: number = 0,
+  godowns: { id?: string; name?: string }[] = []
+) => {
   if (!productId || !godownId) return 0;
 
-  vouchers.forEach(v => {
+  const targetKey = normalizeGodownKey(godownId, godowns);
+  let stock = targetKey === 'Main Location' ? (Number(openingStock) || 0) : 0;
+
+  const sortedVouchers = [...vouchers].sort(
+    (a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '')
+  );
+
+  sortedVouchers.forEach(v => {
     if (v.status === 'Optional' || v.status === 'Cancelled') return;
     
     const type = (v.type || '').trim();
     if (type === 'Manufacturing Journal') {
       if (v.manufacturedProductId === productId) {
         const manufacturedQty = Number(v.manufacturedQuantity) || 0;
-        const destGodown = v.manufacturedGodownId || 'Main Location';
-        if (destGodown === godownId) stock += manufacturedQty;
+        const destKey = normalizeGodownKey(v.manufacturedGodownId, godowns);
+        if (destKey === targetKey) stock += manufacturedQty;
       }
       if (v.items) {
         v.items.forEach(item => {
           if (item.productId === productId) {
-            const srcGodown = item.godownId || 'Main Location';
+            const srcKey = normalizeGodownKey(item.godownId, godowns);
             const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
-            if (srcGodown === godownId) stock -= qty;
+            if (srcKey === targetKey) stock -= qty;
           }
         });
       }
@@ -192,15 +226,17 @@ export const calculateGodownStock = (productId: string, godownId: string, vouche
       v.items.forEach(item => {
         const canSkip = ['Sales', 'Purchase'].includes(type);
         if (item.productId === productId && !(v.skipStockUpdate === true && canSkip)) {
-          const srcGodown = item.godownId || 'Main Location';
+          const srcKey = normalizeGodownKey(item.godownId, godowns);
+          const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
           
           if (type === 'Stock Journal') {
-             const qty = item.actualQuantity !== undefined ? item.actualQuantity : (item.quantity || 0);
-             if (srcGodown === godownId) stock -= qty;
-             if (item.destinationGodownId === godownId) stock += qty;
+             const dstKey = normalizeGodownKey(item.destinationGodownId, godowns);
+             if (srcKey === targetKey) stock -= qty;
+             if (dstKey === targetKey) stock += qty;
+          } else if (type === 'Physical Stock') {
+             if (srcKey === targetKey) stock = qty;
           } else {
-             if (srcGodown === godownId) {
-               const qty = item.actualQuantity !== undefined ? item.actualQuantity : (item.quantity || 0);
+             if (srcKey === targetKey) {
                if (type === 'Sales' || type === 'Debit Note' || type === 'Delivery Note' || type === 'Rejection Out') {
                  stock -= qty;
                } else if (type === 'Purchase' || type === 'Credit Note' || type === 'Receipt Note' || type === 'Rejection In') {
@@ -216,29 +252,41 @@ export const calculateGodownStock = (productId: string, godownId: string, vouche
   return stock;
 };
 
-export const calculateProductStocks = (products: Product[], vouchers: Voucher[]) => {
-  const stocks: Record<string, number> = {};
-  
-  // Initialize with opening stocks
+export const calculateProductStocks = (
+  products: Product[],
+  vouchers: Voucher[],
+  godowns: { id?: string; name?: string }[] = []
+) => {
+  const godownStocks: Record<string, Record<string, number>> = {};
+
+  // Initialize with opening stocks in Main Location
   products.forEach(p => {
-    stocks[p.id!] = Number(p.openingStock) || 0;
+    godownStocks[p.id!] = {
+      'Main Location': Number(p.openingStock) || 0
+    };
   });
 
-  // Apply vouchers
-  vouchers.forEach(v => {
+  const sortedVouchers = [...vouchers].sort(
+    (a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '')
+  );
+
+  // Apply vouchers chronologically per godown
+  sortedVouchers.forEach(v => {
     if (v.status === 'Optional' || v.status === 'Cancelled') return;
     
     const type = (v.type || '').trim();
     if (type === 'Manufacturing Journal') {
-      if (v.manufacturedProductId && stocks[v.manufacturedProductId] !== undefined) {
+      if (v.manufacturedProductId && godownStocks[v.manufacturedProductId]) {
         const manufacturedQty = Number(v.manufacturedQuantity) || 0;
-        stocks[v.manufacturedProductId] += manufacturedQty;
+        const destKey = normalizeGodownKey(v.manufacturedGodownId, godowns);
+        godownStocks[v.manufacturedProductId][destKey] = (godownStocks[v.manufacturedProductId][destKey] || 0) + manufacturedQty;
       }
       if (v.items) {
         v.items.forEach(item => {
-          if (item.productId && stocks[item.productId] !== undefined) {
+          if (item.productId && godownStocks[item.productId]) {
             const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
-            stocks[item.productId] -= qty;
+            const srcKey = normalizeGodownKey(item.godownId, godowns);
+            godownStocks[item.productId][srcKey] = (godownStocks[item.productId][srcKey] || 0) - qty;
           }
         });
       }
@@ -248,18 +296,30 @@ export const calculateProductStocks = (products: Product[], vouchers: Voucher[])
     if (v.mode === 'Invoice' && v.items) {
       v.items.forEach(item => {
         const canSkip = ['Sales', 'Purchase'].includes(type);
-        if (item.productId && stocks[item.productId] !== undefined && !(v.skipStockUpdate === true && canSkip)) {
-          const qty = item.actualQuantity !== undefined ? item.actualQuantity : (item.quantity || 0);
-          let stockChange = 0;
-          if (type === 'Sales' || type === 'Debit Note' || type === 'Delivery Note' || type === 'Rejection Out') {
-            stockChange = -qty;
+        if (item.productId && godownStocks[item.productId] && !(v.skipStockUpdate === true && canSkip)) {
+          const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
+          const srcKey = normalizeGodownKey(item.godownId, godowns);
+
+          if (type === 'Stock Journal') {
+            const dstKey = normalizeGodownKey(item.destinationGodownId, godowns);
+            godownStocks[item.productId][srcKey] = (godownStocks[item.productId][srcKey] || 0) - qty;
+            godownStocks[item.productId][dstKey] = (godownStocks[item.productId][dstKey] || 0) + qty;
+          } else if (type === 'Physical Stock') {
+            godownStocks[item.productId][srcKey] = qty;
+          } else if (type === 'Sales' || type === 'Debit Note' || type === 'Delivery Note' || type === 'Rejection Out') {
+            godownStocks[item.productId][srcKey] = (godownStocks[item.productId][srcKey] || 0) - qty;
           } else if (type === 'Purchase' || type === 'Credit Note' || type === 'Receipt Note' || type === 'Rejection In') {
-            stockChange = qty;
+            godownStocks[item.productId][srcKey] = (godownStocks[item.productId][srcKey] || 0) + qty;
           }
-          stocks[item.productId] += stockChange;
         }
       });
     }
+  });
+
+  const stocks: Record<string, number> = {};
+  products.forEach(p => {
+    const map = godownStocks[p.id!] || {};
+    stocks[p.id!] = Object.values(map).reduce((sum, val) => sum + val, 0);
   });
 
   return stocks;
@@ -447,6 +507,20 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
               // We credit the expense ledger because its value is transferred to inventory
               await safeUpdateDoc(expenseLedgerRef, {
                 currentBalance: increment(-(Number(charge.amount) || 0) * multiplier)
+              });
+            }
+          }
+        }
+      } else if (type === 'Physical Stock' && voucher.items) {
+        for (const item of voucher.items) {
+          if (item.productId && item.productId.trim() !== '') {
+            const productRef = doc(db, 'products', item.productId);
+            const countedQty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
+            const bookQty = Number(item.systemQuantity) || 0;
+            const variance = countedQty - bookQty;
+            if (variance !== 0) {
+              await safeUpdateDoc(productRef, {
+                stockQuantity: increment(variance * multiplier)
               });
             }
           }

@@ -31,6 +31,22 @@ function AppContent() {
   const isOffline = isElectronEnvironment();
   const [viewingSuperAdminAccounting, setViewingSuperAdminAccounting] = useState(false);
 
+  // Prevent mouse-wheel scroll from accidentally changing any manual number/amount input
+  useEffect(() => {
+    const handleWheel = (e: WheelEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target instanceof HTMLInputElement &&
+        target.type === 'number' &&
+        document.activeElement === target
+      ) {
+        target.blur();
+      }
+    };
+    window.addEventListener('wheel', handleWheel, { passive: true });
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, []);
+
   // Auth Listener with Real-Time User Profile Sync
   useEffect(() => {
     console.log("Setting up auth listener (offline/online dual support)");

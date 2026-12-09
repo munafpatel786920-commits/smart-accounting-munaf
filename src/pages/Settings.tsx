@@ -202,36 +202,36 @@ export default function Settings() {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 font-mono text-[#002f3c] bg-[#fafcfd] pb-12">
+    <div className="max-w-5xl mx-auto p-6 space-y-6 font-sans text-slate-800 pb-12">
       
-      {/* Header */}
-      <div className="border-b-2 border-[#004d5a] pb-3 flex flex-col md:flex-row items-start md:items-center justify-between gap-2">
+      {/* Executive Header Banner */}
+      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
         <div>
-          <h1 className="text-base font-black uppercase tracking-widest text-[#004d5a] flex items-center gap-2">
-            <SlidersHorizontal size={18} className="text-[#ffcb2b]" />
-            Company Features Settings &amp; Architecture
+          <h1 className="text-lg font-extrabold uppercase tracking-tight text-white flex items-center gap-2.5">
+            <SlidersHorizontal size={20} className="text-amber-300" />
+            Company Features &amp; Architecture
           </h1>
-          <p className="text-[10px] text-gray-500 font-sans mt-0.5">
-            Manage features, local backups, SQLite database, and cloud settings for <span className="font-bold underline text-[#146e85]">{activeCompany.name}</span>.
+          <p className="text-xs text-sky-200 mt-1">
+            Manage features, local backups, SQLite database, and cloud settings for <span className="font-bold text-amber-300">{activeCompany.name}</span>.
           </p>
         </div>
 
-        {/* Dual Version Storage Badge */}
-        <div className="flex items-center space-x-2 bg-white px-3 py-1.5 border border-slate-200 shadow-xs">
+        {/* Dual Version Storage Card */}
+        <div className="flex items-center space-x-2.5 bg-white/10 backdrop-blur-xs px-3.5 py-2 rounded-lg border border-white/20">
           {isOfflineMode ? (
             <>
-              <HardDrive size={14} className="text-emerald-600" />
+              <HardDrive size={16} className="text-emerald-300" />
               <div className="flex flex-col">
-                <span className="text-[10px] font-black uppercase text-emerald-800 leading-none">Offline Desktop Mode</span>
-                <span className="text-[8px] text-slate-500 font-sans mt-0.5">SQLite Local PC Storage</span>
+                <span className="text-[11px] font-bold uppercase text-emerald-300 leading-none">Offline Desktop Mode</span>
+                <span className="text-[10px] text-sky-200 mt-0.5">SQLite Local PC Storage</span>
               </div>
             </>
           ) : (
             <>
-              <Cloud size={14} className="text-[#146e85]" />
+              <Cloud size={16} className="text-sky-300" />
               <div className="flex flex-col">
-                <span className="text-[10px] font-black uppercase text-[#146e85] leading-none">Online Web Mode</span>
-                <span className="text-[8px] text-slate-500 font-sans mt-0.5">Google Firebase Firestore</span>
+                <span className="text-[11px] font-bold uppercase text-white leading-none">Online Web Mode</span>
+                <span className="text-[10px] text-sky-200 mt-0.5">Google Firebase Firestore</span>
               </div>
             </>
           )}
@@ -239,13 +239,13 @@ export default function Settings() {
       </div>
 
       {/* SECTION: Dual Architecture & Local SQLite Data Management */}
-      <div className="border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-        <div className="flex items-center justify-between border-b border-dashed border-slate-200 pb-2">
-          <h2 className="text-xs font-black uppercase text-[#146e85] flex items-center gap-1.5">
-            <Database size={15} />
+      <div className="border border-slate-200/80 rounded-xl bg-white p-5 shadow-sm space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0f2942] flex items-center gap-2">
+            <Database size={16} className="text-blue-600" />
             Data Storage, Backup &amp; SQLite Migration
           </h2>
-          <span className="text-[9px] bg-slate-100 text-slate-600 px-2 py-0.5 font-bold uppercase border border-slate-200">
+          <span className="text-[10px] bg-blue-50 text-blue-700 px-2.5 py-1 rounded-md font-bold uppercase border border-blue-200">
             {isOfflineMode ? 'Desktop: SQLite .db' : 'Web: Cloud Firestore'}
           </span>
         </div>
@@ -345,10 +345,10 @@ export default function Settings() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
 
           {/* Column 1: Accounting & Taxation */}
-          <div className="bg-white border border-slate-200 p-5 space-y-4 shadow-sm flex flex-col justify-between">
+          <div className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4 shadow-sm flex flex-col justify-between">
             <div className="space-y-4">
-              <h2 className="text-xs font-black uppercase border-b border-dashed border-slate-200 pb-1 text-[#146e85] flex items-center gap-1.5">
-                <Landmark size={14} />
+              <h2 className="text-xs font-extrabold uppercase tracking-wider border-b border-slate-100 pb-2 text-[#0f2942] flex items-center gap-2">
+                <Landmark size={15} className="text-indigo-600" />
                 Accounting &amp; Taxation
               </h2>
 
@@ -470,10 +470,10 @@ export default function Settings() {
           </div>
 
           {/* Column 2: Inventory & Invoicing */}
-          <div className="bg-white border border-slate-200 p-5 space-y-4 shadow-sm flex flex-col justify-between">
+          <div className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4 shadow-sm flex flex-col justify-between">
             <div className="space-y-4">
-              <h2 className="text-xs font-black uppercase border-b border-dashed border-slate-200 pb-1 text-[#146e85] flex items-center gap-1.5">
-                <Package size={14} />
+              <h2 className="text-xs font-extrabold uppercase tracking-wider border-b border-slate-100 pb-2 text-[#0f2942] flex items-center gap-2">
+                <Package size={15} className="text-teal-600" />
                 Inventory &amp; Invoicing
               </h2>
 
@@ -559,19 +559,19 @@ export default function Settings() {
         </div>
 
         {/* Voucher Settings Box */}
-        <div className="border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-          <h2 className="text-xs font-black uppercase text-[#146e85] border-b border-dashed border-slate-200 pb-1 flex items-center gap-1.5">
-            <Settings2 size={14} />
+        <div className="border border-slate-200/80 rounded-xl bg-white p-5 shadow-sm space-y-4">
+          <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0f2942] border-b border-slate-100 pb-2 flex items-center gap-2">
+            <Settings2 size={15} className="text-amber-600" />
             Voucher Automatic Numbering Prefix Settings
           </h2>
-          <p className="text-[10px] text-slate-500 font-sans">
+          <p className="text-xs text-slate-500 font-sans">
             Define unique series formats for transaction numbers. Prefix length can be padded, e.g. padding of 3 yields 001, 002.
           </p>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
             {Object.keys(voucherSettings).map((type) => (
-              <div key={type} className="p-3 bg-slate-50 border border-slate-100 space-y-2">
-                <div className="font-bold text-slate-800 text-[11px] uppercase truncate border-b border-slate-200/60 pb-1">{type}</div>
+              <div key={type} className="p-3 bg-slate-50 rounded-lg border border-slate-200/80 space-y-2">
+                <div className="font-bold text-[#0f2942] text-[11px] uppercase truncate border-b border-slate-200/80 pb-1">{type}</div>
                 <div className="grid grid-cols-3 gap-1">
                   <div className="col-span-2">
                     <label className="text-[9px] uppercase font-bold text-slate-400 block mb-0.5">Prefix</label>
@@ -583,7 +583,7 @@ export default function Settings() {
                         next[type] = { ...next[type], prefix: e.target.value };
                         setVoucherSettings(next);
                       }}
-                      className="w-full px-1.5 py-0.5 text-xs bg-white border border-slate-300 focus:border-[#146e85] outline-none"
+                      className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:border-blue-500 outline-none font-mono font-bold"
                     />
                   </div>
                   <div>
@@ -596,7 +596,7 @@ export default function Settings() {
                         next[type] = { ...next[type], padding: Number(e.target.value) };
                         setVoucherSettings(next);
                       }}
-                      className="w-full px-1.5 py-0.5 text-xs bg-white border border-slate-300 focus:border-[#146e85] outline-none"
+                      className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:border-blue-500 outline-none font-mono font-bold"
                     />
                   </div>
                 </div>
@@ -610,14 +610,14 @@ export default function Settings() {
           <button
             type="submit"
             disabled={saving}
-            className="bg-[#146e85] hover:bg-[#0f5466] text-white px-8 py-2.5 font-bold uppercase transition-colors shrink-0 shadow-sm border border-blue-900 text-xs tracking-wider flex items-center justify-center space-x-2 cursor-pointer"
+            className="bg-emerald-600 hover:bg-emerald-700 text-white px-7 py-2.5 rounded-lg font-bold uppercase transition-colors shrink-0 shadow-sm text-xs tracking-wider flex items-center justify-center space-x-2 cursor-pointer"
           >
             {saving ? (
               <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
             ) : (
               <>
                 <Save size={14} />
-                <span>Save configuration changes</span>
+                <span>Save Configuration Changes</span>
               </>
             )}
           </button>

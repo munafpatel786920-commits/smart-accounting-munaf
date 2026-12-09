@@ -437,10 +437,10 @@ export default function Ledgers() {
     <div 
       ref={mainContainerRef}
       tabIndex={0}
-      className="h-full flex flex-col bg-[#fdfcf0] overflow-hidden outline-none font-mono text-[#002f3c]"
+      className="h-full flex flex-col bg-[#e8eef5] overflow-hidden outline-none font-sans text-slate-900"
     >
       {error && (
-        <div className="m-6 p-4 bg-red-50 border border-red-200 text-red-700 rounded-sm flex items-start gap-3 no-print">
+        <div className="m-4 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start gap-3 no-print">
           <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
           <div className="flex-1">
             <p className="font-bold mb-1">Database Error</p>
@@ -451,7 +451,7 @@ export default function Ledgers() {
                   href={error.match(/https:\/\/console\.firebase\.google\.com[^\s]*/)?.[0]} 
                   target="_blank" 
                   rel="noopener noreferrer"
-                  className="block mt-2 font-bold underline hover:text-red-800"
+                  className="block mt-2 font-bold underline hover:text-rose-800"
                 >
                   Click here to create the required index in Firebase Console
                 </a>
@@ -463,26 +463,29 @@ export default function Ledgers() {
         </div>
       )}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <div className="bg-[#004d5a] border-b border-[#003c46] px-6 py-3 flex items-center justify-between shrink-0 text-white">
-          <h2 className="text-sm font-bold uppercase tracking-widest text-[#ffcb2b] font-mono border-l-2 border-[#ffcb2b] pl-2">List of Ledgers</h2>
-          <div className="flex items-center space-x-3">
+        <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] border-b border-[#1d4873] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0 text-white rounded-xl shadow-sm">
+          <div>
+            <h2 className="text-base font-extrabold tracking-tight text-white">Chart of Accounts · Ledgers</h2>
+            <p className="text-[11px] text-sky-200 font-medium tabular-nums">{filteredLedgers.length} active account ledgers</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="absolute left-2 top-1/2 -translate-y-1/2 text-[#ffcb2b]/70" size={12} />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sky-200" size={14} />
               <input
                 type="text"
                 placeholder="Search Ledgers..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-7 pr-3 py-1 bg-[#003c46] text-[#ffcb2b] placeholder-[#ffcb2b]/60 border border-[#ffcb2b]/30 rounded-none text-xs font-bold outline-none w-48 focus:border-[#ffcb2b]"
+                className="pl-8 pr-3 py-1.5 bg-white/10 text-white placeholder-sky-200/70 border border-white/20 rounded-lg text-xs font-medium outline-none w-48 focus:border-amber-300 focus:bg-white/15"
               />
             </div>
             
             <button 
               onClick={downloadTemplate}
-              className="bg-[#003c46] hover:bg-[#002f3c] text-[#ffcb2b] px-3 py-1 border border-[#ffcb2b]/30 rounded-none text-[11px] font-bold font-mono tracking-wider transition-all flex items-center gap-1.5"
+              className="bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
               title="Download Excel Template"
             >
-              <FileText size={12} />
+              <FileText size={13} />
               <span>Template</span>
             </button>
             
@@ -497,12 +500,12 @@ export default function Ledgers() {
               <button 
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing}
-                className="bg-[#003c46] hover:bg-[#002f3c] text-[#ffcb2b] px-3 py-1 border border-[#ffcb2b]/30 rounded-none text-[11px] font-bold font-mono tracking-wider transition-all flex items-center gap-1.5 disabled:opacity-50"
+                className="bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {importing ? (
                   <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white"></div>
                 ) : (
-                  <Upload size={12} />
+                  <Upload size={13} />
                 )}
                 <span>Import</span>
               </button>
@@ -510,10 +513,10 @@ export default function Ledgers() {
             
             <button 
               onClick={handlePrint}
-              className="p-1 px-2.5 bg-[#003c46] text-[#ffcb2b] border border-[#ffcb2b]/30 rounded-none hover:bg-[#002f3c]"
+              className="p-1.5 px-2.5 bg-white/10 text-white border border-white/20 rounded-lg hover:bg-white/20 cursor-pointer"
               title="Print List"
             >
-              <Printer size={12} />
+              <Printer size={14} />
             </button>
             
             <button 
@@ -522,76 +525,84 @@ export default function Ledgers() {
                 setFormData({ name: '', group: 'Current Assets', openingBalance: 0, currentBalance: 0, balanceType: 'Dr', gstNumber: '', address: '', phone: '', costCentersEnabled: false });
                 setIsModalOpen(true);
               }}
-              className="bg-[#ffcb2b] hover:bg-[#ffd54f] text-[#002f3c] px-3 py-1 border border-[#002f3c]/20 rounded-none text-[11px] font-bold font-mono tracking-wider transition-all flex items-center gap-1.5 shadow-sm"
+              className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
-              <Plus size={12} />
+              <Plus size={14} />
               {t('add_ledger')}
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto bg-[#fdfcf0] p-4">
-          <div className="bg-[#fcfcf0] border border-[#003c46]/45 rounded-none shadow-sm overflow-hidden">
-            <table className="w-full text-xs text-left font-mono">
-              <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold border-b border-[#003c46] uppercase">
+        <div className="flex-1 overflow-y-auto pt-4">
+          <div className="bg-white border border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-[#0f2942] text-white font-bold border-b border-slate-300">
                 <tr>
-                  <th className="py-2.5 px-4 font-mono">Name</th>
-                  <th className="py-2.5 px-4 font-mono">Group</th>
-                  <th className="py-2.5 px-4 text-right font-mono">Balance</th>
-                  <th className="py-2.5 px-4 font-mono">{t('gst_number')}</th>
-                  <th className="py-2.5 px-4 text-right w-24 font-mono">Actions</th>
+                  <th className="py-3 px-4">Ledger Account</th>
+                  <th className="py-3 px-4">Account Group</th>
+                  <th className="py-3 px-4 text-right">Current Balance</th>
+                  <th className="py-3 px-4">{activeCompany?.taxLabel || t('gst_number')}</th>
+                  <th className="py-3 px-4 text-right w-40">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#003c46]/20 bg-white">
-                {filteredLedgers.map((ledger, index) => (
+              <tbody className="divide-y divide-slate-200/80 bg-white">
+                {filteredLedgers.map((ledger, index) => {
+                  const bal = ledgerBalances[ledger.id!] || 0;
+                  return (
                   <tr 
                     key={ledger.id} 
-                    className={`transition-all cursor-pointer border-b border-[#003c46]/10 ${
+                    className={`transition-colors cursor-pointer ${
                       selectedIndex === index 
-                        ? 'bg-[#ffffcc] text-[#002f3c] font-bold border-l-4 border-[#004d5a]' 
-                        : 'hover:bg-[#ffffcc]/40 text-[#002f3c]'
+                        ? 'bg-blue-50 text-slate-900 font-semibold' 
+                        : 'even:bg-slate-50/70 hover:bg-sky-50/70 text-slate-800'
                     }`}
                     onClick={() => {
                       setSelectedIndex(index);
                     }}
                     onDoubleClick={() => handleEdit(ledger)}
                   >
-                    <td className="py-2 px-4">
+                    <td className="py-2.5 px-4">
                       <div className="flex flex-col">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold">{ledger.name}</span>
+                          <span className="font-bold text-slate-900">{ledger.name}</span>
                           {ledger.costCentersEnabled && (
-                            <span className="bg-teal-100 text-teal-800 text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider border border-teal-200">
+                            <span className="bg-indigo-50 text-indigo-700 text-[10px] px-1.5 py-0.5 rounded font-bold border border-indigo-200">
                               CC
                             </span>
                           )}
                         </div>
-                        {ledger.phone && <span className="text-[10px] text-gray-500 mt-0.5 font-sans">{ledger.phone}</span>}
+                        {ledger.phone && <span className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">{ledger.phone}</span>}
                       </div>
                     </td>
-                    <td className="py-2 px-4 uppercase">{ledger.group}</td>
-                    <td className="py-2 px-4 text-right font-bold">{formatBalance(ledgerBalances[ledger.id!] || 0)}</td>
-                    <td className="py-2 px-4 text-gray-600">{ledger.gstNumber || '-'}</td>
-                    <td className="py-2 px-4 text-right space-x-1.5 text-xs">
+                    <td className="py-2.5 px-4">
+                      <span className="text-xs font-medium text-slate-700">{ledger.group}</span>
+                    </td>
+                    <td className={`py-2.5 px-4 text-right font-extrabold font-mono tabular-nums ${
+                      bal < 0 ? 'text-emerald-700' : bal > 0 ? 'text-blue-800' : 'text-slate-500'
+                    }`}>
+                      {formatBalance(bal)}
+                    </td>
+                    <td className="py-2.5 px-4 text-slate-600 font-mono text-[11px]">{ledger.gstNumber || '-'}</td>
+                    <td className="py-2.5 px-4 text-right space-x-1.5 text-xs whitespace-nowrap">
                       <button 
                         onClick={(e) => { e.stopPropagation(); navigate(`/reports?type=LEDGER&ledgerId=${ledger.id}`); }} 
-                        className="p-1 px-1.5 text-[#004d5a] hover:bg-[#004d5a]/20 border border-[#004d5a]/30 rounded-none font-bold"
+                        className="px-2 py-1 text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md font-bold cursor-pointer"
                         title="View Statement"
                       >
                         Stmt
                       </button>
-                      <button onClick={(e) => { e.stopPropagation(); handleEdit(ledger); }} className="p-1 px-1.5 text-blue-800 hover:bg-blue-100 border border-blue-350 rounded-none font-bold" title="Edit">
+                      <button onClick={(e) => { e.stopPropagation(); handleEdit(ledger); }} className="px-2 py-1 text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer" title="Edit">
                         Edit
                       </button>
-                      <button onClick={(e) => { e.stopPropagation(); setDeletingLedger(ledger); }} className="p-1 px-1.5 text-red-800 hover:bg-red-100 border border-red-350 rounded-none font-bold" title="Delete">
+                      <button onClick={(e) => { e.stopPropagation(); setDeletingLedger(ledger); }} className="px-2 py-1 text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md font-bold cursor-pointer" title="Delete">
                         Del
                       </button>
                     </td>
                   </tr>
-                ))}
+                );})}
                 {filteredLedgers.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-[#002f3c]/60 font-medium italic">
+                    <td colSpan={5} className="py-10 text-center text-slate-400 font-medium">
                       No ledgers found.
                     </td>
                   </tr>
@@ -648,17 +659,17 @@ export default function Ledgers() {
       )}
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <div className="bg-[#fdfcf0] border-2 border-[#004d5a] w-full max-w-2xl overflow-hidden shadow-2xl rounded-none font-mono">
-            <div className="p-4 bg-[#004d5a] text-[#ffcb2b] border-b border-[#003c46] flex items-center justify-between">
-              <h2 className="text-sm font-bold uppercase tracking-wider">{editingId ? t('edit') : t('add_ledger')}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="p-1 uppercase font-bold text-xs hover:bg-[#003c46] text-[#ffcb2b]">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
+          <div className="bg-white border border-slate-200 w-full max-w-2xl overflow-hidden shadow-2xl rounded-xl font-sans">
+            <div className="px-6 py-4 bg-gradient-to-r from-[#0f2942] to-[#0f4c5c] text-white border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-sm font-bold tracking-wide">{editingId ? t('edit') : t('add_ledger')}</h2>
+              <button onClick={() => setIsModalOpen(false)} className="p-1.5 rounded-lg hover:bg-white/15 text-white cursor-pointer">
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleSubmit} className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-[#002f3c]">
+            <form onSubmit={handleSubmit} className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-800">
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('company_name')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('company_name')}</label>
                 <input
                   type="text"
                   required
@@ -666,16 +677,16 @@ export default function Ledgers() {
                   disabled={editingId === `default_cash_${activeCompany?.id}` || editingId === `default_pl_${activeCompany?.id}`}
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none disabled:bg-gray-150 focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none disabled:bg-slate-100 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('group')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('group')}</label>
                 <select
                   value={formData.group}
                   disabled={editingId === `default_cash_${activeCompany?.id}` || editingId === `default_pl_${activeCompany?.id}`}
                   onChange={(e) => setFormData({ ...formData, group: e.target.value as any })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none disabled:bg-gray-150 focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none disabled:bg-slate-100 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 >
                   {TALLY_GROUPS.map(group => (
                     <option key={group} value={group}>{t(group.toLowerCase().replace(/\s+/g, '_'))}</option>
@@ -683,62 +694,62 @@ export default function Ledgers() {
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('opening_balance')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('opening_balance')}</label>
                 <input
                   type="number"
                   value={formData.openingBalance}
                   onChange={(e) => setFormData({ ...formData, openingBalance: Number(e.target.value) })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('gst_number')}</label>
+                <label className="text-xs font-bold text-slate-700">{activeCompany?.taxLabel || t('gst_number')}</label>
                 <input
                   type="text"
                   value={formData.gstNumber}
                   onChange={(e) => setFormData({ ...formData, gstNumber: e.target.value })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('phone')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('phone')}</label>
                 <input
                   type="text"
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="space-y-1 md:col-span-2">
-                <label className="flex items-center space-x-2 cursor-pointer mt-4">
+                <label className="flex items-center space-x-2 cursor-pointer mt-2">
                   <input
                     type="checkbox"
                     checked={formData.costCentersEnabled || false}
                     onChange={(e) => setFormData({ ...formData, costCentersEnabled: e.target.checked })}
-                    className="w-4 h-4 text-teal-600 border-gray-300 rounded focus:ring-teal-500"
+                    className="w-4 h-4 text-teal-600 border-slate-300 rounded focus:ring-teal-500"
                   />
-                  <span className="text-xs font-bold uppercase tracking-wider text-gray-700">Cost Centres are applicable</span>
+                  <span className="text-xs font-bold text-slate-700">Cost Centres are applicable</span>
                 </label>
               </div>
               <div className="space-y-1 md:col-span-2">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('address')}</label>
+                <label className="text-xs font-bold text-slate-700">{t('address')}</label>
                 <textarea
                   value={formData.address}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none h-20 focus:border-[#004d5a]"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium outline-none h-20 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="md:col-span-2 flex justify-end space-x-3 mt-4">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-5 py-1.5 border border-[#003c46]/40 bg-[#003c46] hover:bg-[#002f3c] text-[#ffcb2b] font-bold rounded-none text-xs uppercase"
+                  className="px-5 py-2 border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-lg text-xs cursor-pointer"
                 >
                   {t('cancel')}
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-1.5 bg-[#ffcb2b] hover:bg-[#ffd54f] text-[#002f3c] border border-[#002f3c]/20 font-bold rounded-none text-xs uppercase"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-sm cursor-pointer"
                 >
                   {t('save')}
                 </button>

@@ -85,41 +85,41 @@ export default function MasterSelection() {
     <div 
       ref={containerRef}
       tabIndex={0}
-      className="h-full flex flex-col bg-[#f5f5dc] overflow-hidden outline-none font-sans text-[#1b2b34] select-none"
+      className="h-full flex flex-col bg-[#e8eef5] overflow-hidden outline-none font-sans text-slate-800 select-none"
     >
-      {/* Top Header */}
-      <div className="bg-[#004b36] text-white h-9 flex items-center px-4 text-xs font-medium shrink-0 justify-between border-b border-[#003828]">
+      {/* Top Executive Header */}
+      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white h-10 flex items-center px-4 text-xs font-medium shrink-0 justify-between shadow-sm">
         <div className="flex items-center space-x-4">
           <span className="font-bold text-amber-300 uppercase tracking-wider">
             Master {mode === 'create' ? 'Creation' : 'Alteration'}
           </span>
         </div>
-        <div className="flex-1 text-center font-bold font-mono text-sm text-emerald-100">
+        <div className="flex-1 text-center font-bold text-sm text-white">
           {activeCompany?.name || 'Smart Accounting'}
         </div>
-        <div className="flex items-center space-x-4 font-mono text-xs">
+        <div className="flex items-center space-x-4 font-mono text-xs text-sky-200 tabular-nums">
           <span>{format(new Date(), 'd-MMM-yyyy')}</span>
         </div>
       </div>
 
       <div className="flex-1 flex items-start justify-center p-8">
-        <div className="w-[420px] flex flex-col border-2 border-[#004b36] rounded shadow-2xl bg-white overflow-hidden">
-          <div className="bg-[#004b36] text-amber-300 px-4 py-2 flex items-center justify-between text-[13px] font-bold uppercase tracking-wider shadow-inner">
-            <span>List of Masters</span>
+        <div className="w-[420px] flex flex-col border border-slate-200 rounded-xl shadow-lg bg-white overflow-hidden">
+          <div className="bg-[#0f2942] text-white px-4 py-3 flex items-center justify-between text-xs font-bold uppercase tracking-wider">
+            <span className="text-amber-300">List of Masters</span>
             <button 
               onClick={() => navigate('/')} 
-              className="hover:bg-white/10 px-2 py-0.5 rounded text-white text-xs flex items-center gap-1 border border-white/20 cursor-pointer"
+              className="hover:bg-white/15 px-2 py-1 rounded-md text-white text-xs flex items-center gap-1 border border-white/20 cursor-pointer"
               title="Back to Gateway (Esc)"
             >
               <ArrowLeft size={13} />
               <span>Esc</span>
             </button>
           </div>
-          <div className="py-2 bg-[#fcfaef] min-h-[280px]">
+          <div className="py-2 bg-white min-h-[280px]">
             {masterItems.map((item) => {
               if (item.type === 'header') {
                 return (
-                  <div key={item.id} className="px-6 py-1 text-[11px] font-black text-[#004b36] mt-2 first:mt-0 border-b border-emerald-900/10 mb-1 uppercase tracking-widest bg-emerald-100/40">
+                  <div key={item.id} className="px-6 py-1.5 text-[10px] font-bold text-slate-500 mt-2 first:mt-0 border-y border-slate-100 mb-1 uppercase tracking-widest bg-slate-50">
                     {item.label}
                   </div>
                 );
@@ -134,22 +134,22 @@ export default function MasterSelection() {
                 <div
                   key={item.id}
                   onClick={() => navigate(item.path)}
-                  className={`px-8 py-1.5 text-[14px] cursor-pointer transition-colors flex justify-between items-center ${
+                  className={`mx-2 px-6 py-2 rounded-lg text-[13.5px] cursor-pointer transition-all flex justify-between items-center ${
                     isSelected 
-                      ? 'bg-[#ffc107] text-[#002b20] font-black shadow-inner border-y border-amber-500' 
-                      : 'hover:bg-emerald-100/50 text-[#1b2b34] font-medium'
+                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold shadow-xs' 
+                      : 'hover:bg-slate-100 text-slate-800 font-medium'
                   }`}
                 >
                   <div>
                     {labelParts.map((char, idx) => (
-                      <span key={idx} className={idx === shortcutIndex ? 'text-red-700 font-black underline underline-offset-2' : ''}>
+                      <span key={idx} className={idx === shortcutIndex ? (isSelected ? 'text-amber-300 font-black underline underline-offset-2' : 'text-blue-600 font-black underline underline-offset-2') : ''}>
                         {char}
                       </span>
                     ))}
                   </div>
                   {item.shortcut && (
-                    <span className={`text-[10px] font-mono px-1 rounded ${isSelected ? 'bg-black/15 text-black font-bold' : 'text-slate-400'}`}>
-                      [{item.shortcut}]
+                    <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${isSelected ? 'bg-white/20 text-white font-bold' : 'bg-slate-100 text-slate-500'}`}>
+                      {item.shortcut}
                     </span>
                   )}
                 </div>
@@ -157,8 +157,8 @@ export default function MasterSelection() {
             })}
           </div>
 
-          <div className="bg-[#003828] text-white/80 px-4 py-1 text-center text-[10px] font-mono border-t border-[#004b36]">
-            Press Esc to return to Gateway of Tally
+          <div className="bg-[#0f2942] text-sky-200 px-4 py-1.5 text-center text-[10px] font-mono border-t border-slate-200">
+            Press Esc to return to Gateway
           </div>
         </div>
       </div>

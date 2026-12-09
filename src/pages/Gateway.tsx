@@ -223,55 +223,57 @@ export default function Gateway() {
     <div 
       ref={containerRef}
       tabIndex={0}
-      className="h-full flex flex-col bg-[#f5f5dc] overflow-hidden outline-none font-sans text-[#1b2b34] select-none"
+      className="h-full flex flex-col bg-[#e8eef5] overflow-hidden outline-none font-sans text-slate-800 select-none"
     >
       {/* Workspace Area */}
-      <div className="flex-1 flex overflow-hidden p-6 gap-6">
+      <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto p-6 gap-6">
         
         {/* Left Side: Current Period, Date & Company Details */}
-        <div className="w-1/2 border-r-2 border-[#004b36]/20 pr-6 flex flex-col justify-between">
+        <div className="w-full lg:w-1/2 bg-white rounded-xl border border-slate-200/80 shadow-sm p-6 flex flex-col justify-between">
           <div>
-            {/* Period and Date Header */}
-            <div className="flex justify-between text-[11px] font-mono font-bold border-b-2 border-[#004b36]/30 pb-1 mb-2 text-[#004b36]">
-              <span>CURRENT PERIOD</span>
-              <span>CURRENT DATE</span>
-            </div>
-            <div className="flex justify-between text-[13px] font-mono font-bold mb-8 text-[#1b2b34]">
-              <span>{finYearRange}</span>
-              <span>{format(new Date(), 'EEEE, d-MMM-yyyy')}</span>
+            {/* Executive Strip Header */}
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white rounded-xl p-4 mb-6 shadow-sm flex justify-between items-center">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-widest text-sky-200">Current Period</div>
+                <div className="text-sm font-bold tabular-nums mt-0.5">{finYearRange}</div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-sky-200">Current Date</div>
+                <div className="text-sm font-bold tabular-nums mt-0.5 text-amber-300">{format(new Date(), 'EEEE, d-MMM-yyyy')}</div>
+              </div>
             </div>
 
             {/* List of Selected Companies */}
-            <div className="text-[12px] font-bold text-[#004b36] mb-2 uppercase tracking-wide">
+            <div className="text-[11px] font-bold text-slate-500 mb-2 uppercase tracking-wider">
               List of Selected Companies
             </div>
-            <div className="flex justify-between text-[11px] font-mono font-bold border-b-2 border-[#004b36]/30 pb-1 mb-3 text-[#004b36]">
-              <span>NAME OF COMPANY</span>
-              <span>DATE OF LAST ENTRY</span>
+            <div className="flex justify-between text-[11px] font-bold bg-[#0f2942] text-white px-4 py-2 rounded-t-lg uppercase tracking-wider">
+              <span>Name of Company</span>
+              <span>Date of Last Entry</span>
             </div>
             
-            <div className="flex justify-between items-center py-2 px-2 rounded bg-white/70 border border-emerald-900/10 shadow-2xs">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
-                <span className="text-[15px] font-bold text-[#004b36] tracking-tight">
+            <div className="flex justify-between items-center py-3 px-4 rounded-b-lg bg-slate-50 border border-t-0 border-slate-200">
+              <div className="flex items-center gap-2.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
+                <span className="text-[15px] font-bold text-[#0f2942] tracking-tight">
                   {activeCompany?.name || 'Smart Accounting System'}
                 </span>
               </div>
-              <span className="text-[13px] font-mono font-semibold text-slate-700">
+              <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md tabular-nums">
                 {lastEntryDate}
               </span>
             </div>
 
             {/* Statutory / Tax Details Summary */}
             {activeCompany?.gstNumber && (
-              <div className="mt-4 text-[11px] font-mono text-slate-600 space-y-1 bg-[#fcfaef] p-3 border border-emerald-900/10 rounded">
+              <div className="mt-4 text-xs font-mono text-slate-600 space-y-1.5 bg-blue-50/70 p-3.5 border border-blue-200/80 rounded-lg">
                 <div className="flex justify-between">
-                  <span className="text-slate-500">{activeCompany.taxLabel || (activeCompany.country ? getCountryTaxInfo(activeCompany.country).taxLabel : 'GSTIN / UIN')}:</span>
-                  <span className="font-bold text-[#004b36]">{activeCompany.gstNumber}</span>
+                  <span className="text-slate-500 font-semibold">{activeCompany.taxLabel || (activeCompany.country ? getCountryTaxInfo(activeCompany.country).taxLabel : 'GSTIN / UIN')}:</span>
+                  <span className="font-bold text-[#0f2942] tabular-nums">{activeCompany.gstNumber}</span>
                 </div>
                 {activeCompany?.state && (
                   <div className="flex justify-between">
-                    <span className="text-slate-500">State / Region:</span>
+                    <span className="text-slate-500 font-semibold">State / Region:</span>
                     <span className="font-bold text-slate-800">{activeCompany.state}</span>
                   </div>
                 )}
@@ -280,41 +282,41 @@ export default function Gateway() {
           </div>
 
           {/* Bottom Keyboard Guide */}
-          <div className="text-[11px] text-[#004b36] font-mono bg-emerald-50/70 p-2.5 rounded border border-[#004b36]/20 flex items-center justify-between">
-            <span>Use <kbd className="bg-white px-1 border border-emerald-800/30 rounded font-bold">↑</kbd> <kbd className="bg-white px-1 border border-emerald-800/30 rounded font-bold">↓</kbd> or Hotkeys</span>
-            <span><kbd className="bg-white px-1 border border-emerald-800/30 rounded font-bold">Enter</kbd> to Select • <kbd className="bg-white px-1 border border-emerald-800/30 rounded font-bold">Esc</kbd> to Back</span>
+          <div className="mt-6 text-[11px] text-[#0f2942] font-mono bg-slate-100 p-3 rounded-lg border border-slate-200 flex items-center justify-between">
+            <span>Use <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold shadow-2xs">↑</kbd> <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold shadow-2xs">↓</kbd> or Hotkeys</span>
+            <span><kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold shadow-2xs">Enter</kbd> Select • <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold shadow-2xs">Esc</kbd> Back</span>
           </div>
         </div>
 
-        {/* Right Side: Authentic Tally Prime Gateway Menu Box */}
-        <div className="w-1/2 flex justify-center items-start pt-1">
-          <div className="w-[380px] border-2 border-[#004b36] rounded shadow-xl bg-white overflow-hidden flex flex-col">
+        {/* Right Side: Executive Gateway Menu Box */}
+        <div className="w-full lg:w-1/2 flex justify-center items-start pt-1">
+          <div className="w-full max-w-[400px] border border-slate-200 rounded-xl shadow-md bg-white overflow-hidden flex flex-col">
             
-            {/* Tally Prime Dark Green Box Header */}
-            <div className="bg-[#004b36] text-amber-300 px-4 py-2 text-center text-[13px] font-bold uppercase tracking-wider shadow-inner flex items-center justify-between">
-              <span className="w-4"></span>
-              <span>{menuTitle}</span>
+            {/* Executive Navy Box Header */}
+            <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white px-4 py-3 text-center text-xs font-bold uppercase tracking-wider flex items-center justify-between">
+              <span className="w-8"></span>
+              <span className="text-amber-300">{menuTitle}</span>
               {menuMode !== 'main' ? (
                 <button 
                   onClick={() => setMenuMode('main')}
-                  className="text-[10px] bg-[#005c43] hover:bg-[#007052] text-white px-1.5 py-0.5 rounded cursor-pointer border border-[#007052]"
+                  className="text-[10px] bg-white/15 hover:bg-white/25 text-white px-2 py-0.5 rounded cursor-pointer border border-white/20"
                   title="Back to Gateway (Esc)"
                 >
                   Esc
                 </button>
               ) : (
-                <span className="w-4"></span>
+                <span className="w-8"></span>
               )}
             </div>
 
             {/* Menu List */}
-            <div className="py-2 bg-[#fcfaef] min-h-[340px] flex flex-col">
+            <div className="py-2 bg-white min-h-[340px] flex flex-col">
               {menuItems.map((item) => {
                 if (item.type === 'header') {
                   return (
                     <div 
                       key={item.id} 
-                      className="px-6 py-1 text-[11px] font-black text-[#004b36] mt-2 first:mt-0 border-b border-emerald-900/10 mb-1 uppercase tracking-widest bg-emerald-100/40"
+                      className="px-6 py-1.5 text-[10px] font-bold text-slate-500 mt-2 first:mt-0 border-y border-slate-100 mb-1 uppercase tracking-widest bg-slate-50"
                     >
                       {item.label}
                     </div>
@@ -334,25 +336,25 @@ export default function Gateway() {
                       if (item.action) item.action();
                       else if (item.path) navigate(item.path);
                     }}
-                    className={`px-8 py-1.5 text-[14px] cursor-pointer transition-colors flex justify-between items-center ${
+                    className={`mx-2 px-5 py-2 rounded-lg text-[13.5px] cursor-pointer transition-all flex justify-between items-center ${
                       isSelected 
-                        ? 'bg-[#ffc107] text-[#002b20] font-black shadow-inner border-y border-amber-500' 
-                        : 'hover:bg-emerald-100/50 text-[#1b2b34] font-medium'
+                        ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold shadow-xs' 
+                        : 'hover:bg-slate-100 text-slate-800 font-medium'
                     }`}
                   >
                     <div>
                       {labelParts.map((char, idx) => (
                         <span 
                           key={idx} 
-                          className={idx === shortcutIndex ? 'text-red-700 font-black underline underline-offset-2' : ''}
+                          className={idx === shortcutIndex ? (isSelected ? 'text-amber-300 font-black underline underline-offset-2' : 'text-blue-600 font-black underline underline-offset-2') : ''}
                         >
                           {char}
                         </span>
                       ))}
                     </div>
                     {item.shortcut && (
-                      <span className={`text-[10px] font-mono px-1 rounded ${isSelected ? 'bg-black/15 text-black font-bold' : 'text-slate-400'}`}>
-                        [{item.shortcut}]
+                      <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${isSelected ? 'bg-white/20 text-white font-bold' : 'bg-slate-100 text-slate-500'}`}>
+                        {item.shortcut}
                       </span>
                     )}
                   </div>
@@ -361,44 +363,44 @@ export default function Gateway() {
             </div>
 
             {/* Bottom Status Bar inside menu box */}
-            <div className="bg-[#003828] text-white/80 px-4 py-1 text-center text-[10px] font-mono border-t border-[#004b36]">
-              {menuMode === 'main' ? 'TallyPrime 4.5 • Gateway' : `TallyPrime 4.5 • ${menuTitle}`}
+            <div className="bg-[#0f2942] text-sky-200 px-4 py-1.5 text-center text-[10px] font-mono border-t border-slate-200">
+              {menuMode === 'main' ? 'Smart Accounting • Executive Gateway' : `Smart Accounting • ${menuTitle}`}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Classic Tally Quit Modal */}
+      {/* Quit Modal */}
       {showQuitModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-2xs flex items-center justify-center z-50">
-          <div className="w-[320px] bg-[#fcfaef] border-2 border-[#004b36] rounded shadow-2xl overflow-hidden font-sans">
-            <div className="bg-[#004b36] text-amber-300 font-bold px-4 py-1.5 text-center text-[13px] uppercase tracking-wide">
-              Quit ?
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-2xs flex items-center justify-center z-50">
+          <div className="w-[340px] bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden font-sans">
+            <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white font-bold px-4 py-2.5 text-center text-xs uppercase tracking-wider">
+              Confirm Exit
             </div>
             <div className="p-6 text-center">
-              <div className="text-[14px] font-bold text-[#1b2b34] mb-6">
-                Do you want to exit TallyPrime?
+              <div className="text-sm font-bold text-slate-800 mb-6">
+                Do you want to sign out of Smart Accounting?
               </div>
-              <div className="flex justify-center gap-4 font-mono text-[13px]">
+              <div className="flex justify-center gap-3 font-mono text-xs">
                 <button
                   onClick={() => auth.signOut()}
-                  className={`px-5 py-1.5 rounded font-bold cursor-pointer border ${
+                  className={`px-5 py-2 rounded-lg font-bold cursor-pointer border transition-colors ${
                     quitSelectedIndex === 0 
-                      ? 'bg-[#ffc107] text-[#002b20] border-amber-600 shadow-xs' 
-                      : 'bg-white text-[#004b36] border-emerald-700 hover:bg-emerald-50'
+                      ? 'bg-rose-600 text-white border-rose-700 shadow-xs' 
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-red-700 underline font-black">Y</span>es
+                  <span className="underline font-black">Y</span>es
                 </button>
                 <button
                   onClick={() => setShowQuitModal(false)}
-                  className={`px-5 py-1.5 rounded font-bold cursor-pointer border ${
+                  className={`px-5 py-2 rounded-lg font-bold cursor-pointer border transition-colors ${
                     quitSelectedIndex === 1 
-                      ? 'bg-[#ffc107] text-[#002b20] border-amber-600 shadow-xs' 
-                      : 'bg-white text-[#004b36] border-emerald-700 hover:bg-emerald-50'
+                      ? 'bg-blue-600 text-white border-blue-700 shadow-xs' 
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  <span className="text-red-700 underline font-black">N</span>o
+                  <span className="underline font-black">N</span>o
                 </button>
               </div>
             </div>
@@ -406,17 +408,17 @@ export default function Gateway() {
         </div>
       )}
 
-      {/* Bottom Tally Prime Quick Function Key Bar */}
-      <div className="bg-[#003828] text-white py-1 px-4 flex items-center justify-between text-[11px] font-mono no-print border-t border-[#004b36]">
-        <div className="flex items-center gap-3">
-          <span className="bg-[#005c43] px-2 py-0.5 rounded cursor-pointer hover:bg-[#007052]" onClick={() => navigate('/company')}>F1: Company</span>
-          <span className="bg-[#005c43] px-2 py-0.5 rounded cursor-pointer hover:bg-[#007052]" onClick={() => navigate('/vouchers')}>F2: Vouchers</span>
-          <span className="bg-[#005c43] px-2 py-0.5 rounded cursor-pointer hover:bg-[#007052]" onClick={() => navigate('/ledgers')}>F3: Masters</span>
-          <span className="bg-[#005c43] px-2 py-0.5 rounded cursor-pointer hover:bg-[#007052]" onClick={() => navigate('/reports')}>F4: Reports</span>
-          <span className="bg-[#005c43] px-2 py-0.5 rounded cursor-pointer hover:bg-[#007052]" onClick={() => navigate('/inventory')}>F5: Stock</span>
+      {/* Bottom Quick Function Key Bar */}
+      <div className="bg-[#0f2942] text-white py-2 px-4 flex items-center justify-between text-[11px] font-mono no-print border-t border-slate-700/60">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="bg-white/10 hover:bg-blue-600 px-2.5 py-1 rounded cursor-pointer transition-colors" onClick={() => navigate('/company')}>F1: Company</span>
+          <span className="bg-white/10 hover:bg-blue-600 px-2.5 py-1 rounded cursor-pointer transition-colors" onClick={() => navigate('/vouchers')}>F2: Vouchers</span>
+          <span className="bg-white/10 hover:bg-blue-600 px-2.5 py-1 rounded cursor-pointer transition-colors" onClick={() => navigate('/ledgers')}>F3: Masters</span>
+          <span className="bg-white/10 hover:bg-blue-600 px-2.5 py-1 rounded cursor-pointer transition-colors" onClick={() => navigate('/reports')}>F4: Reports</span>
+          <span className="bg-white/10 hover:bg-blue-600 px-2.5 py-1 rounded cursor-pointer transition-colors" onClick={() => navigate('/inventory')}>F5: Stock</span>
         </div>
-        <div className="text-amber-300 font-bold">
-          Smart Tally Prime v4.5 • Licensed
+        <div className="text-amber-300 font-bold hidden sm:block">
+          Smart Accounting ERP • Executive
         </div>
       </div>
     </div>
