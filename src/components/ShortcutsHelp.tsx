@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X, Keyboard } from 'lucide-react';
 
 interface ShortcutsHelpProps {
@@ -7,10 +7,23 @@ interface ShortcutsHelpProps {
 }
 
 export default function ShortcutsHelp({ isOpen, onClose }: ShortcutsHelpProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const shortcuts = [
     { key: 'Ctrl + K / Alt + G', description: 'Quick Search (Pages, Parties, Items, Reports)' },
+    { key: 'Alt + M', description: 'Go to Classic Menu (Gateway of Smart Accounting)' },
     { key: 'Alt + C', description: 'Calculator' },
     { key: 'Alt + H', description: 'Keyboard Shortcuts Help' },
     { key: 'Ctrl + A', description: 'Quick Save (Voucher/Ledger)' },
@@ -23,7 +36,7 @@ export default function ShortcutsHelp({ isOpen, onClose }: ShortcutsHelpProps) {
     { key: 'F8', description: 'Sales Voucher' },
     { key: 'F9', description: 'Purchase Voucher' },
     { key: 'Alt + C (in Voucher)', description: 'Quick Create Ledger/Product' },
-    { key: 'Esc', description: 'Close Modal / Cancel' },
+    { key: 'Esc', description: 'Close Modal / Go Back' },
     { key: 'Enter', description: 'Next Field / Save' },
   ];
 

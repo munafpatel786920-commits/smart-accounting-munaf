@@ -29,6 +29,7 @@ export default function MasterSelection() {
       { id: 'scenario', label: 'Scenario', shortcut: 'S', path: mode === 'create' ? '/budgets?tab=scenarios&action=create' : '/budgets?tab=scenarios' },
     ] : []),
     { id: 'inventory', label: 'Inventory Masters', shortcut: '', type: 'header', path: '' },
+    { id: 'stock_group', label: 'Stock Group', shortcut: 'S', path: mode === 'create' ? '/stock-groups?action=create' : '/stock-groups' },
     { id: 'stock_item', label: 'Stock Item', shortcut: 'I', path: mode === 'create' ? '/inventory?action=create' : '/inventory' },
     { id: 'unit', label: 'Unit', shortcut: 'U', path: mode === 'create' ? '/units?mode=create' : '/units' },
     { id: 'godown', label: 'Godown', shortcut: 'O', path: mode === 'create' ? '/godowns?mode=create' : '/godowns' },

@@ -989,6 +989,9 @@ export default function Vouchers() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if ((e.target as HTMLElement)?.closest('[data-easy-picker-dropdown="true"]')) return;
+
       if (isOtherVouchersOpen) {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -1032,6 +1035,7 @@ export default function Vouchers() {
 
       if (isDeleteModalOpen || isQuickLedgerModalOpen || isQuickProductModalOpen || showPrintPreview) {
         if (e.key === 'Escape') {
+          e.preventDefault();
           if (isQuickProductModalOpen && isCreatingUnitInline) {
             setIsCreatingUnitInline(false);
             return;
@@ -1113,7 +1117,12 @@ export default function Vouchers() {
             setViewMode('entry');
           }
         } else if (e.key === 'Escape') {
-          navigate('/');
+          e.preventDefault();
+          if (window.history.length > 1) {
+            navigate(-1);
+          } else {
+            navigate('/');
+          }
         }
         return;
       }
@@ -1359,6 +1368,7 @@ export default function Vouchers() {
         }
 
         if (e.key === 'Escape') {
+          e.preventDefault();
           (activeElement as HTMLElement).blur();
         }
         return;
@@ -1371,7 +1381,12 @@ export default function Vouchers() {
       }
 
       if (e.key === 'Escape') {
-        navigate('/');
+        e.preventDefault();
+        if (window.history.length > 1) {
+          navigate(-1);
+        } else {
+          navigate('/');
+        }
       }
     };
 

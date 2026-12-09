@@ -252,6 +252,7 @@ export interface Product {
   name: string;
   alias?: string;
   group?: string;
+  stockGroup?: string;
   hsnCode?: string;
   unit: string;
   openingStock: number;

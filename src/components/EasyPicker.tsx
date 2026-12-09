@@ -180,6 +180,7 @@ export default function EasyPicker({
         createPortal(
           <div
             ref={dropdownRef}
+            data-easy-picker-dropdown="true"
             style={{
               position: 'fixed',
               top: coords.openUp ? undefined : coords.top,

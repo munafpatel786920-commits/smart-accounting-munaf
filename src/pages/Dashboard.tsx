@@ -122,6 +122,25 @@ export default function Dashboard() {
 
   const COLORS = ['#2563eb', '#059669', '#d97706', '#e11d48', '#7c3aed', '#0d9488'];
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (selectedSummaryVoucher) {
+        e.preventDefault();
+        setSelectedSummaryVoucher(null);
+      } else if (selectedSummaryProduct) {
+        e.preventDefault();
+        setSelectedSummaryProduct(null);
+      } else if (activeDetailModal) {
+        e.preventDefault();
+        setActiveDetailModal(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
+  }, [selectedSummaryVoucher, selectedSummaryProduct, activeDetailModal]);
+
   const ledgerBalances = React.useMemo(() => {
     return calculateLedgerBalances(ledgers, vouchers);
   }, [ledgers, vouchers]);

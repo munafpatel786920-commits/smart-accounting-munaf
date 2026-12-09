@@ -24,6 +24,17 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
   const [voucherTypeFilter, setVoucherTypeFilter] = useState<string>('ALL');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose]);
   
   // Fetch vouchers, ledgers and godowns for calculations
   useEffect(() => {

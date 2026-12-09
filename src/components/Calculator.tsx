@@ -82,7 +82,10 @@ export default function Calculator({ isOpen, onClose }: CalculatorProps) {
         e.preventDefault();
         calculate();
       }
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
       if (e.key === 'Backspace') backspace();
       if (e.key === 'c' || e.key === 'C') clear();
     };

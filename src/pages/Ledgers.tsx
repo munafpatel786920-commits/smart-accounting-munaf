@@ -157,9 +157,12 @@ export default function Ledgers() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+
       // If modal is open, handle modal shortcuts
       if (isModalOpen) {
         if (e.key === 'Escape') {
+          e.preventDefault();
           setIsModalOpen(false);
           return;
         }
@@ -195,13 +198,17 @@ export default function Ledgers() {
 
       // If delete modal is open
       if (deletingLedger) {
-        if (e.key === 'Escape') setDeletingLedger(null);
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setDeletingLedger(null);
+        }
         return;
       }
 
       // Main list shortcuts
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         if (e.key === 'Escape') {
+          e.preventDefault();
           (e.target as HTMLElement).blur();
         }
         return;
@@ -218,7 +225,12 @@ export default function Ledgers() {
           handleEdit(filteredLedgers[selectedIndex]);
         }
       } else if (e.key === 'Escape') {
-        navigate('/masters');
+        e.preventDefault();
+        if (window.history.length > 1) {
+          navigate(-1);
+        } else {
+          navigate('/');
+        }
       } else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.altKey) {
         setEditingId(null);
         setFormData(getDefaultLedgerForm());
@@ -226,8 +238,8 @@ export default function Ledgers() {
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
   }, [isModalOpen, deletingLedger, selectedIndex, filteredLedgers, navigate]);
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {

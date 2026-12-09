@@ -322,7 +322,28 @@ export default function Reports() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        window.history.back();
+        if (document.querySelector('[data-global-modal="true"]')) return;
+        if (selectedSummaryVoucher) {
+          e.preventDefault();
+          setSelectedSummaryVoucher(null);
+          return;
+        }
+        if (isDeleteModalOpen) {
+          e.preventDefault();
+          setIsDeleteModalOpen(false);
+          return;
+        }
+        if (isAiModalOpen) {
+          e.preventDefault();
+          setIsAiModalOpen(false);
+          return;
+        }
+        e.preventDefault();
+        if (window.history.length > 1) {
+          window.history.back();
+        } else {
+          window.location.href = '/';
+        }
         return;
       }
 
@@ -354,9 +375,9 @@ export default function Reports() {
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [reportType, vouchers, products, dateRange, selectedLedgerId]);
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
+  }, [reportType, vouchers, products, dateRange, selectedLedgerId, selectedSummaryVoucher, isDeleteModalOpen, isAiModalOpen]);
 
   const calculatedProductStocks = React.useMemo(
     () => calculateProductStocks(products, vouchers, godowns),

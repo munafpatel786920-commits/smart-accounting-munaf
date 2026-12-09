@@ -69,8 +69,8 @@ export default function GoToModal({ isOpen, onClose }: GoToModalProps) {
     { id: 'act_item', label: 'Add Stock Item (Product)', subLabel: 'Create inventory item', path: '/inventory?action=create', icon: PackagePlus, category: 'Quick Action' },
 
     // Core Pages & Reports
-    { id: 'dash', label: 'Dashboard Overview', path: '/', icon: LayoutDashboard, category: 'Pages' },
-    { id: 'gateway', label: 'Executive Gateway Menu', path: '/gateway', icon: LayoutDashboard, category: 'Pages' },
+    { id: 'gateway', label: 'Gateway of Smart Accounting (Classic Menu)', path: '/', icon: LayoutDashboard, category: 'Pages' },
+    { id: 'dash', label: 'Dashboard Overview', path: '/dashboard', icon: LayoutDashboard, category: 'Pages' },
     { id: 'vouchers', label: 'All Vouchers & Day Book', path: '/vouchers', icon: FileText, category: 'Transactions' },
     { id: 'daybook', label: 'Day Book Report', path: '/reports?type=DAYBOOK', icon: FileText, category: 'Reports' },
     { id: 'ledgers', label: 'Parties & Ledgers', path: '/ledgers', icon: BookOpen, category: 'Masters' },

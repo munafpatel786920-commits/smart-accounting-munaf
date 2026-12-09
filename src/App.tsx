@@ -18,6 +18,7 @@ import Settings from './pages/Settings';
 import CompanyManagement from './pages/CompanyManagement';
 import Payroll from './pages/Payroll';
 import BudgetsScenarios from './pages/BudgetsScenarios';
+import StockGroups from './pages/StockGroups';
 import Login from './pages/Login';
 import SuperAdminPanel from './components/SuperAdminPanel';
 import { CompanyProvider, useCompany } from './contexts/CompanyContext';
@@ -396,7 +397,7 @@ function AppContent() {
             )
           }
         >
-          <Route index element={<Dashboard />} />
+          <Route index element={<Gateway />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="gateway" element={<Gateway />} />
           <Route path="masters" element={<MasterSelection />} />
@@ -410,6 +411,7 @@ function AppContent() {
           <Route path="reports" element={<Reports />} />
           <Route path="settings" element={<Settings />} />
           <Route path="company" element={<CompanyManagement />} />
+          <Route path="stock-groups" element={<StockGroups />} />
           <Route path="payroll" element={<Payroll />} />
           <Route path="budgets" element={<BudgetsScenarios />} />
         </Route>

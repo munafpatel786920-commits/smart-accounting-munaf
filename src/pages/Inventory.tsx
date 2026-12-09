@@ -31,10 +31,16 @@ export default function Inventory() {
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [godowns, setGodowns] = useState<Godown[]>([]);
   const [units, setUnits] = useState<UnitMaster[]>([]);
+  const [stockGroups, setStockGroups] = useState<any[]>([]);
   const [isCreatingUnitInline, setIsCreatingUnitInline] = useState(false);
   const [newUnitData, setNewUnitData] = useState({ symbol: '', formalName: '', decimalPlaces: 0 });
   const [savingNewUnit, setSavingNewUnit] = useState(false);
   const newUnitSymbolRef = useRef<HTMLInputElement>(null);
+
+  const [isCreatingStockGroupInline, setIsCreatingStockGroupInline] = useState(false);
+  const [newStockGroupName, setNewStockGroupName] = useState('');
+  const [savingNewStockGroup, setSavingNewStockGroup] = useState(false);
+  const newStockGroupRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -84,8 +90,11 @@ export default function Inventory() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+
       if (isModalOpen) {
         if (e.key === 'Escape') {
+          e.preventDefault();
           if (isCreatingUnitInline) {
             setIsCreatingUnitInline(false);
             return;
@@ -127,12 +136,18 @@ export default function Inventory() {
       }
 
       if (deletingProduct) {
-        if (e.key === 'Escape') setDeletingProduct(null);
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setDeletingProduct(null);
+        }
         return;
       }
 
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        if (e.key === 'Escape') (e.target as HTMLElement).blur();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          (e.target as HTMLElement).blur();
+        }
         return;
       }
 
@@ -147,7 +162,12 @@ export default function Inventory() {
           handleEdit(filteredProducts[selectedIndex]);
         }
       } else if (e.key === 'Escape') {
-        navigate('/masters');
+        e.preventDefault();
+        if (window.history.length > 1) {
+          navigate(-1);
+        } else {
+          navigate('/');
+        }
       } else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.altKey) {
         setEditingId(null);
         setFormData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18 });
@@ -155,8 +175,8 @@ export default function Inventory() {
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
   }, [isModalOpen, isCreatingUnitInline, deletingProduct, selectedIndex, filteredProducts, navigate]);
   
   useEffect(() => {
@@ -256,11 +276,19 @@ export default function Inventory() {
       () => {}
     );
 
+    const unsubSG = dataService.onSnapshotCollection<any>(
+      'stockGroups',
+      conditions,
+      (fetchedSG) => setStockGroups(fetchedSG || []),
+      () => {}
+    );
+
     return () => {
       unsubscribe();
       unsubV();
       unsubG();
       unsubU();
+      unsubSG();
     };
   }, [activeCompany?.id]);
 
@@ -317,6 +345,43 @@ export default function Inventory() {
       toast.error('Failed to create unit');
     } finally {
       setSavingNewUnit(false);
+    }
+  };
+
+  const handleCreateInlineStockGroup = async () => {
+    const groupName = newStockGroupName.trim();
+    if (!groupName) {
+      toast.error('Stock group name likhein (e.g. Electronics)');
+      newStockGroupRef.current?.focus();
+      return;
+    }
+    if (!activeCompany?.id) return;
+
+    setSavingNewStockGroup(true);
+    try {
+      const uid = auth.currentUser?.uid || 'user';
+      const payload = {
+        name: groupName,
+        parentGroup: 'Primary',
+        companyId: activeCompany.id,
+        createdBy: uid,
+        createdAt: new Date().toISOString()
+      };
+      const res = await dataService.addDocument('stockGroups', payload);
+      const createdGroup = { ...payload, id: res.id };
+      setStockGroups(prev => {
+        const exists = prev.some((g: any) => g.id === res.id || g.name.trim().toLowerCase() === groupName.toLowerCase());
+        return exists ? prev : [...prev, createdGroup];
+      });
+      setFormData(prev => ({ ...prev, stockGroup: createdGroup.name }));
+      setIsCreatingStockGroupInline(false);
+      setNewStockGroupName('');
+      toast.success(`Stock Group "${createdGroup.name}" created and selected!`);
+    } catch (err: any) {
+      console.error('Error creating stock group inline:', err);
+      toast.error('Failed to create stock group: ' + err.message);
+    } finally {
+      setSavingNewStockGroup(false);
     }
   };
 
@@ -745,6 +810,75 @@ export default function Inventory() {
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-800">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-700">Stock Group</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCreatingStockGroupInline(prev => !prev);
+                      setTimeout(() => newStockGroupRef.current?.focus(), 60);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded transition-colors cursor-pointer"
+                  >
+                    <Plus size={12} />
+                    <span>{isCreatingStockGroupInline ? 'Close' : 'New Stock Group'}</span>
+                  </button>
+                </div>
+                <select
+                  value={formData.stockGroup || 'Primary'}
+                  onChange={(e) => setFormData({ ...formData, stockGroup: e.target.value })}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                >
+                  <option value="Primary">Primary</option>
+                  {stockGroups.map((sg: any) => (
+                    <option key={sg.id || sg.name} value={sg.name}>{sg.name}</option>
+                  ))}
+                </select>
+              </div>
+              {isCreatingStockGroupInline && (
+                <div
+                  data-inline-stockgroup-panel
+                  className="md:col-span-2 bg-blue-50/70 border border-blue-200 rounded-lg p-3 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-blue-950">Create New Stock Group (Direct Add)</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatingStockGroupInline(false)}
+                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={newStockGroupRef}
+                      type="text"
+                      placeholder="e.g. Electronics, Garments, Hardware"
+                      value={newStockGroupName}
+                      onChange={(e) => setNewStockGroupName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleCreateInlineStockGroup();
+                        }
+                      }}
+                      className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold outline-none focus:border-blue-600"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingNewStockGroup}
+                      onClick={handleCreateInlineStockGroup}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      <Check size={13} />
+                      <span>{savingNewStockGroup ? 'Saving...' : 'Save & Select Group'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">{t('product_name')}</label>
                 <input

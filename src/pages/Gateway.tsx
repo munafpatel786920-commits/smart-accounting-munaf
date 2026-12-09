@@ -4,6 +4,7 @@ import { auth } from '../firebase';
 import { useCompany } from '../contexts/CompanyContext';
 import { dataService } from '../services/dataService';
 import { format } from 'date-fns';
+import { Building2, LayoutGrid } from 'lucide-react';
 import { getCountryTaxInfo } from '../constants';
 
 interface MenuItem {
@@ -91,6 +92,7 @@ export default function Gateway() {
               { id: 'scenario', label: 'Scenario', shortcut: 'S', path: '/budgets?tab=scenarios&action=create' },
             ] : []),
             { id: 'h_inv', label: 'INVENTORY MASTERS', shortcut: '', type: 'header' },
+            { id: 'stock_group', label: 'Stock Group', shortcut: 'S', path: '/stock-groups?action=create' },
             { id: 'stock_item', label: 'Stock Item', shortcut: 'I', path: '/inventory?action=create' },
             { id: 'unit', label: 'Unit', shortcut: 'U', path: '/units?mode=create' },
             { id: 'godown', label: 'Godown', shortcut: 'O', path: '/godowns?mode=create' },
@@ -112,6 +114,7 @@ export default function Gateway() {
               { id: 'scenario_alter', label: 'Scenario', shortcut: 'S', path: '/budgets?tab=scenarios' },
             ] : []),
             { id: 'h_inv', label: 'INVENTORY MASTERS', shortcut: '', type: 'header' },
+            { id: 'stock_group_alter', label: 'Stock Group', shortcut: 'S', path: '/stock-groups' },
             { id: 'item_alter', label: 'Stock Item', shortcut: 'I', path: '/inventory' },
             { id: 'unit_alter', label: 'Unit', shortcut: 'U', path: '/units' },
             { id: 'godown_alter', label: 'Godown', shortcut: 'O', path: '/godowns' },
@@ -146,7 +149,7 @@ export default function Gateway() {
       case 'main':
       default:
         return {
-          title: 'Gateway of Tally',
+          title: 'Gateway of Smart Accounting',
           items: [
             { id: 'masters', label: 'MASTERS', shortcut: '', type: 'header' },
             { id: 'create', label: 'Create', shortcut: 'C', action: () => { setMenuMode('create'); setSelectedIndex(0); } },
@@ -159,6 +162,8 @@ export default function Gateway() {
             
             { id: 'utilities', label: 'UTILITIES', shortcut: '', type: 'header' },
             { id: 'banking', label: 'Banking', shortcut: 'N', path: '/reports?type=BRS' },
+            ...(activeCompany?.enablePayroll ? [{ id: 'payroll', label: 'Payroll', shortcut: 'Y', path: '/payroll' }] : []),
+            { id: 'settings', label: 'Settings & Features', shortcut: 'T', path: '/settings' },
             
             { id: 'reports', label: 'REPORTS', shortcut: '', type: 'header' },
             { id: 'balance', label: 'Balance Sheet', shortcut: 'B', path: '/reports?type=BS' },
@@ -166,6 +171,9 @@ export default function Gateway() {
             { id: 'stock', label: 'Stock Summary', shortcut: 'S', path: '/reports?type=STOCK' },
             { id: 'ratio', label: 'Ratio Analysis', shortcut: 'R', path: '/reports?type=RATIO_ANALYSIS' },
             { id: 'display', label: 'Display More Reports', shortcut: 'D', action: () => { setMenuMode('display'); setSelectedIndex(0); } },
+
+            { id: 'overview', label: 'ANALYTICS & DASHBOARD', shortcut: '', type: 'header' },
+            { id: 'dashboard', label: 'Dashboard', shortcut: 'O', path: '/dashboard' },
             
             { id: 'exit', label: 'QUIT', shortcut: '', type: 'header' },
             { id: 'quit', label: 'Quit', shortcut: 'Q', action: () => setShowQuitModal(true) },
@@ -180,6 +188,10 @@ export default function Gateway() {
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+      const activeTag = (document.activeElement as HTMLElement | null)?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') return;
+
       // If Quit Modal is open
       if (showQuitModal) {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -194,6 +206,8 @@ export default function Gateway() {
         }
         return;
       }
+
+      if (document.querySelector('[data-global-modal="true"]')) return;
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -237,10 +251,10 @@ export default function Gateway() {
     <div 
       ref={containerRef}
       tabIndex={0}
-      className="h-full flex flex-col bg-[#e8eef5] overflow-hidden outline-none font-sans text-slate-800 select-none"
+      className="min-h-full flex flex-col bg-[#e8eef5] outline-none font-sans text-slate-800 select-none"
     >
       {/* Workspace Area */}
-      <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto p-6 gap-6">
+      <div className="flex-1 flex flex-col lg:flex-row gap-6 items-stretch">
         
         {/* Left Side: Current Period, Date & Company Details */}
         <div className="w-full lg:w-1/2 bg-white rounded-xl border border-slate-200/80 shadow-sm p-6 flex flex-col justify-between">
@@ -267,13 +281,13 @@ export default function Gateway() {
             </div>
             
             <div className="flex justify-between items-center py-3 px-4 rounded-b-lg bg-slate-50 border border-t-0 border-slate-200">
-              <div className="flex items-center gap-2.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
-                <span className="text-[15px] font-bold text-[#0f2942] tracking-tight">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Building2 size={16} className="text-[#0f2942] shrink-0" />
+                <span className="text-[15px] font-bold text-[#0f2942] tracking-tight truncate">
                   {activeCompany?.name || 'Smart Accounting System'}
                 </span>
               </div>
-              <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md tabular-nums">
+              <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md tabular-nums shrink-0">
                 {lastEntryDate}
               </span>
             </div>
@@ -376,9 +390,19 @@ export default function Gateway() {
               })}
             </div>
 
-            {/* Bottom Status Bar inside menu box */}
-            <div className="bg-[#0f2942] text-sky-200 px-4 py-1.5 text-center text-[10px] font-mono border-t border-slate-200">
-              {menuMode === 'main' ? 'Smart Accounting • Executive Gateway' : `Smart Accounting • ${menuTitle}`}
+            {/* Bottom Quick Dashboard Action inside menu box */}
+            <div className="bg-[#0f2942] px-4 py-2.5 border-t border-slate-200 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-sky-200 truncate">
+                {menuMode === 'main' ? 'Smart Accounting · Classic Menu' : `Classic Menu · ${menuTitle}`}
+              </span>
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard')}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <LayoutGrid size={12} />
+                <span>Dashboard</span>
+              </button>
             </div>
           </div>
         </div>
@@ -421,20 +445,6 @@ export default function Gateway() {
           </div>
         </div>
       )}
-
-      {/* Bottom Quick Function Key Bar */}
-      <div className="bg-[#0f2942] text-white py-2 px-4 flex items-center justify-between text-[11px] font-mono no-print border-t border-slate-700/60">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="bg-white/10 hover:bg-blue-600 px-2.5 py-1 rounded cursor-pointer transition-colors" onClick={() => navigate('/company')}>F1: Company</span>
-          <span className="bg-white/10 hover:bg-blue-600 px-2.5 py-1 rounded cursor-pointer transition-colors" onClick={() => navigate('/vouchers')}>F2: Vouchers</span>
-          <span className="bg-white/10 hover:bg-blue-600 px-2.5 py-1 rounded cursor-pointer transition-colors" onClick={() => navigate('/ledgers')}>F3: Masters</span>
-          <span className="bg-white/10 hover:bg-blue-600 px-2.5 py-1 rounded cursor-pointer transition-colors" onClick={() => navigate('/reports')}>F4: Reports</span>
-          <span className="bg-white/10 hover:bg-blue-600 px-2.5 py-1 rounded cursor-pointer transition-colors" onClick={() => navigate('/inventory')}>F5: Stock</span>
-        </div>
-        <div className="text-amber-300 font-bold hidden sm:block">
-          Smart Accounting ERP • Executive
-        </div>
-      </div>
     </div>
   );
 }
