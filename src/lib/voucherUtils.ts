@@ -1,6 +1,16 @@
 import { doc, updateDoc, increment, Firestore, DocumentReference } from 'firebase/firestore';
-import { Voucher, Ledger, Product } from '../types';
+import { Voucher, Ledger, Product, Budget, BudgetAllocation, Scenario, GroupMaster } from '../types';
 import { getGroupCategory } from '../constants';
+
+export const isNonPostingVoucher = (v: Partial<Voucher>): boolean => {
+  return (
+    v.status === 'Optional' ||
+    v.status === 'Cancelled' ||
+    v.status === 'Memorandum' ||
+    v.type === 'Memorandum' ||
+    v.type === 'Reversing Journal'
+  );
+};
 
 const safeUpdateDoc = async (docRef: DocumentReference, data: any) => {
   try {
@@ -31,7 +41,7 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
 
   // Apply vouchers
   vouchers.forEach(v => {
-    if (v.status === 'Optional' || v.status === 'Cancelled') return;
+    if (isNonPostingVoucher(v)) return;
     const total = Number(v.totalAmount) || Number(v.amount) || 0;
     
     if (v.mode === 'Double Entry') {
@@ -65,7 +75,7 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
               itemBalanceChange = item.amount;
             } else if (v.type === 'Receipt' || v.type === 'Contra') {
               itemBalanceChange = -item.amount;
-            } else if (v.type === 'Journal') {
+            } else if (v.type === 'Journal' || v.type === 'Memorandum' || v.type === 'Reversing Journal') {
               itemBalanceChange = item.amount;
             }
             balances[item.ledgerId] += itemBalanceChange;
@@ -201,7 +211,7 @@ export const calculateGodownStock = (
   );
 
   sortedVouchers.forEach(v => {
-    if (v.status === 'Optional' || v.status === 'Cancelled') return;
+    if (isNonPostingVoucher(v)) return;
     
     const type = (v.type || '').trim();
     if (type === 'Manufacturing Journal') {
@@ -272,7 +282,7 @@ export const calculateProductStocks = (
 
   // Apply vouchers chronologically per godown
   sortedVouchers.forEach(v => {
-    if (v.status === 'Optional' || v.status === 'Cancelled') return;
+    if (isNonPostingVoucher(v)) return;
     
     const type = (v.type || '').trim();
     if (type === 'Manufacturing Journal') {
@@ -326,8 +336,8 @@ export const calculateProductStocks = (
 };
 
 export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, multiplier: number = 1) => {
-  if (voucher.status === 'Optional' || voucher.status === 'Cancelled') {
-    console.log(`Balance update skipped for voucher ${voucher.id} with status ${voucher.status}`);
+  if (isNonPostingVoucher(voucher)) {
+    console.log(`Balance update skipped for voucher ${voucher.id} with type/status ${voucher.type}/${voucher.status}`);
     return;
   }
   const total = Number(voucher.totalAmount) || 0;
@@ -554,4 +564,244 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
     console.error('Error updating balances:', error);
     throw error;
   }
+};
+
+export interface BudgetVarianceRow {
+  scope: 'Group' | 'Ledger' | 'Cost Centre';
+  targetId?: string;
+  targetName: string;
+  allocationType: 'Closing Balance' | 'On Nett Transactions';
+  budgetAmount: number;
+  actualAmount: number;
+  varianceAmount: number;
+  utilizationPercent: number;
+  nature: 'Assets' | 'Liabilities' | 'Income' | 'Expenses' | 'Neutral';
+  statusLabel: 'Under Budget' | 'Near Limit' | 'Over Budget' | 'Target Met' | 'Shortfall';
+}
+
+export const calculateNettTransactionsByLedger = (
+  ledgers: Ledger[],
+  vouchers: Voucher[],
+  fromDate: string,
+  toDate: string
+): Record<string, number> => {
+  const zeroLedgers = ledgers.map(l => ({ ...l, openingBalance: 0 }));
+  const filteredVouchers = vouchers.filter(v => {
+    if (isNonPostingVoucher(v)) return false;
+    if (fromDate && (v.date || '') < fromDate) return false;
+    if (toDate && (v.date || '') > toDate) return false;
+    return true;
+  });
+  return calculateLedgerBalances(zeroLedgers, filteredVouchers);
+};
+
+export const calculateBudgetVarianceRows = (
+  budget: Budget,
+  ledgers: Ledger[],
+  vouchers: Voucher[],
+  costCenters: { id?: string; name: string }[] = [],
+  customGroups: GroupMaster[] = []
+): BudgetVarianceRow[] => {
+  const closingVouchers = vouchers.filter(v => !budget.periodTo || (v.date || '') <= budget.periodTo);
+  const closingBalances = calculateLedgerBalances(ledgers, closingVouchers);
+  const nettTransactions = calculateNettTransactionsByLedger(ledgers, vouchers, budget.periodFrom, budget.periodTo);
+
+  const normalizeNaturalMagnitude = (rawSigned: number, groupName: string): { value: number; nature: 'Assets' | 'Liabilities' | 'Income' | 'Expenses' | 'Neutral' } => {
+    const cat = getGroupCategory(groupName);
+    if (cat === 'Liabilities' || cat === 'Income') {
+      return { value: -rawSigned, nature: cat };
+    }
+    if (cat === 'Assets' || cat === 'Expenses') {
+      return { value: rawSigned, nature: cat };
+    }
+    return { value: Math.abs(rawSigned), nature: 'Neutral' };
+  };
+
+  const resolveMatchingGroupNames = (targetGroup: string): Set<string> => {
+    const result = new Set<string>([targetGroup.toLowerCase()]);
+    let added = true;
+    while (added) {
+      added = false;
+      customGroups.forEach(g => {
+        if (g.parentGroup && result.has(g.parentGroup.toLowerCase()) && !result.has(g.name.toLowerCase())) {
+          result.add(g.name.toLowerCase());
+          added = true;
+        }
+      });
+    }
+    return result;
+  };
+
+  const computeStatus = (
+    budgetAmt: number,
+    actualAmt: number,
+    nature: BudgetVarianceRow['nature']
+  ): { variance: number; utilPct: number; status: BudgetVarianceRow['statusLabel'] } => {
+    const utilPct = budgetAmt > 0 ? (actualAmt / budgetAmt) * 100 : (actualAmt > 0 ? 100 : 0);
+    if (nature === 'Income') {
+      const variance = actualAmt - budgetAmt;
+      const status: BudgetVarianceRow['statusLabel'] = actualAmt >= budgetAmt ? 'Target Met' : 'Shortfall';
+      return { variance, utilPct, status };
+    }
+    const variance = budgetAmt - actualAmt;
+    let status: BudgetVarianceRow['statusLabel'] = 'Under Budget';
+    if (actualAmt > budgetAmt) {
+      status = 'Over Budget';
+    } else if (budgetAmt > 0 && actualAmt >= budgetAmt * 0.85) {
+      status = 'Near Limit';
+    }
+    return { variance, utilPct, status };
+  };
+
+  const rows: BudgetVarianceRow[] = [];
+
+  (budget.groupAllocations || []).forEach((alloc: BudgetAllocation) => {
+    const groupSet = resolveMatchingGroupNames(alloc.targetName);
+    const matchingLedgers = ledgers.filter(l => groupSet.has((l.group || '').toLowerCase()));
+    const sourceMap = alloc.type === 'Closing Balance' ? closingBalances : nettTransactions;
+    const rawSigned = matchingLedgers.reduce((sum, l) => sum + (sourceMap[l.id!] || 0), 0);
+    const { value: actualAmount, nature } = normalizeNaturalMagnitude(rawSigned, alloc.targetName);
+    const budgetAmount = Number(alloc.amount) || 0;
+    const { variance, utilPct, status } = computeStatus(budgetAmount, actualAmount, nature);
+    rows.push({
+      scope: 'Group',
+      targetName: alloc.targetName,
+      allocationType: alloc.type,
+      budgetAmount,
+      actualAmount,
+      varianceAmount: variance,
+      utilizationPercent: utilPct,
+      nature,
+      statusLabel: status
+    });
+  });
+
+  (budget.ledgerAllocations || []).forEach((alloc: BudgetAllocation) => {
+    const ledger = ledgers.find(l => l.id === alloc.targetId || l.name.toLowerCase() === alloc.targetName.toLowerCase());
+    const sourceMap = alloc.type === 'Closing Balance' ? closingBalances : nettTransactions;
+    const rawSigned = ledger?.id ? (sourceMap[ledger.id] || 0) : 0;
+    const { value: actualAmount, nature } = normalizeNaturalMagnitude(rawSigned, ledger?.group || '');
+    const budgetAmount = Number(alloc.amount) || 0;
+    const { variance, utilPct, status } = computeStatus(budgetAmount, actualAmount, nature);
+    rows.push({
+      scope: 'Ledger',
+      targetId: ledger?.id || alloc.targetId,
+      targetName: ledger?.name || alloc.targetName,
+      allocationType: alloc.type,
+      budgetAmount,
+      actualAmount,
+      varianceAmount: variance,
+      utilizationPercent: utilPct,
+      nature,
+      statusLabel: status
+    });
+  });
+
+  (budget.costCenterAllocations || []).forEach((alloc: BudgetAllocation) => {
+    const cc = costCenters.find(c => c.id === alloc.targetId || c.name.toLowerCase() === alloc.targetName.toLowerCase());
+    const ccId = cc?.id || alloc.targetId;
+    let actualAmount = 0;
+    vouchers.forEach(v => {
+      if (isNonPostingVoucher(v)) return;
+      if (alloc.type === 'On Nett Transactions') {
+        if (budget.periodFrom && (v.date || '') < budget.periodFrom) return;
+        if (budget.periodTo && (v.date || '') > budget.periodTo) return;
+      } else {
+        if (budget.periodTo && (v.date || '') > budget.periodTo) return;
+      }
+      (v.items || []).forEach(item => {
+        (item.costCenterAllocations || []).forEach(cca => {
+          if (cca.costCenterId === ccId) {
+            actualAmount += Number(cca.amount) || 0;
+          }
+        });
+      });
+    });
+    const budgetAmount = Number(alloc.amount) || 0;
+    const { variance, utilPct, status } = computeStatus(budgetAmount, actualAmount, 'Expenses');
+    rows.push({
+      scope: 'Cost Centre',
+      targetId: ccId,
+      targetName: cc?.name || alloc.targetName,
+      allocationType: alloc.type,
+      budgetAmount,
+      actualAmount,
+      varianceAmount: variance,
+      utilizationPercent: utilPct,
+      nature: 'Expenses',
+      statusLabel: status
+    });
+  });
+
+  return rows;
+};
+
+export const getScenarioEffectiveVouchers = (
+  vouchers: Voucher[],
+  scenario: Scenario
+): Voucher[] => {
+  const includeSet = new Set(scenario.includeVoucherTypes || []);
+  const excludeSet = new Set(scenario.excludeVoucherTypes || []);
+
+  const result: Voucher[] = [];
+
+  vouchers.forEach(v => {
+    if (v.status === 'Cancelled') return;
+
+    const status = v.status || 'Regular';
+    const type = v.type;
+
+    if (excludeSet.has(type) || excludeSet.has(status)) return;
+
+    const isProvisional =
+      status === 'Optional' ||
+      status === 'Post-Dated' ||
+      status === 'Memorandum' ||
+      type === 'Memorandum' ||
+      type === 'Reversing Journal' ||
+      type === 'Sales Order' ||
+      type === 'Purchase Order';
+
+    let shouldInclude = false;
+
+    if (!isProvisional) {
+      shouldInclude = scenario.includeActuals !== false;
+    } else {
+      if (
+        (status === 'Optional' && includeSet.has('Optional')) ||
+        (status === 'Post-Dated' && includeSet.has('Post-Dated')) ||
+        ((status === 'Memorandum' || type === 'Memorandum') && includeSet.has('Memorandum')) ||
+        (type === 'Reversing Journal' && includeSet.has('Reversing Journal')) ||
+        (type === 'Sales Order' && includeSet.has('Sales Order')) ||
+        (type === 'Purchase Order' && includeSet.has('Purchase Order')) ||
+        includeSet.has(type)
+      ) {
+        shouldInclude = true;
+      }
+    }
+
+    if (!shouldInclude) return;
+
+    // Normalize provisional voucher to Regular accounting effect for projection
+    let projectedType = v.type;
+    if (type === 'Sales Order') projectedType = 'Sales';
+    else if (type === 'Purchase Order') projectedType = 'Purchase';
+
+    result.push({
+      ...v,
+      type: projectedType,
+      status: 'Regular'
+    });
+  });
+
+  return result;
+};
+
+export const calculateScenarioLedgerBalances = (
+  ledgers: Ledger[],
+  vouchers: Voucher[],
+  scenario: Scenario
+): Record<string, number> => {
+  const effectiveVouchers = getScenarioEffectiveVouchers(vouchers, scenario);
+  return calculateLedgerBalances(ledgers, effectiveVouchers);
 };

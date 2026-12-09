@@ -26,6 +26,7 @@ export interface Ledger {
   email?: string;
   billByBill?: boolean;
   creditPeriod?: number;
+  creditLimit?: number;
   checkCreditDays?: boolean;
   bankDetailsProvided?: boolean;
   bankAccountNumber?: string;
@@ -102,6 +103,43 @@ export interface Godown {
   createdAt: string;
 }
 
+export interface BudgetAllocation {
+  targetId?: string;
+  targetName: string;
+  type: 'Closing Balance' | 'On Nett Transactions';
+  amount: number;
+}
+
+export interface Budget {
+  id?: string;
+  name: string;
+  periodFrom: string;
+  periodTo: string;
+  parentBudgetId?: string;
+  groupAllocations: BudgetAllocation[];
+  ledgerAllocations: BudgetAllocation[];
+  costCenterAllocations?: BudgetAllocation[];
+  notes?: string;
+  companyId: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface Scenario {
+  id?: string;
+  name: string;
+  includeActuals: boolean;
+  excludeForexGainLoss?: boolean;
+  includeVoucherTypes: string[];
+  excludeVoucherTypes: string[];
+  notes?: string;
+  companyId: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface VoucherItem {
   productId?: string;
   ledgerId?: string; // For Normal mode (multiple particulars)
@@ -124,7 +162,7 @@ export interface VoucherItem {
 
 export interface Voucher {
   id?: string;
-  type: 'Sales' | 'Purchase' | 'Payment' | 'Receipt' | 'Journal' | 'Contra' | 'Credit Note' | 'Debit Note' | 'Stock Journal' | 'Sales Order' | 'Purchase Order' | 'Delivery Note' | 'Receipt Note' | 'Rejection In' | 'Rejection Out' | 'Manufacturing Journal' | 'Physical Stock';
+  type: 'Sales' | 'Purchase' | 'Payment' | 'Receipt' | 'Journal' | 'Contra' | 'Credit Note' | 'Debit Note' | 'Stock Journal' | 'Sales Order' | 'Purchase Order' | 'Delivery Note' | 'Receipt Note' | 'Rejection In' | 'Rejection Out' | 'Manufacturing Journal' | 'Physical Stock' | 'Memorandum' | 'Reversing Journal';
   mode: 'Normal' | 'Invoice' | 'Double Entry';
   date: string;
   voucherNumber: string;
@@ -150,7 +188,7 @@ export interface Voucher {
   serviceTaxAmount?: number;
   totalAmount : number;
   narration: string;
-  status?: 'Regular' | 'Optional' | 'Post-Dated' | 'Cancelled';
+  status?: 'Regular' | 'Optional' | 'Post-Dated' | 'Memorandum' | 'Cancelled';
   items?: VoucherItem[];
   isInterState?: boolean;
   useSeparateQtyColumns?: boolean;
@@ -256,6 +294,7 @@ export interface Company {
   enablePayroll?: boolean;
   enablePosInvoice?: boolean;
   enableBOM?: boolean;
+  enableBudgetsAndScenarios?: boolean;
   useSecurity?: boolean;
   securityUsername?: string;
   securityPassword?: string;

@@ -354,6 +354,39 @@ export class LocalSqliteService implements IDataService {
         raw_json TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS units (
+        id TEXT PRIMARY KEY,
+        symbol TEXT,
+        formalName TEXT,
+        uqc TEXT,
+        decimalPlaces INTEGER,
+        companyId TEXT,
+        createdBy TEXT,
+        createdAt TEXT,
+        raw_json TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS budgets (
+        id TEXT PRIMARY KEY,
+        name TEXT,
+        periodFrom TEXT,
+        periodTo TEXT,
+        companyId TEXT,
+        createdBy TEXT,
+        createdAt TEXT,
+        raw_json TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS scenarios (
+        id TEXT PRIMARY KEY,
+        name TEXT,
+        includeActuals INTEGER,
+        companyId TEXT,
+        createdBy TEXT,
+        createdAt TEXT,
+        raw_json TEXT
+      );
+
       CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT,

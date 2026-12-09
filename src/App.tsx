@@ -17,6 +17,7 @@ import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 import CompanyManagement from './pages/CompanyManagement';
 import Payroll from './pages/Payroll';
+import BudgetsScenarios from './pages/BudgetsScenarios';
 import Login from './pages/Login';
 import SuperAdminPanel from './components/SuperAdminPanel';
 import { CompanyProvider, useCompany } from './contexts/CompanyContext';
@@ -410,6 +411,7 @@ function AppContent() {
           <Route path="settings" element={<Settings />} />
           <Route path="company" element={<CompanyManagement />} />
           <Route path="payroll" element={<Payroll />} />
+          <Route path="budgets" element={<BudgetsScenarios />} />
         </Route>
       </Routes>
     </AppRouter>

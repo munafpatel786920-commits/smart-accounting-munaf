@@ -1,13 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { collection, onSnapshot, query, orderBy, where, doc, updateDoc, increment, deleteDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { Voucher, Ledger, Product, Company } from '../types';
+import { Voucher, Ledger, Product, Company, Budget, Scenario, GroupMaster } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
-import { updateBalances, calculateGodownStock, calculateProductStocks, normalizeGodownKey } from '../lib/voucherUtils';
-import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, MessageCircle, Sparkles, Loader2, Bot } from 'lucide-react';
+import {
+  updateBalances,
+  calculateGodownStock,
+  calculateProductStocks,
+  normalizeGodownKey,
+  isNonPostingVoucher,
+  calculateBudgetVarianceRows,
+  calculateLedgerBalances,
+  calculateScenarioLedgerBalances,
+  getScenarioEffectiveVouchers
+} from '../lib/voucherUtils';
+import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -34,6 +44,9 @@ export default function Reports() {
   const [godowns, setGodowns] = useState<any[]>([]);
   const [costCenters, setCostCenters] = useState<any[]>([]);
   const [costCategories, setCostCategories] = useState<any[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
+  const [customGroups, setCustomGroups] = useState<GroupMaster[]>([]);
 
   const handleDeleteVoucher = (voucher: Voucher) => {
     setVoucherToDelete(voucher);
@@ -60,15 +73,18 @@ export default function Reports() {
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiInsights, setAiInsights] = useState<string | null>(null);
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
-  const [reportType, setReportType] = useState<'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'DAYBOOK' | 'LEDGER' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER'>((searchParams.get('type') as any) || 'DAYBOOK');
+  const [reportType, setReportType] = useState<'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'DAYBOOK' | 'LEDGER' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS'>((searchParams.get('type') as any) || 'DAYBOOK');
   const [selectedLedgerId, setSelectedLedgerId] = useState<string>(searchParams.get('ledgerId') || '');
   const [selectedCostCenterId, setSelectedCostCenterId] = useState<string>('all');
   const [selectedCostCategoryId, setSelectedCostCategoryId] = useState<string>('all');
   const [selectedGodownId, setSelectedGodownId] = useState<string>('all');
+  const [selectedBudgetId, setSelectedBudgetId] = useState<string>(searchParams.get('budgetId') || '');
+  const [selectedScenarioId, setSelectedScenarioId] = useState<string>(searchParams.get('scenarioId') || '');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [outstandingType, setOutstandingType] = useState<'RECEIVABLES' | 'PAYABLES'>('RECEIVABLES');
   const [showOutstandingAging, setShowOutstandingAging] = useState(false);
-  const [gstSubTab, setGstSubTab] = useState<'OVERVIEW' | 'GSTR1' | 'GSTR3B' | 'OTHER_TAXES'>('OVERVIEW');
+  const [gstSubTab, setGstSubTab] = useState<'OVERVIEW' | 'GSTR1' | 'GSTR3B' | 'HSN_SUMMARY' | 'OTHER_TAXES'>('OVERVIEW');
+  const [hsnSupplyScope, setHsnSupplyScope] = useState<'OUTWARD' | 'INWARD'>('OUTWARD');
   const [selectedBankLedgerId, setSelectedBankLedgerId] = useState<string>('');
   const [brsClearedDates, setBrsClearedDates] = useState<Record<string, string>>({});
   const [brsFilter, setBrsFilter] = useState<'ALL' | 'CLEARED' | 'UNCLEARED'>('ALL');
@@ -79,6 +95,39 @@ export default function Reports() {
     from: getLocalDateString(),
     to: getLocalDateString()
   });
+
+  const applyDatePreset = (preset: 'TODAY' | 'THIS_MONTH' | 'LAST_MONTH' | 'FULL_FY' | 'ALL') => {
+    const today = getLocalDateString();
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+
+    if (preset === 'TODAY') {
+      setDateRange({ from: today, to: today });
+    } else if (preset === 'THIS_MONTH') {
+      setDateRange({ from: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`, to: today });
+    } else if (preset === 'LAST_MONTH') {
+      const firstLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const lastLastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
+      setDateRange({
+        from: `${firstLastMonth.getFullYear()}-${pad(firstLastMonth.getMonth() + 1)}-01`,
+        to: `${lastLastMonth.getFullYear()}-${pad(lastLastMonth.getMonth() + 1)}-${pad(lastLastMonth.getDate())}`
+      });
+    } else if (preset === 'FULL_FY') {
+      const fyStr = activeCompany?.financialYear || '';
+      const match = fyStr.match(/(\d{4})\D+(\d{2,4})/);
+      if (match) {
+        const startYear = Number(match[1]);
+        const endYearRaw = match[2];
+        const endYear = endYearRaw.length === 2 ? Number(String(startYear).slice(0, 2) + endYearRaw) : Number(endYearRaw);
+        setDateRange({ from: `${startYear}-04-01`, to: `${endYear}-03-31` });
+      } else {
+        const fyStartYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+        setDateRange({ from: `${fyStartYear}-04-01`, to: `${fyStartYear + 1}-03-31` });
+      }
+    } else if (preset === 'ALL') {
+      setDateRange({ from: '2000-01-01', to: '2099-12-31' });
+    }
+  };
   const [selectedSummaryProduct, setSelectedSummaryProduct] = useState<Product | null>(null);
   const [selectedSummaryVoucher, setSelectedSummaryVoucher] = useState<Voucher | null>(null);
 
@@ -91,8 +140,11 @@ export default function Reports() {
       if (activeCompany.enableCostCenters === false && reportType === 'COST_CENTER') {
         setReportType('DAYBOOK');
       }
+      if (activeCompany.enableBudgetsAndScenarios === false && (reportType === 'BUDGET_VARIANCE' || reportType === 'SCENARIO_REPORT')) {
+        setReportType('DAYBOOK');
+      }
     }
-  }, [activeCompany?.enableGodowns, activeCompany?.enableCostCenters, reportType]);
+  }, [activeCompany?.enableGodowns, activeCompany?.enableCostCenters, activeCompany?.enableBudgetsAndScenarios, reportType]);
 
   // Load BRS cleared dates on activeCompany change
   useEffect(() => {
@@ -207,6 +259,36 @@ export default function Reports() {
       }
     );
 
+    const unsubscribeBudgets = dataService.onSnapshotCollection<Budget>(
+      'budgets',
+      conditions,
+      (budgetData) => setBudgets(budgetData),
+      (error: any) => {
+        if (error?.code === 'permission-denied' || error?.message?.includes('insufficient permissions')) return;
+        console.error('Reports: Error fetching budgets:', error);
+      }
+    );
+
+    const unsubscribeScenarios = dataService.onSnapshotCollection<Scenario>(
+      'scenarios',
+      conditions,
+      (scenarioData) => setScenarios(scenarioData),
+      (error: any) => {
+        if (error?.code === 'permission-denied' || error?.message?.includes('insufficient permissions')) return;
+        console.error('Reports: Error fetching scenarios:', error);
+      }
+    );
+
+    const unsubscribeGroups = dataService.onSnapshotCollection<GroupMaster>(
+      'groups',
+      conditions,
+      (groupData) => setCustomGroups(groupData),
+      (error: any) => {
+        if (error?.code === 'permission-denied' || error?.message?.includes('insufficient permissions')) return;
+        console.error('Reports: Error fetching groups:', error);
+      }
+    );
+
     return () => {
       unsubscribeV();
       unsubscribeL();
@@ -214,17 +296,24 @@ export default function Reports() {
       unsubscribeG();
       unsubscribeCC();
       unsubscribeCat();
+      unsubscribeBudgets();
+      unsubscribeScenarios();
+      unsubscribeGroups();
     };
   }, [activeCompany?.id]);
 
   useEffect(() => {
     const type = searchParams.get('type') as any;
     const ledgerId = searchParams.get('ledgerId');
+    const budgetId = searchParams.get('budgetId');
+    const scenarioId = searchParams.get('scenarioId');
     if (type) setReportType(type);
     if (ledgerId) setSelectedLedgerId(ledgerId);
+    if (budgetId) setSelectedBudgetId(budgetId);
+    if (scenarioId) setSelectedScenarioId(scenarioId);
   }, [searchParams]);
 
-  const reportTypes: ('DAYBOOK' | 'LEDGER' | 'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER')[] = ['DAYBOOK', 'LEDGER', 'PL', 'BS', 'GST', 'STOCK', 'GODOWN_SUMMARY', 'OUTSTANDING', 'TRIAL_BALANCE', 'CASH_FLOW', 'BRS', 'COST_CENTER', 'POS_REGISTER'];
+  const reportTypes: ('DAYBOOK' | 'LEDGER' | 'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS')[] = ['DAYBOOK', 'LEDGER', 'PL', 'BS', 'GST', 'STOCK', 'GODOWN_SUMMARY', 'OUTSTANDING', 'TRIAL_BALANCE', 'CASH_FLOW', 'BRS', 'COST_CENTER', 'POS_REGISTER', 'BUDGET_VARIANCE', 'SCENARIO_REPORT', 'RATIO_ANALYSIS'];
   const navigate = React.useMemo(() => {
     const n = (path: string) => window.location.hash = path;
     return n;
@@ -300,7 +389,7 @@ export default function Reports() {
     );
 
     sorted.forEach(v => {
-      if (v.status === 'Optional' || v.status === 'Cancelled') return;
+      if (isNonPostingVoucher(v)) return;
       const type = (v.type || '').trim();
       const canSkip = ['Sales', 'Purchase'].includes(type);
       const isSkippedByNote = v.skipStockUpdate === true && canSkip;
@@ -378,6 +467,7 @@ export default function Reports() {
     let unpostedIgst = 0;
 
     vouchers.forEach(v => {
+      if (isNonPostingVoucher(v)) return;
       if (v.mode !== 'Invoice') return;
       const isSalesSide = v.type === 'Sales' || v.type === 'Debit Note';
       const isPurchaseSide = v.type === 'Purchase' || v.type === 'Credit Note';
@@ -497,7 +587,7 @@ export default function Reports() {
     }
 
     const vouchersTotal = vouchers
-      .filter(v => v.date <= toDate)
+      .filter(v => v.date <= toDate && !isNonPostingVoucher(v))
       .reduce((sum, v) => {
         if (['Sales Order', 'Purchase Order', 'Delivery Note', 'Receipt Note'].includes(v.type)) return sum;
         let ledgerChange = 0;
@@ -583,7 +673,7 @@ export default function Reports() {
 
   const getLedgerBalance = (ledgerId: string, isPeriod: boolean = true) => {
     if (isPeriod) {
-      const filtered = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to);
+      const filtered = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v));
       return filtered.reduce((sum, v) => {
         return sum + getVoucherLedgerChange(v, ledgerId, true);
       }, 0);
@@ -648,6 +738,7 @@ export default function Reports() {
     const isPNLAccountType = isPNLGroup || ['Purchase Accounts', 'Sales Accounts', 'Direct Expenses', 'Indirect Expenses', 'Direct Incomes', 'Indirect Incomes'].some(g => ledger.group === g);
     
     let ledgerChange = 0;
+    if (isNonPostingVoucher(v)) return 0;
     if (['Sales Order', 'Purchase Order', 'Delivery Note', 'Receipt Note'].includes(v.type)) return 0;
     
     const amountToUse = (useTaxableForPNL || isPNLAccountType) && v.mode === 'Invoice' ? (v.amount ?? v.totalAmount) : v.totalAmount;
@@ -807,6 +898,368 @@ export default function Reports() {
       netProfit
     };
   }, [vouchers, ledgers, products, dateRange, reportLedgers]);
+
+  const activeBudget = React.useMemo(() => {
+    if (budgets.length === 0) return null;
+    return budgets.find(b => b.id === selectedBudgetId) || budgets[0];
+  }, [budgets, selectedBudgetId]);
+
+  const budgetVarianceRows = React.useMemo(() => {
+    if (!activeBudget) return [];
+    return calculateBudgetVarianceRows(activeBudget, reportLedgers, vouchers, costCenters, customGroups);
+  }, [activeBudget, reportLedgers, vouchers, costCenters, customGroups]);
+
+  const activeScenario = React.useMemo(() => {
+    if (scenarios.length === 0) return null;
+    return scenarios.find(s => s.id === selectedScenarioId) || scenarios[0];
+  }, [scenarios, selectedScenarioId]);
+
+  const scenarioProjection = React.useMemo(() => {
+    if (!activeScenario) return null;
+    const datedVouchers = vouchers.filter(v => !dateRange.to || (v.date || '') <= dateRange.to);
+    const actualBalances = calculateLedgerBalances(reportLedgers, datedVouchers);
+    const scenarioBalances = calculateScenarioLedgerBalances(reportLedgers, datedVouchers, activeScenario);
+    const effectiveVouchers = getScenarioEffectiveVouchers(datedVouchers, activeScenario);
+    const provisionalIncludedCount = datedVouchers.filter(v => isNonPostingVoucher(v) || ['Sales Order', 'Purchase Order'].includes(v.type)).filter(v =>
+      effectiveVouchers.some(ev => ev.id === v.id)
+    ).length;
+
+    let actualIncome = 0;
+    let actualExpenses = 0;
+    let projectedIncome = 0;
+    let projectedExpenses = 0;
+    let actualAssets = 0;
+    let actualLiabilities = 0;
+    let projectedAssets = 0;
+    let projectedLiabilities = 0;
+
+    const rows = reportLedgers
+      .map(l => {
+        const cat = getGroupCategory(l.group);
+        const rawActual = actualBalances[l.id!] || 0;
+        const rawProjected = scenarioBalances[l.id!] || 0;
+        const naturalActual = cat === 'Income' || cat === 'Liabilities' ? -rawActual : rawActual;
+        const naturalProjected = cat === 'Income' || cat === 'Liabilities' ? -rawProjected : rawProjected;
+        const delta = naturalProjected - naturalActual;
+
+        if (cat === 'Income') {
+          actualIncome += naturalActual;
+          projectedIncome += naturalProjected;
+        } else if (cat === 'Expenses') {
+          actualExpenses += naturalActual;
+          projectedExpenses += naturalProjected;
+        } else if (cat === 'Assets') {
+          actualAssets += naturalActual;
+          projectedAssets += naturalProjected;
+        } else if (cat === 'Liabilities') {
+          actualLiabilities += naturalActual;
+          projectedLiabilities += naturalProjected;
+        }
+
+        return {
+          ledgerId: l.id!,
+          ledgerName: l.name,
+          group: l.group,
+          category: cat,
+          actual: naturalActual,
+          projected: naturalProjected,
+          delta
+        };
+      })
+      .filter(r => Math.abs(r.actual) > 0.005 || Math.abs(r.projected) > 0.005 || Math.abs(r.delta) > 0.005)
+      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta) || a.ledgerName.localeCompare(b.ledgerName));
+
+    const actualNetProfit = actualIncome - actualExpenses;
+    const projectedNetProfit = projectedIncome - projectedExpenses;
+
+    return {
+      rows,
+      actualIncome,
+      actualExpenses,
+      actualNetProfit,
+      projectedIncome,
+      projectedExpenses,
+      projectedNetProfit,
+      profitImpact: projectedNetProfit - actualNetProfit,
+      actualAssets,
+      projectedAssets,
+      actualLiabilities,
+      projectedLiabilities,
+      provisionalIncludedCount,
+      effectiveVoucherCount: effectiveVouchers.length
+    };
+  }, [activeScenario, vouchers, reportLedgers, dateRange.to]);
+
+  const hsnSummaryRows = React.useMemo(() => {
+    const map = new Map<string, {
+      hsnCode: string;
+      description: string;
+      uqc: string;
+      gstRate: number;
+      totalQty: number;
+      taxableValue: number;
+      cgst: number;
+      sgst: number;
+      igst: number;
+      totalTax: number;
+      invoiceValue: number;
+    }>();
+
+    const targetTypes = hsnSupplyScope === 'OUTWARD' ? ['Sales', 'Debit Note'] : ['Purchase', 'Credit Note'];
+
+    vouchers
+      .filter(v =>
+        !isNonPostingVoucher(v) &&
+        v.date >= dateRange.from &&
+        v.date <= dateRange.to &&
+        targetTypes.includes(v.type) &&
+        (!v.taxType || v.taxType === 'GST')
+      )
+      .forEach(v => {
+        const headerTaxable = Number(v.amount) || 0;
+        const headerCgst = v.withTax === false ? 0 : (Number(v.cgst) || 0);
+        const headerSgst = v.withTax === false ? 0 : (Number(v.sgst) || 0);
+        const headerIgst = v.withTax === false ? 0 : (Number(v.igst) || 0);
+        const headerRate = Number(v.gstRate) || 0;
+
+        if (v.mode === 'Invoice' && v.items && v.items.length > 0) {
+          const itemSum = v.items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+          v.items.forEach(it => {
+            const prod = products.find(p => p.id === it.productId);
+            const hsnCode = (prod?.hsnCode || '').trim() || 'UNSPECIFIED';
+            const uqc = prod?.unit || 'Nos';
+            const gstRate = prod?.gstRate !== undefined ? Number(prod.gstRate) : headerRate;
+            const itemTaxable = Number(it.amount) || 0;
+            const weight = itemSum > 0 ? itemTaxable / itemSum : 1 / v.items!.length;
+            const cgst = headerCgst * weight;
+            const sgst = headerSgst * weight;
+            const igst = headerIgst * weight;
+            const totalTax = cgst + sgst + igst;
+            const key = `${hsnCode}__${uqc}__${gstRate}`;
+
+            const existing = map.get(key) || {
+              hsnCode,
+              description: prod?.name || it.productName || 'Goods / Services',
+              uqc,
+              gstRate,
+              totalQty: 0,
+              taxableValue: 0,
+              cgst: 0,
+              sgst: 0,
+              igst: 0,
+              totalTax: 0,
+              invoiceValue: 0
+            };
+            existing.totalQty += Number(it.billedQuantity ?? it.quantity) || 0;
+            existing.taxableValue += itemTaxable;
+            existing.cgst += cgst;
+            existing.sgst += sgst;
+            existing.igst += igst;
+            existing.totalTax += totalTax;
+            existing.invoiceValue += itemTaxable + totalTax;
+            map.set(key, existing);
+          });
+        } else if (headerTaxable > 0 || headerCgst + headerSgst + headerIgst > 0) {
+          const key = `SERVICES__OTH__${headerRate}`;
+          const totalTax = headerCgst + headerSgst + headerIgst;
+          const existing = map.get(key) || {
+            hsnCode: 'SERVICES',
+            description: 'Accounting / Service Supply',
+            uqc: 'OTH',
+            gstRate: headerRate,
+            totalQty: 1,
+            taxableValue: 0,
+            cgst: 0,
+            sgst: 0,
+            igst: 0,
+            totalTax: 0,
+            invoiceValue: 0
+          };
+          existing.taxableValue += headerTaxable;
+          existing.cgst += headerCgst;
+          existing.sgst += headerSgst;
+          existing.igst += headerIgst;
+          existing.totalTax += totalTax;
+          existing.invoiceValue += headerTaxable + totalTax;
+          map.set(key, existing);
+        }
+      });
+
+    return Array.from(map.values()).sort((a, b) => b.invoiceValue - a.invoiceValue);
+  }, [vouchers, products, dateRange.from, dateRange.to, hsnSupplyScope]);
+
+  const ratioAnalysisData = React.useMemo(() => {
+    const sumGroups = (groups: string[], negate = false) => {
+      const raw = reportLedgers
+        .filter(l => groups.includes(l.group))
+        .reduce((s, l) => s + getLedgerBalanceAsOf(l.id!, dateRange.to), 0);
+      return negate ? -raw : raw;
+    };
+
+    const cashAndBank = Math.max(0, sumGroups(['Cash-in-Hand', 'Bank Accounts']));
+    const debtors = Math.max(0, sumGroups(['Sundry Debtors']));
+    const creditors = Math.max(0, sumGroups(['Sundry Creditors'], true));
+    const otherCurrentAssets = Math.max(0, sumGroups(['Current Assets', 'Deposits (Asset)', 'Loans & Advances (Asset)']));
+    const closingStock = Math.max(0, financialData.closingStockValue);
+    const currentAssets = cashAndBank + debtors + otherCurrentAssets + closingStock;
+    const quickAssets = currentAssets - closingStock;
+
+    const dutiesNet = sumGroups(['Duties & Taxes'], true);
+    const currentLiabilities = creditors +
+      Math.max(0, sumGroups(['Current Liabilities', 'Provisions'], true)) +
+      (dutiesNet > 0 ? dutiesNet : 0);
+
+    const capitalBase = Math.max(0, sumGroups(['Capital Account', 'Reserves & Surplus'], true) + financialData.netProfit);
+    const totalDebt = Math.max(0, sumGroups(['Loans (Liability)', 'Secured Loans', 'Unsecured Loans', 'Bank OCC A/c', 'Bank OD A/c'], true));
+
+    const sales = Math.max(0, financialData.salesTotal);
+    const purchases = Math.max(0, financialData.purchaseTotal);
+    const grossProfit = financialData.grossProfit;
+    const netProfit = financialData.netProfit;
+    const indirectExpenses = Math.max(0, financialData.indirectExpTotal);
+    const cogs = Math.max(0, financialData.openingStockValue + purchases + financialData.directExpTotal - closingStock);
+
+    const workingCapital = currentAssets - currentLiabilities;
+    const currentRatio = currentLiabilities > 0 ? currentAssets / currentLiabilities : (currentAssets > 0 ? 99 : 0);
+    const quickRatio = currentLiabilities > 0 ? quickAssets / currentLiabilities : (quickAssets > 0 ? 99 : 0);
+    const debtToEquity = capitalBase > 0 ? totalDebt / capitalBase : 0;
+    const proprietaryRatio = (currentAssets + Math.max(0, sumGroups(['Fixed Assets', 'Investments']))) > 0
+      ? (capitalBase / (currentAssets + Math.max(0, sumGroups(['Fixed Assets', 'Investments'])))) * 100
+      : 0;
+    const grossProfitMargin = sales > 0 ? (grossProfit / sales) * 100 : 0;
+    const netProfitMargin = sales > 0 ? (netProfit / sales) * 100 : 0;
+    const operatingExpRatio = sales > 0 ? (indirectExpenses / sales) * 100 : 0;
+    const inventoryTurnover = closingStock > 0 ? cogs / closingStock : 0;
+    const receivableDays = sales > 0 ? (debtors / sales) * 365 : 0;
+    const payableDays = purchases > 0 ? (creditors / purchases) * 365 : 0;
+
+    const rows = [
+      {
+        category: 'Liquidity',
+        name: 'Working Capital',
+        formula: 'Current Assets − Current Liabilities',
+        valueDisplay: formatCurrency(workingCapital),
+        rawValue: workingCapital,
+        benchmark: '> 0 (Positive)',
+        status: workingCapital >= 0 ? 'Healthy' : 'Deficit',
+        tone: workingCapital >= 0 ? 'emerald' : 'rose'
+      },
+      {
+        category: 'Liquidity',
+        name: 'Current Ratio',
+        formula: 'Current Assets ÷ Current Liabilities',
+        valueDisplay: currentLiabilities === 0 && currentAssets === 0 ? '0.00 : 1' : `${currentRatio.toFixed(2)} : 1`,
+        rawValue: currentRatio,
+        benchmark: '1.50 – 2.50 : 1',
+        status: currentRatio >= 1.33 ? 'Healthy' : currentRatio >= 1 ? 'Monitor' : 'Low Liquidity',
+        tone: currentRatio >= 1.33 ? 'emerald' : currentRatio >= 1 ? 'amber' : 'rose'
+      },
+      {
+        category: 'Liquidity',
+        name: 'Quick Ratio (Acid-Test)',
+        formula: '(Current Assets − Stock) ÷ Current Liabilities',
+        valueDisplay: `${quickRatio.toFixed(2)} : 1`,
+        rawValue: quickRatio,
+        benchmark: '>= 1.00 : 1',
+        status: quickRatio >= 1 ? 'Healthy' : 'Tight Cash',
+        tone: quickRatio >= 1 ? 'emerald' : 'amber'
+      },
+      {
+        category: 'Solvency',
+        name: 'Debt-to-Equity Ratio',
+        formula: 'Total Loans ÷ Shareholders Equity',
+        valueDisplay: `${debtToEquity.toFixed(2)} : 1`,
+        rawValue: debtToEquity,
+        benchmark: '<= 1.00 : 1',
+        status: debtToEquity <= 1 ? 'Low Leverage' : debtToEquity <= 2 ? 'Moderate' : 'High Debt',
+        tone: debtToEquity <= 1 ? 'emerald' : debtToEquity <= 2 ? 'amber' : 'rose'
+      },
+      {
+        category: 'Solvency',
+        name: 'Proprietary Ratio',
+        formula: 'Equity ÷ Total Assets (%)',
+        valueDisplay: `${proprietaryRatio.toFixed(1)}%`,
+        rawValue: proprietaryRatio,
+        benchmark: '>= 50%',
+        status: proprietaryRatio >= 50 ? 'Strong Base' : 'Leveraged',
+        tone: proprietaryRatio >= 50 ? 'emerald' : 'amber'
+      },
+      {
+        category: 'Profitability',
+        name: 'Gross Profit Margin',
+        formula: '(Gross Profit ÷ Net Sales) × 100',
+        valueDisplay: `${grossProfitMargin.toFixed(1)}%`,
+        rawValue: grossProfitMargin,
+        benchmark: '>= 20%',
+        status: grossProfitMargin >= 20 ? 'Healthy' : grossProfitMargin > 0 ? 'Low Margin' : 'Loss',
+        tone: grossProfitMargin >= 20 ? 'emerald' : grossProfitMargin > 0 ? 'amber' : 'rose'
+      },
+      {
+        category: 'Profitability',
+        name: 'Net Profit Margin',
+        formula: '(Net Profit ÷ Net Sales) × 100',
+        valueDisplay: `${netProfitMargin.toFixed(1)}%`,
+        rawValue: netProfitMargin,
+        benchmark: '>= 10%',
+        status: netProfitMargin >= 10 ? 'Healthy' : netProfitMargin > 0 ? 'Thin Margin' : 'Loss',
+        tone: netProfitMargin >= 10 ? 'emerald' : netProfitMargin > 0 ? 'amber' : 'rose'
+      },
+      {
+        category: 'Profitability',
+        name: 'Operating Expense Ratio',
+        formula: '(Indirect Expenses ÷ Net Sales) × 100',
+        valueDisplay: `${operatingExpRatio.toFixed(1)}%`,
+        rawValue: operatingExpRatio,
+        benchmark: '<= 25%',
+        status: operatingExpRatio <= 25 ? 'Controlled' : 'Elevated',
+        tone: operatingExpRatio <= 25 ? 'emerald' : 'amber'
+      },
+      {
+        category: 'Efficiency',
+        name: 'Inventory Turnover',
+        formula: 'Cost of Goods Sold ÷ Closing Stock',
+        valueDisplay: `${inventoryTurnover.toFixed(2)}x`,
+        rawValue: inventoryTurnover,
+        benchmark: '>= 4.00x / yr',
+        status: inventoryTurnover >= 4 ? 'Fast Moving' : inventoryTurnover > 0 ? 'Moderate' : 'No Movement',
+        tone: inventoryTurnover >= 4 ? 'emerald' : 'amber'
+      },
+      {
+        category: 'Efficiency',
+        name: 'Receivable Collection Days (DSO)',
+        formula: '(Sundry Debtors ÷ Net Sales) × 365',
+        valueDisplay: `${Math.round(receivableDays)} days`,
+        rawValue: receivableDays,
+        benchmark: '<= 45 days',
+        status: receivableDays <= 45 ? 'Prompt' : receivableDays <= 90 ? 'Watch' : 'Overdue Risk',
+        tone: receivableDays <= 45 ? 'emerald' : receivableDays <= 90 ? 'amber' : 'rose'
+      },
+      {
+        category: 'Efficiency',
+        name: 'Payable Payment Days (DPO)',
+        formula: '(Sundry Creditors ÷ Purchases) × 365',
+        valueDisplay: `${Math.round(payableDays)} days`,
+        rawValue: payableDays,
+        benchmark: '30 – 60 days',
+        status: payableDays <= 60 ? 'Timely' : 'Extended',
+        tone: payableDays <= 60 ? 'emerald' : 'amber'
+      }
+    ];
+
+    return {
+      cashAndBank,
+      currentAssets,
+      currentLiabilities,
+      workingCapital,
+      currentRatio,
+      quickRatio,
+      debtors,
+      creditors,
+      grossProfitMargin,
+      netProfitMargin,
+      rows
+    };
+  }, [reportLedgers, vouchers, products, financialData, dateRange.to]);
 
   const exportToExcel = () => {
     let data: any[] = [];
@@ -1022,7 +1475,7 @@ export default function Reports() {
       filteredCostCenters.forEach(cc => {
         costCenterBalances[cc.id] = { dr: 0, cr: 0 };
       });
-      vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to).forEach(v => {
+      vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v)).forEach(v => {
         v.items?.forEach(item => {
           item.costCenterAllocations?.forEach(alloc => {
             if (costCenterBalances[alloc.costCenterId]) {
@@ -1089,6 +1542,53 @@ export default function Reports() {
         });
       }
       filename = `Cost_Centre_Report_${dateRange.from}_to_${dateRange.to}.xlsx`;
+    } else if (reportType === 'BUDGET_VARIANCE') {
+      data = budgetVarianceRows.map(r => ({
+        'Scope': r.scope,
+        'Particulars': r.targetName,
+        'Allocation Type': r.allocationType,
+        'Budget Amount': r.budgetAmount,
+        'Actual Amount': r.actualAmount,
+        'Variance': r.varianceAmount,
+        'Utilization %': Number(r.utilizationPercent.toFixed(1)),
+        'Status': r.statusLabel
+      }));
+      filename = `Budget_Variance_${(activeBudget?.name || 'Budget').replace(/\s+/g, '_')}.xlsx`;
+    } else if (reportType === 'SCENARIO_REPORT') {
+      data = (scenarioProjection?.rows || []).map(r => ({
+        'Ledger Name': r.ledgerName,
+        'Group': r.group,
+        'Category': r.category,
+        'Actual Balance': r.actual,
+        'Scenario Projected': r.projected,
+        'Impact Delta': r.delta
+      }));
+      filename = `Scenario_Projection_${(activeScenario?.name || 'Scenario').replace(/\s+/g, '_')}.xlsx`;
+    } else if (reportType === 'RATIO_ANALYSIS') {
+      data = ratioAnalysisData.rows.map(r => ({
+        'Category': r.category,
+        'Financial Ratio': r.name,
+        'Formula': r.formula,
+        'Computed Value': r.valueDisplay,
+        'Benchmark': r.benchmark,
+        'Status': r.status
+      }));
+      filename = `Ratio_Analysis_${dateRange.to}.xlsx`;
+    } else if (reportType === 'GST' && gstSubTab === 'HSN_SUMMARY') {
+      data = hsnSummaryRows.map(r => ({
+        'HSN / SAC': r.hsnCode,
+        'Description': r.description,
+        'UQC': r.uqc,
+        'GST Rate %': r.gstRate,
+        'Total Qty': r.totalQty,
+        'Taxable Value': r.taxableValue,
+        'CGST': r.cgst,
+        'SGST': r.sgst,
+        'IGST': r.igst,
+        'Total Tax': r.totalTax,
+        'Invoice Value': r.invoiceValue
+      }));
+      filename = `HSN_Summary_${hsnSupplyScope}_${dateRange.from}_to_${dateRange.to}.xlsx`;
     } else {
       data = vouchers.map(v => ({
         [t('date')]: v.date,
@@ -1104,7 +1604,21 @@ export default function Reports() {
 
     const ws = XLSX.utils.json_to_sheet(data);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, reportType === 'STOCK' ? "Stock" : "Vouchers");
+    XLSX.utils.book_append_sheet(
+      wb,
+      ws,
+      reportType === 'STOCK'
+        ? "Stock"
+        : reportType === 'BUDGET_VARIANCE'
+        ? "Budget Variance"
+        : reportType === 'SCENARIO_REPORT'
+        ? "Scenario Projection"
+        : reportType === 'RATIO_ANALYSIS'
+        ? "Ratio Analysis"
+        : reportType === 'GST' && gstSubTab === 'HSN_SUMMARY'
+        ? "HSN Summary"
+        : "Vouchers"
+    );
     XLSX.writeFile(wb, filename);
   };
 
@@ -1118,7 +1632,11 @@ export default function Reports() {
       doc.setFontSize(10);
       doc.text(`${activeCompany.state}, ${activeCompany.country} | FY: ${activeCompany.financialYear}`, 14, 22);
       
-      const title = reportType === 'POS_REGISTER' ? "POS Register" : tEn(reportType === 'STOCK' ? "stock_summary_report" : 
+      const title = reportType === 'RATIO_ANALYSIS' ? "Financial Ratio Analysis" :
+                    reportType === 'BUDGET_VARIANCE' ? `Budget Variance - ${activeBudget?.name || ''}` :
+                    reportType === 'SCENARIO_REPORT' ? `Scenario Projection - ${activeScenario?.name || ''}` :
+                    reportType === 'GST' && gstSubTab === 'HSN_SUMMARY' ? `HSN/SAC Summary (${hsnSupplyScope})` :
+                    reportType === 'POS_REGISTER' ? "POS Register" : tEn(reportType === 'STOCK' ? "stock_summary_report" : 
                     reportType === 'GODOWN_SUMMARY' ? "godown_summary" :
                     reportType === 'DAYBOOK' ? "day_book_report" :
                     reportType === 'LEDGER' ? "ledger_report" :
@@ -1349,19 +1867,35 @@ export default function Reports() {
         [t('total'), formatCurrency(grandTotal), t('total'), formatCurrency(grandTotal)]
       ];
     } else if (reportType === 'GST') {
-      head = [[t('date'), t('voucher'), t('type'), t('taxable_value'), t('cgst'), t('sgst'), t('igst'), t('total')]];
-      body = vouchers
-        .filter(v => v.date >= dateRange.from && v.date <= dateRange.to && v.withTax)
-        .map(v => [
-          v.date,
-          `${v.type} #${v.voucherNumber}`,
-          v.type,
-          formatCurrency(v.amount),
-          formatCurrency(v.cgst),
-          formatCurrency(v.sgst),
-          formatCurrency(v.igst),
-          formatCurrency(v.totalAmount)
+      if (gstSubTab === 'HSN_SUMMARY') {
+        head = [['HSN/SAC', 'Description', 'UQC', 'Rate %', 'Qty', 'Taxable', 'CGST', 'SGST', 'IGST', 'Invoice Val']];
+        body = hsnSummaryRows.map(r => [
+          r.hsnCode,
+          r.description,
+          r.uqc,
+          `${r.gstRate}%`,
+          r.totalQty,
+          formatCurrency(r.taxableValue),
+          formatCurrency(r.cgst),
+          formatCurrency(r.sgst),
+          formatCurrency(r.igst),
+          formatCurrency(r.invoiceValue)
         ]);
+      } else {
+        head = [[t('date'), t('voucher'), t('type'), t('taxable_value'), t('cgst'), t('sgst'), t('igst'), t('total')]];
+        body = vouchers
+          .filter(v => !isNonPostingVoucher(v) && v.date >= dateRange.from && v.date <= dateRange.to && v.withTax)
+          .map(v => [
+            v.date,
+            `${v.type} #${v.voucherNumber}`,
+            v.type,
+            formatCurrency(v.amount),
+            formatCurrency(v.cgst),
+            formatCurrency(v.sgst),
+            formatCurrency(v.igst),
+            formatCurrency(v.totalAmount)
+          ]);
+      }
     } else if (reportType === 'OUTSTANDING') {
       head = [[tEn('ledger'), tEn('group'), tEn('pending_amount')]];
       const targetGroup = outstandingType === 'RECEIVABLES' ? 'Sundry Debtors' : 'Sundry Creditors';
@@ -1392,7 +1926,7 @@ export default function Reports() {
       filteredCostCenters.forEach(cc => {
         costCenterBalances[cc.id] = { dr: 0, cr: 0 };
       });
-      vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to).forEach(v => {
+      vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v)).forEach(v => {
         v.items?.forEach(item => {
           item.costCenterAllocations?.forEach(alloc => {
             if (costCenterBalances[alloc.costCenterId]) {
@@ -1505,6 +2039,38 @@ export default function Reports() {
         { content: formatCurrency(grandTotalAmount), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
         { content: formatCurrency(grandCashAmount), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
         { content: formatCurrency(grandCardAmount), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } }
+      ]);
+    } else if (reportType === 'BUDGET_VARIANCE') {
+      head = [['Scope', 'Particulars', 'Method', 'Budget', 'Actual', 'Variance', 'Util %', 'Status']];
+      body = budgetVarianceRows.map(r => [
+        r.scope,
+        r.targetName,
+        r.allocationType,
+        formatCurrency(r.budgetAmount),
+        formatCurrency(r.actualAmount),
+        formatCurrency(r.varianceAmount),
+        `${r.utilizationPercent.toFixed(1)}%`,
+        r.statusLabel
+      ]);
+    } else if (reportType === 'SCENARIO_REPORT') {
+      head = [['Ledger Name', 'Group', 'Category', 'Actual', 'Projected', 'Impact Delta']];
+      body = (scenarioProjection?.rows || []).map(r => [
+        r.ledgerName,
+        r.group,
+        r.category,
+        formatCurrency(r.actual),
+        formatCurrency(r.projected),
+        formatCurrency(r.delta)
+      ]);
+    } else if (reportType === 'RATIO_ANALYSIS') {
+      head = [['Category', 'Ratio Name', 'Formula', 'Value', 'Benchmark', 'Status']];
+      body = ratioAnalysisData.rows.map(r => [
+        r.category,
+        r.name,
+        r.formula,
+        r.valueDisplay,
+        r.benchmark,
+        r.status
       ]);
     } else {
       head = [[tEn('date'), tEn('type'), tEn('voucher_number'), tEn('ledger'), tEn('total')]];
@@ -1743,6 +2309,34 @@ export default function Reports() {
             Cost Centre
           </button>
         )}
+        {activeCompany?.enableBudgetsAndScenarios !== false && (
+          <>
+            <button
+              onClick={() => { setReportType('BUDGET_VARIANCE'); setSelectedIndex(0); }}
+              className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+                reportType === 'BUDGET_VARIANCE' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              Budget Variance
+            </button>
+            <button
+              onClick={() => { setReportType('SCENARIO_REPORT'); setSelectedIndex(0); }}
+              className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+                reportType === 'SCENARIO_REPORT' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              Scenario Projection
+            </button>
+          </>
+        )}
+        <button
+          onClick={() => { setReportType('RATIO_ANALYSIS'); setSelectedIndex(0); }}
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'RATIO_ANALYSIS' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          }`}
+        >
+          Ratio Analysis
+        </button>
       </div>
 
       <div className="bg-white shadow-sm border border-slate-200/80 rounded-xl overflow-hidden print:overflow-visible p-6 border-t-4 border-t-[#0f2942] font-sans text-slate-800">
@@ -1764,6 +2358,26 @@ export default function Reports() {
               onChange={(e) => setDateRange(prev => ({ ...prev, to: e.target.value }))}
               className="block w-full px-3 py-1 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
             />
+          </div>
+          <div className="flex flex-wrap items-center gap-1 self-end pb-0.5">
+            {(
+              [
+                { id: 'TODAY', label: 'Today' },
+                { id: 'THIS_MONTH', label: 'This Month' },
+                { id: 'LAST_MONTH', label: 'Last Month' },
+                { id: 'FULL_FY', label: 'Full FY' },
+                { id: 'ALL', label: 'All Time' }
+              ] as const
+            ).map(preset => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyDatePreset(preset.id)}
+                className="px-2.5 py-1.5 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-300 rounded text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
           {reportType === 'GODOWN_SUMMARY' && (
             <div className="space-y-0.5 flex-1 min-w-[200px] flex items-end gap-2">
@@ -1942,6 +2556,64 @@ export default function Reports() {
                   )}
                 </select>
               </div>
+            </div>
+          )}
+          {reportType === 'BUDGET_VARIANCE' && (
+            <div className="space-y-0.5 flex-1 min-w-[220px] flex items-end gap-2">
+              <div className="flex-1">
+                <label className="text-[10px] font-bold text-[#004d5a] uppercase">Select Budget</label>
+                <select
+                  value={activeBudget?.id || ''}
+                  onChange={(e) => setSelectedBudgetId(e.target.value)}
+                  className="block w-full px-3 py-1.5 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                >
+                  {budgets.length === 0 ? (
+                    <option value="">No Budgets Defined</option>
+                  ) : (
+                    budgets.map(b => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} ({b.periodFrom} to {b.periodTo})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <Link
+                to="/budgets?tab=budgets"
+                className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#1a3a5c] text-white text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap h-[30px]"
+              >
+                <Target size={12} />
+                <span>Manage Budgets</span>
+              </Link>
+            </div>
+          )}
+          {reportType === 'SCENARIO_REPORT' && (
+            <div className="space-y-0.5 flex-1 min-w-[220px] flex items-end gap-2">
+              <div className="flex-1">
+                <label className="text-[10px] font-bold text-[#004d5a] uppercase">Select Scenario</label>
+                <select
+                  value={activeScenario?.id || ''}
+                  onChange={(e) => setSelectedScenarioId(e.target.value)}
+                  className="block w-full px-3 py-1.5 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                >
+                  {scenarios.length === 0 ? (
+                    <option value="">No Scenarios Defined</option>
+                  ) : (
+                    scenarios.map(s => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.includeActuals !== false ? 'Actuals + Provisional' : 'Provisional Only'})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <Link
+                to="/budgets?tab=scenarios"
+                className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#1a3a5c] text-white text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap h-[30px]"
+              >
+                <GitBranch size={12} />
+                <span>Manage Scenarios</span>
+              </Link>
             </div>
           )}
         </div>
@@ -2649,7 +3321,7 @@ export default function Reports() {
                 </button>
                 <button
                   onClick={() => setGstSubTab('GSTR3B')}
-                  className={`px-4 py-2 text-xs font-semibold rounded-md transition-all ${
+                  className={`px-4 py-2 text-xs font-semibold rounded-md transition-all cursor-pointer ${
                     gstSubTab === 'GSTR3B'
                       ? 'bg-white text-gray-900 shadow-sm'
                       : 'text-gray-500 hover:text-gray-900'
@@ -2658,8 +3330,18 @@ export default function Reports() {
                   GSTR-3B (Returns)
                 </button>
                 <button
+                  onClick={() => setGstSubTab('HSN_SUMMARY')}
+                  className={`px-4 py-2 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                    gstSubTab === 'HSN_SUMMARY'
+                      ? 'bg-white text-gray-900 shadow-sm'
+                      : 'text-gray-500 hover:text-gray-900'
+                  }`}
+                >
+                  HSN / SAC Summary
+                </button>
+                <button
                   onClick={() => setGstSubTab('OTHER_TAXES')}
-                  className={`px-4 py-2 text-xs font-semibold rounded-md transition-all ${
+                  className={`px-4 py-2 text-xs font-semibold rounded-md transition-all cursor-pointer ${
                     gstSubTab === 'OTHER_TAXES'
                       ? 'bg-white text-gray-900 shadow-sm'
                       : 'text-gray-500 hover:text-gray-900'
@@ -3202,6 +3884,91 @@ export default function Reports() {
                   })()}
                 </div>
               )}
+
+              {gstSubTab === 'HSN_SUMMARY' && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-4">
+                    <div>
+                      <h4 className="text-sm font-bold text-[#0f2942]">GSTR-1 Table 12 · HSN / SAC Wise Summary</h4>
+                      <p className="text-xs text-slate-500">Consolidated quantity, taxable turnover, and tax liability grouped by HSN/SAC code and GST slab.</p>
+                    </div>
+                    <div className="flex items-center gap-1 bg-white border border-slate-200 p-1 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setHsnSupplyScope('OUTWARD')}
+                        className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors ${
+                          hsnSupplyScope === 'OUTWARD' ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Outward (Sales)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHsnSupplyScope('INWARD')}
+                        className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors ${
+                          hsnSupplyScope === 'INWARD' ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Inward (Purchase)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto font-mono text-xs">
+                    <table className="w-full text-left">
+                      <thead className="bg-[#0f2942] text-white font-bold text-[11px] uppercase">
+                        <tr>
+                          <th className="px-4 py-2.5 border-r border-white/15">HSN / SAC</th>
+                          <th className="px-4 py-2.5 border-r border-white/15">Description</th>
+                          <th className="px-4 py-2.5 border-r border-white/15">UQC</th>
+                          <th className="px-4 py-2.5 border-r border-white/15 text-right">Rate</th>
+                          <th className="px-4 py-2.5 border-r border-white/15 text-right">Total Qty</th>
+                          <th className="px-4 py-2.5 border-r border-white/15 text-right">Taxable Value</th>
+                          <th className="px-4 py-2.5 border-r border-white/15 text-right">CGST</th>
+                          <th className="px-4 py-2.5 border-r border-white/15 text-right">SGST</th>
+                          <th className="px-4 py-2.5 border-r border-white/15 text-right">IGST</th>
+                          <th className="px-4 py-2.5 text-right">Total Value</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {hsnSummaryRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={10} className="px-4 py-10 text-center text-slate-400 font-sans">
+                              No {hsnSupplyScope.toLowerCase()} GST transactions recorded between {dateRange.from} and {dateRange.to}.
+                            </td>
+                          </tr>
+                        ) : (
+                          <>
+                            {hsnSummaryRows.map((row, idx) => (
+                              <tr key={`${row.hsnCode}_${row.uqc}_${row.gstRate}_${idx}`} className="hover:bg-blue-50/40 even:bg-slate-50/50">
+                                <td className="px-4 py-2.5 font-bold text-[#0f2942]">{row.hsnCode}</td>
+                                <td className="px-4 py-2.5 font-sans text-slate-700">{row.description}</td>
+                                <td className="px-4 py-2.5 text-slate-600">{row.uqc}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">{row.gstRate}%</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums font-bold">{row.totalQty}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">{formatCurrency(row.taxableValue)}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">{formatCurrency(row.cgst)}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">{formatCurrency(row.sgst)}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">{formatCurrency(row.igst)}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums font-bold text-slate-900">{formatCurrency(row.invoiceValue)}</td>
+                              </tr>
+                            ))}
+                            <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300">
+                              <td colSpan={4} className="px-4 py-2.5 font-sans uppercase text-[11px]">Grand Total ({hsnSummaryRows.length} HSN Slabs)</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">{hsnSummaryRows.reduce((s, r) => s + r.totalQty, 0)}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">{formatCurrency(hsnSummaryRows.reduce((s, r) => s + r.taxableValue, 0))}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">{formatCurrency(hsnSummaryRows.reduce((s, r) => s + r.cgst, 0))}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">{formatCurrency(hsnSummaryRows.reduce((s, r) => s + r.sgst, 0))}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">{formatCurrency(hsnSummaryRows.reduce((s, r) => s + r.igst, 0))}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums text-[#0f2942]">{formatCurrency(hsnSummaryRows.reduce((s, r) => s + r.invoiceValue, 0))}</td>
+                            </tr>
+                          </>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           ) : reportType === 'TRIAL_BALANCE' ? (
             <div className="space-y-6">
@@ -3268,6 +4035,292 @@ export default function Reports() {
                         </>
                       );
                     })()}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : reportType === 'BUDGET_VARIANCE' ? (
+            <div className="space-y-6">
+              {!activeBudget ? (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-10 text-center space-y-3">
+                  <div className="w-12 h-12 mx-auto rounded-lg bg-[#0f2942]/10 text-[#0f2942] flex items-center justify-center">
+                    <Target size={22} />
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">No Budget Configured</h3>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    Create a Group, Ledger, or Cost Centre budget to monitor variance and utilization across your financial period.
+                  </p>
+                  <Link
+                    to="/budgets?tab=budgets&action=create"
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#0f2942] text-white rounded-lg text-xs font-bold hover:bg-[#1a3a5c] transition-colors"
+                  >
+                    <span>Create First Budget</span>
+                    <ArrowRight size={14} />
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  {(() => {
+                    const totalBudget = budgetVarianceRows.reduce((s, r) => s + r.budgetAmount, 0);
+                    const totalActual = budgetVarianceRows.reduce((s, r) => s + r.actualAmount, 0);
+                    const totalVariance = totalBudget - totalActual;
+                    const alertCount = budgetVarianceRows.filter(r => r.statusLabel === 'Over Budget' || r.statusLabel === 'Shortfall').length;
+                    return (
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 font-mono">
+                        <div className="bg-white border border-slate-200 rounded-xl p-4">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Allocated Budget</span>
+                          <div className="text-xl font-bold text-[#0f2942] mt-1 tabular-nums">{formatCurrency(totalBudget)}</div>
+                          <span className="text-[10px] text-slate-500">{activeBudget.periodFrom} to {activeBudget.periodTo}</span>
+                        </div>
+                        <div className="bg-white border border-slate-200 rounded-xl p-4">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Actual Recorded</span>
+                          <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{formatCurrency(totalActual)}</div>
+                          <span className="text-[10px] text-slate-500">{budgetVarianceRows.length} tracked targets</span>
+                        </div>
+                        <div className="bg-white border border-slate-200 rounded-xl p-4">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Net Variance</span>
+                          <div className={`text-xl font-bold mt-1 tabular-nums ${totalVariance >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {formatCurrency(totalVariance)}
+                          </div>
+                          <span className="text-[10px] text-slate-500">{totalVariance >= 0 ? 'Remaining Headroom' : 'Over Planned Limit'}</span>
+                        </div>
+                        <div className="bg-white border border-slate-200 rounded-xl p-4">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Variance Alerts</span>
+                          <div className={`text-xl font-bold mt-1 tabular-nums ${alertCount > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                            {alertCount}
+                          </div>
+                          <span className="text-[10px] text-slate-500">{alertCount > 0 ? 'Over Budget / Shortfall' : 'All items within target'}</span>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs">
+                    <table className="w-full text-left">
+                      <thead className="bg-[#0f2942] text-white font-bold text-[11px] uppercase border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Scope</th>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Particulars</th>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Method</th>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Budget</th>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Actual</th>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Variance</th>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Util %</th>
+                          <th className="px-4 py-2.5 text-center">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {budgetVarianceRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
+                              No group, ledger, or cost centre targets configured in this budget.
+                            </td>
+                          </tr>
+                        ) : (
+                          budgetVarianceRows.map((row, idx) => (
+                            <tr key={`${row.scope}-${row.targetName}-${idx}`} className="hover:bg-blue-50/50 even:bg-slate-50/50">
+                              <td className="px-4 py-2.5 text-[10px] font-bold uppercase text-slate-600">{row.scope}</td>
+                              <td className="px-4 py-2.5 font-bold text-[#0f2942]">{row.targetName}</td>
+                              <td className="px-4 py-2.5 text-slate-600">{row.allocationType}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums font-semibold">{formatCurrency(row.budgetAmount)}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums font-semibold">{formatCurrency(row.actualAmount)}</td>
+                              <td className={`px-4 py-2.5 text-right tabular-nums font-bold ${row.varianceAmount >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                {formatCurrency(row.varianceAmount)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right tabular-nums font-bold text-slate-700">
+                                {row.utilizationPercent.toFixed(1)}%
+                              </td>
+                              <td className="px-4 py-2.5 text-center">
+                                <span className={`inline-block px-2 py-0.5 text-[10px] font-bold uppercase border ${
+                                  row.statusLabel === 'Over Budget' || row.statusLabel === 'Shortfall'
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : row.statusLabel === 'Near Limit'
+                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                }`}>
+                                  {row.statusLabel}
+                                </span>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : reportType === 'SCENARIO_REPORT' ? (
+            <div className="space-y-6">
+              {!activeScenario || !scenarioProjection ? (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-10 text-center space-y-3">
+                  <div className="w-12 h-12 mx-auto rounded-lg bg-[#0f2942]/10 text-[#0f2942] flex items-center justify-center">
+                    <GitBranch size={22} />
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900">No Scenario Configured</h3>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    Create a what-if Scenario using Optional, Post-Dated, Memorandum, or Reversing Journal vouchers to simulate financial impact before posting.
+                  </p>
+                  <Link
+                    to="/budgets?tab=scenarios&action=create"
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-[#0f2942] text-white rounded-lg text-xs font-bold hover:bg-[#1a3a5c] transition-colors"
+                  >
+                    <span>Create First Scenario</span>
+                    <ArrowRight size={14} />
+                  </Link>
+                </div>
+              ) : (
+                <>
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div>
+                      <span className="font-bold text-[#0f2942] text-sm">{activeScenario.name}</span>
+                      <p className="text-slate-600 mt-0.5">
+                        Include Actuals: <strong>{activeScenario.includeActuals !== false ? 'Yes' : 'No (Provisional Only)'}</strong>
+                        {' · '}
+                        Provisional Types: <strong>{(activeScenario.includeVoucherTypes || []).join(', ') || 'None'}</strong>
+                        {(activeScenario.excludeVoucherTypes || []).length > 0 && (
+                          <> · Excluded: <strong>{activeScenario.excludeVoucherTypes!.join(', ')}</strong></>
+                        )}
+                      </p>
+                    </div>
+                    <div className="text-right font-mono">
+                      <span className="text-[10px] uppercase font-bold text-slate-500 block">Provisional Entries Applied</span>
+                      <span className="text-sm font-bold text-blue-700 tabular-nums">{scenarioProjection.provisionalIncludedCount} vouchers</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4 font-mono">
+                    <div className="bg-white border border-slate-200 rounded-xl p-4">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Actual Net Profit</span>
+                      <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{formatCurrency(scenarioProjection.actualNetProfit)}</div>
+                      <span className="text-[10px] text-slate-500">Inc {formatCurrency(scenarioProjection.actualIncome)} · Exp {formatCurrency(scenarioProjection.actualExpenses)}</span>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-xl p-4">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Scenario Projected Profit</span>
+                      <div className="text-xl font-bold text-[#0f2942] mt-1 tabular-nums">{formatCurrency(scenarioProjection.projectedNetProfit)}</div>
+                      <span className="text-[10px] text-slate-500">Inc {formatCurrency(scenarioProjection.projectedIncome)} · Exp {formatCurrency(scenarioProjection.projectedExpenses)}</span>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-xl p-4">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">What-If Profit Delta</span>
+                      <div className={`text-xl font-bold mt-1 tabular-nums ${scenarioProjection.profitImpact >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {scenarioProjection.profitImpact >= 0 ? '+' : ''}{formatCurrency(scenarioProjection.profitImpact)}
+                      </div>
+                      <span className="text-[10px] text-slate-500">Projected minus Actuals</span>
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-xl p-4">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Projected Net Worth</span>
+                      <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{formatCurrency(scenarioProjection.projectedAssets - scenarioProjection.projectedLiabilities)}</div>
+                      <span className="text-[10px] text-slate-500">Assets {formatCurrency(scenarioProjection.projectedAssets)}</span>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs">
+                    <table className="w-full text-left">
+                      <thead className="bg-[#0f2942] text-white font-bold text-[11px] uppercase border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Ledger Name</th>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Group</th>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Category</th>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Actual Balance</th>
+                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Scenario Projected</th>
+                          <th className="px-4 py-2.5 text-right">Delta Impact</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {scenarioProjection.rows.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                              No ledger balances or provisional scenario impact up to {dateRange.to}.
+                            </td>
+                          </tr>
+                        ) : (
+                          scenarioProjection.rows.map((row) => (
+                            <tr key={row.ledgerId} className={`hover:bg-blue-50/50 even:bg-slate-50/50 ${Math.abs(row.delta) > 0.005 ? 'bg-blue-50/30' : ''}`}>
+                              <td className="px-4 py-2.5 font-bold text-[#0f2942]">{row.ledgerName}</td>
+                              <td className="px-4 py-2.5 text-slate-600">{row.group}</td>
+                              <td className="px-4 py-2.5 text-slate-500 uppercase text-[10px] font-bold">{row.category}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums">{formatCurrency(row.actual)}</td>
+                              <td className="px-4 py-2.5 text-right tabular-nums font-bold text-[#0f2942]">{formatCurrency(row.projected)}</td>
+                              <td className={`px-4 py-2.5 text-right tabular-nums font-bold ${
+                                Math.abs(row.delta) < 0.005
+                                  ? 'text-slate-400'
+                                  : row.delta > 0
+                                  ? 'text-emerald-700'
+                                  : 'text-rose-700'
+                              }`}>
+                                {Math.abs(row.delta) < 0.005 ? '-' : `${row.delta > 0 ? '+' : ''}${formatCurrency(row.delta)}`}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : reportType === 'RATIO_ANALYSIS' ? (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-mono">
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-500">Working Capital</span>
+                  <div className={`text-xl font-bold mt-1 tabular-nums ${ratioAnalysisData.workingCapital >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    {formatCurrency(ratioAnalysisData.workingCapital)}
+                  </div>
+                  <span className="text-[11px] font-sans text-slate-500">Current Ratio: <strong>{ratioAnalysisData.currentRatio.toFixed(2)} : 1</strong></span>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-500">Liquid Cash & Bank</span>
+                  <div className="text-xl font-bold text-[#0f2942] mt-1 tabular-nums">{formatCurrency(ratioAnalysisData.cashAndBank)}</div>
+                  <span className="text-[11px] font-sans text-slate-500">Quick Ratio: <strong>{ratioAnalysisData.quickRatio.toFixed(2)} : 1</strong></span>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-500">Profit Margins</span>
+                  <div className={`text-xl font-bold mt-1 tabular-nums ${ratioAnalysisData.netProfitMargin >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    {ratioAnalysisData.netProfitMargin.toFixed(1)}% Net
+                  </div>
+                  <span className="text-[11px] font-sans text-slate-500">Gross Margin: <strong>{ratioAnalysisData.grossProfitMargin.toFixed(1)}%</strong></span>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl p-4">
+                  <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-500">Receivables vs Payables</span>
+                  <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">{formatCurrency(ratioAnalysisData.debtors)}</div>
+                  <span className="text-[11px] font-sans text-slate-500">Payables: <strong className="font-mono">{formatCurrency(ratioAnalysisData.creditors)}</strong></span>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto text-xs">
+                <table className="w-full text-left">
+                  <thead className="bg-[#0f2942] text-white font-bold text-[11px] uppercase">
+                    <tr>
+                      <th className="px-4 py-2.5 border-r border-white/15">Category</th>
+                      <th className="px-4 py-2.5 border-r border-white/15">Financial Ratio</th>
+                      <th className="px-4 py-2.5 border-r border-white/15">Formula</th>
+                      <th className="px-4 py-2.5 border-r border-white/15 text-right">Computed Value</th>
+                      <th className="px-4 py-2.5 border-r border-white/15 text-right">Ideal Benchmark</th>
+                      <th className="px-4 py-2.5 text-center">Health Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ratioAnalysisData.rows.map((row) => (
+                      <tr key={row.name} className="hover:bg-blue-50/40 even:bg-slate-50/50">
+                        <td className="px-4 py-2.5 font-bold uppercase text-[10px] text-slate-500 tracking-wider">{row.category}</td>
+                        <td className="px-4 py-2.5 font-bold text-[#0f2942]">{row.name}</td>
+                        <td className="px-4 py-2.5 text-slate-500 font-mono text-[11px]">{row.formula}</td>
+                        <td className="px-4 py-2.5 text-right font-mono font-bold tabular-nums text-slate-900">{row.valueDisplay}</td>
+                        <td className="px-4 py-2.5 text-right font-mono text-slate-500 tabular-nums">{row.benchmark}</td>
+                        <td className="px-4 py-2.5 text-center">
+                          <span className={`inline-flex px-2 py-0.5 rounded border text-[11px] font-bold ${
+                            row.tone === 'emerald'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : row.tone === 'amber'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-rose-50 text-rose-700 border-rose-200'
+                          }`}>
+                            {row.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -3974,7 +5027,7 @@ export default function Reports() {
                       costCenterBalances[cc.id] = { dr: 0, cr: 0 };
                     });
 
-                    vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to).forEach(v => {
+                    vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v)).forEach(v => {
                       v.items?.forEach(item => {
                         item.costCenterAllocations?.forEach(alloc => {
                           if (costCenterBalances[alloc.costCenterId]) {
@@ -4440,6 +5493,7 @@ export default function Reports() {
                     .map((v, index) => {
                       const isCancelled = v.status === 'Cancelled';
                       const isOptional = v.status === 'Optional';
+                      const isMemorandum = v.status === 'Memorandum' || v.type === 'Memorandum' || v.type === 'Reversing Journal';
                       return (
                         <tr 
                           key={v.id} 
@@ -4447,7 +5501,7 @@ export default function Reports() {
                             selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'
                           } ${
                             isCancelled ? 'opacity-50 line-through text-gray-500' : 
-                            isOptional ? 'bg-orange-50/45 italic' : ''
+                            (isOptional || isMemorandum) ? 'bg-orange-50/45 italic' : ''
                           }`} 
                           onClick={() => { setSelectedIndex(index); setSelectedSummaryVoucher(v); }}
                         >

@@ -3,15 +3,24 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { collection, addDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { Product, Voucher, Godown } from '../types';
+import { Product, Voucher, Godown, UnitMaster } from '../types';
 import { formatCurrency } from '../lib/utils';
 import { calculateProductStocks } from '../lib/voucherUtils';
-import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye, Check } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { useCompany } from '../contexts/CompanyContext';
 import { dataService } from '../services/dataService';
 import ProductSummaryModal from '../components/ProductSummaryModal';
+
+const DEFAULT_UNIT_OPTIONS = [
+  { symbol: 'Pcs', formalName: 'Pieces', decimalPlaces: 0 },
+  { symbol: 'Kg', formalName: 'Kilograms', decimalPlaces: 2 },
+  { symbol: 'Ltr', formalName: 'Litres', decimalPlaces: 2 },
+  { symbol: 'Mtr', formalName: 'Metres', decimalPlaces: 0 },
+  { symbol: 'Box', formalName: 'Box', decimalPlaces: 0 },
+  { symbol: 'Nos', formalName: 'Numbers', decimalPlaces: 0 },
+];
 
 export default function Inventory() {
   const { t } = useTranslation();
@@ -21,6 +30,11 @@ export default function Inventory() {
   const [products, setProducts] = useState<Product[]>([]);
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [godowns, setGodowns] = useState<Godown[]>([]);
+  const [units, setUnits] = useState<UnitMaster[]>([]);
+  const [isCreatingUnitInline, setIsCreatingUnitInline] = useState(false);
+  const [newUnitData, setNewUnitData] = useState({ symbol: '', formalName: '', decimalPlaces: 0 });
+  const [savingNewUnit, setSavingNewUnit] = useState(false);
+  const newUnitSymbolRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -57,6 +71,8 @@ export default function Inventory() {
 
   useEffect(() => {
     if (isModalOpen) {
+      setIsCreatingUnitInline(false);
+      setNewUnitData({ symbol: '', formalName: '', decimalPlaces: 0 });
       setTimeout(() => firstInputRef.current?.focus(), 100);
     }
   }, [isModalOpen]);
@@ -70,6 +86,10 @@ export default function Inventory() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isModalOpen) {
         if (e.key === 'Escape') {
+          if (isCreatingUnitInline) {
+            setIsCreatingUnitInline(false);
+            return;
+          }
           setIsModalOpen(false);
           return;
         }
@@ -77,6 +97,9 @@ export default function Inventory() {
         // Form field navigation: Enter and Arrow Up/Down
         if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           const activeElement = document.activeElement;
+          if (activeElement?.closest('[data-inline-unit-panel]')) {
+            return;
+          }
           if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'SELECT' || activeElement.tagName === 'TEXTAREA' || activeElement.tagName === 'BUTTON')) {
             const form = activeElement.closest('form');
             if (form) {
@@ -134,7 +157,7 @@ export default function Inventory() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isModalOpen, deletingProduct, selectedIndex, filteredProducts, navigate]);
+  }, [isModalOpen, isCreatingUnitInline, deletingProduct, selectedIndex, filteredProducts, navigate]);
   
   useEffect(() => {
     if (searchParams.get('action') === 'create') {
@@ -159,6 +182,30 @@ export default function Inventory() {
     gstRate: 18,
     decimalPlaces: 0
   });
+
+  const mergedUnitOptions = useMemo(() => {
+    const map = new Map<string, { symbol: string; formalName: string; decimalPlaces: number }>();
+    DEFAULT_UNIT_OPTIONS.forEach(u => {
+      map.set(u.symbol.toLowerCase(), u);
+    });
+    units.forEach(u => {
+      if (u.symbol?.trim()) {
+        map.set(u.symbol.trim().toLowerCase(), {
+          symbol: u.symbol.trim(),
+          formalName: u.formalName?.trim() || u.symbol.trim(),
+          decimalPlaces: Number(u.decimalPlaces) || 0
+        });
+      }
+    });
+    if (formData.unit?.trim() && !map.has(formData.unit.trim().toLowerCase())) {
+      map.set(formData.unit.trim().toLowerCase(), {
+        symbol: formData.unit.trim(),
+        formalName: formData.unit.trim(),
+        decimalPlaces: Number(formData.decimalPlaces) || 0
+      });
+    }
+    return Array.from(map.values());
+  }, [units, formData.unit, formData.decimalPlaces]);
 
   useEffect(() => {
     if (!activeCompany?.id) return;
@@ -202,12 +249,76 @@ export default function Inventory() {
       () => {}
     );
 
+    const unsubU = dataService.onSnapshotCollection<UnitMaster>(
+      'units',
+      conditions,
+      (fetchedUnits) => setUnits(fetchedUnits || []),
+      () => {}
+    );
+
     return () => {
       unsubscribe();
       unsubV();
       unsubG();
+      unsubU();
     };
   }, [activeCompany?.id]);
+
+  const handleCreateInlineUnit = async () => {
+    const symbol = newUnitData.symbol.trim();
+    if (!symbol) {
+      toast.error('Unit symbol likhein (e.g. Pkt, Doz, Tin)');
+      newUnitSymbolRef.current?.focus();
+      return;
+    }
+    if (!activeCompany?.id) return;
+
+    const existingCustom = units.find(u => u.symbol.trim().toLowerCase() === symbol.toLowerCase());
+    if (existingCustom) {
+      setFormData(prev => ({
+        ...prev,
+        unit: existingCustom.symbol,
+        decimalPlaces: Number(existingCustom.decimalPlaces) || 0
+      }));
+      setIsCreatingUnitInline(false);
+      setNewUnitData({ symbol: '', formalName: '', decimalPlaces: 0 });
+      toast.success(`Unit "${existingCustom.symbol}" selected`);
+      return;
+    }
+
+    setSavingNewUnit(true);
+    try {
+      const uid = auth.currentUser?.uid || 'user';
+      const payload: Omit<UnitMaster, 'id'> = {
+        symbol,
+        formalName: newUnitData.formalName.trim() || symbol,
+        uqc: 'OTH-OTHERS',
+        decimalPlaces: Number(newUnitData.decimalPlaces) || 0,
+        companyId: activeCompany.id,
+        createdBy: uid,
+        createdAt: new Date().toISOString()
+      };
+      const res = await dataService.addDocument('units', payload);
+      const createdUnit: UnitMaster = { ...payload, id: res.id };
+      setUnits(prev => {
+        const exists = prev.some(u => u.id === res.id || u.symbol.trim().toLowerCase() === symbol.toLowerCase());
+        return exists ? prev : [...prev, createdUnit];
+      });
+      setFormData(prev => ({
+        ...prev,
+        unit: createdUnit.symbol,
+        decimalPlaces: createdUnit.decimalPlaces
+      }));
+      setIsCreatingUnitInline(false);
+      setNewUnitData({ symbol: '', formalName: '', decimalPlaces: 0 });
+      toast.success(`Unit "${createdUnit.symbol}" created & selected`);
+    } catch (err: any) {
+      console.error('Error creating unit inline:', err);
+      toast.error('Failed to create unit');
+    } finally {
+      setSavingNewUnit(false);
+    }
+  };
 
   const liveProductStocks = useMemo(
     () => calculateProductStocks(products, vouchers, godowns),
@@ -639,26 +750,125 @@ export default function Inventory() {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs font-bold uppercase tracking-wider">{t('unit')}</label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold uppercase tracking-wider">{t('unit')}</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCreatingUnitInline(prev => !prev);
+                      setTimeout(() => newUnitSymbolRef.current?.focus(), 60);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded transition-colors cursor-pointer"
+                  >
+                    <Plus size={12} />
+                    <span>{isCreatingUnitInline ? 'Close' : 'New Unit'}</span>
+                  </button>
+                </div>
                 <select
                   value={formData.unit}
                   onChange={(e) => {
                     const newUnit = e.target.value;
+                    const matchedUnit = mergedUnitOptions.find(u => u.symbol.toLowerCase() === newUnit.toLowerCase());
                     setFormData({ 
                       ...formData, 
                       unit: newUnit,
-                      decimalPlaces: (newUnit === 'Kg' || newUnit === 'Ltr') ? (formData.decimalPlaces || 2) : 0
+                      decimalPlaces: matchedUnit ? matchedUnit.decimalPlaces : ((newUnit === 'Kg' || newUnit === 'Ltr') ? (formData.decimalPlaces || 2) : 0)
                     });
                   }}
                   className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
                 >
-                  <option value="Pcs">Pcs</option>
-                  <option value="Kg">Kg</option>
-                  <option value="Ltr">Ltr</option>
-                  <option value="Mtr">Mtr</option>
-                  <option value="Box">Box</option>
+                  {mergedUnitOptions.map((u) => (
+                    <option key={u.symbol} value={u.symbol}>
+                      {u.symbol}{u.formalName && u.formalName.toLowerCase() !== u.symbol.toLowerCase() ? ` (${u.formalName})` : ''}
+                    </option>
+                  ))}
                 </select>
               </div>
+              {isCreatingUnitInline && (
+                <div
+                  data-inline-unit-panel
+                  className="md:col-span-2 bg-emerald-50/70 border border-emerald-200 rounded-lg p-3 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-emerald-900">Create New Unit (Direct Add)</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatingUnitInline(false)}
+                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Symbol *</label>
+                      <input
+                        ref={newUnitSymbolRef}
+                        type="text"
+                        placeholder="e.g. Pkt, Doz, Tin"
+                        value={newUnitData.symbol}
+                        onChange={(e) => setNewUnitData(prev => ({ ...prev, symbol: e.target.value }))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleCreateInlineUnit();
+                          }
+                        }}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Formal Name</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Packet, Dozen"
+                        value={newUnitData.formalName}
+                        onChange={(e) => setNewUnitData(prev => ({ ...prev, formalName: e.target.value }))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleCreateInlineUnit();
+                          }
+                        }}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Decimal Places</label>
+                      <select
+                        value={newUnitData.decimalPlaces}
+                        onChange={(e) => setNewUnitData(prev => ({ ...prev, decimalPlaces: Number(e.target.value) }))}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold outline-none focus:border-emerald-600"
+                      >
+                        <option value={0}>0</option>
+                        <option value={1}>1</option>
+                        <option value={2}>2</option>
+                        <option value={3}>3</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatingUnitInline(false)}
+                      className="px-3 py-1 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingNewUnit}
+                      onClick={handleCreateInlineUnit}
+                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded disabled:opacity-50 cursor-pointer"
+                    >
+                      <Check size={13} />
+                      <span>{savingNewUnit ? 'Saving...' : 'Save & Select Unit'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="space-y-1">
                 <label className="text-xs font-bold uppercase tracking-wider">{t('opening_stock')}</label>
                 <input
@@ -706,7 +916,7 @@ export default function Inventory() {
                   className="w-full px-3 py-1.5 bg-white border border-[#003c46]/30 rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
                 />
               </div>
-              {(formData.unit === 'Kg' || formData.unit === 'Ltr') && (
+              {(formData.unit === 'Kg' || formData.unit === 'Ltr' || (formData.decimalPlaces || 0) > 0) && (
                 <div className="space-y-1">
                   <label className="text-xs font-bold uppercase tracking-wider">{t('number_of_decimal_places')}</label>
                   <select

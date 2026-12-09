@@ -24,6 +24,10 @@ export default function MasterSelection() {
     { id: 'group', label: 'Group', shortcut: 'G', path: mode === 'create' ? '/groups?mode=create' : '/groups' },
     { id: 'ledger', label: 'Ledger', shortcut: 'L', path: mode === 'create' ? '/ledgers?action=create' : '/ledgers' },
     ...(activeCompany?.enableCostCenters !== false ? [{ id: 'cost_center', label: 'Cost Centre', shortcut: 'C', path: '/cost-centers' }] : []),
+    ...(activeCompany?.enableBudgetsAndScenarios !== false ? [
+      { id: 'budget', label: 'Budget', shortcut: 'B', path: mode === 'create' ? '/budgets?tab=budgets&action=create' : '/budgets?tab=budgets' },
+      { id: 'scenario', label: 'Scenario', shortcut: 'S', path: mode === 'create' ? '/budgets?tab=scenarios&action=create' : '/budgets?tab=scenarios' },
+    ] : []),
     { id: 'inventory', label: 'Inventory Masters', shortcut: '', type: 'header', path: '' },
     { id: 'stock_item', label: 'Stock Item', shortcut: 'I', path: mode === 'create' ? '/inventory?action=create' : '/inventory' },
     { id: 'unit', label: 'Unit', shortcut: 'U', path: mode === 'create' ? '/units?mode=create' : '/units' },

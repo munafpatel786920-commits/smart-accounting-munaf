@@ -28,6 +28,22 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
   const uniqueSrcGodowns = Array.from(new Set((voucher.items || []).map(i => resolveGodownName(i.godownId))));
   const uniqueDstGodowns = Array.from(new Set((voucher.items || []).map(i => resolveGodownName(i.destinationGodownId))));
 
+  const activeParty = ledger || debitLedger || creditLedger;
+  const paymentDueDate = React.useMemo(() => {
+    if (voucher.type !== 'Sales' || !voucher.date || !ledger?.creditPeriod || ledger.creditPeriod <= 0) return null;
+    const base = new Date(`${voucher.date}T00:00:00`);
+    if (Number.isNaN(base.getTime())) return null;
+    base.setDate(base.getDate() + Number(ledger.creditPeriod));
+    return base.toISOString().split('T')[0];
+  }, [voucher.type, voucher.date, ledger?.creditPeriod]);
+
+  const companyBankLedger = React.useMemo(() => {
+    return ledgers.find(l =>
+      ['Bank Accounts', 'Bank OD A/c', 'Bank OCC A/c'].includes(String(l.group || '')) &&
+      (l.bankAccountNumber || l.bankName || l.bankIfscCode)
+    );
+  }, [ledgers]);
+
   if (voucher.isPos) {
     const totalQty = voucher.items?.reduce((s, i) => s + (Number(i.quantity) || 0), 0) || 0;
     return (
@@ -252,7 +268,17 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
             </>
           ) : (
             <>
-              <p><span className="font-bold">Party:</span> {ledger?.name || debitLedger?.name || creditLedger?.name || 'Cash'}</p>
+              <p><span className="font-bold">Party:</span> {activeParty?.name || 'Cash'}</p>
+              {(activeParty?.gstNumber || activeParty?.panNumber) && (
+                <p className="text-xs text-gray-700 font-mono">
+                  {activeParty?.gstNumber ? `${companyTaxLabel}: ${activeParty.gstNumber}` : ''}
+                  {activeParty?.gstNumber && activeParty?.panNumber ? ' | ' : ''}
+                  {activeParty?.panNumber ? `PAN: ${activeParty.panNumber}` : ''}
+                </p>
+              )}
+              {activeParty?.address && (
+                <p className="text-xs text-gray-600 max-w-sm">{activeParty.address}</p>
+              )}
               {salesPurchaseLedger && (
                 <p><span className="font-bold">{voucher.type?.includes('Sales') ? 'Sales A/c' : 'Purchase A/c'}:</span> {salesPurchaseLedger.name}</p>
               )}
@@ -261,6 +287,9 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
         </div>
         <div className="text-right flex flex-col items-end">
           <p><span className="font-bold">Date:</span> {voucher.date}</p>
+          {paymentDueDate && (
+            <p className="text-xs mt-0.5"><span className="font-bold">Due Date:</span> {paymentDueDate} ({ledger?.creditPeriod}d)</p>
+          )}
           {isStockJournal && (
             <p className="text-xs text-gray-700 mt-1"><span className="font-bold">Movement:</span> Stock Transfer ({voucher.items?.length || 0} item{(voucher.items?.length || 0) === 1 ? '' : 's'})</p>
           )}
@@ -546,11 +575,22 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
       </div>
 
       {/* Footer */}
-      <div className="mt-6 text-sm">
-        <p><span className="font-bold italic">Amount in words:</span> <span className="capitalize">Rupees {voucher.totalAmount.toLocaleString('en-IN')} only</span></p>
-        <div className="mt-4">
-          <p><span className="font-bold">Narration:</span> {voucher.narration}</p>
+      <div className="mt-6 text-sm grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+        <div className="space-y-2">
+          <p><span className="font-bold italic">Amount in words:</span> <span className="capitalize">Rupees {voucher.totalAmount.toLocaleString('en-IN')} only</span></p>
+          {voucher.narration && (
+            <p><span className="font-bold">Narration:</span> {voucher.narration}</p>
+          )}
         </div>
+        {voucher.type === 'Sales' && companyBankLedger && (
+          <div className="border border-[#000000] p-2.5 text-xs bg-[#f9fafb]">
+            <p className="font-bold uppercase tracking-wider text-[10px] border-b border-gray-300 pb-1 mb-1">Company Bank Details (NEFT/RTGS/UPI)</p>
+            <p><span className="font-bold">A/c Name:</span> {company?.name || companyBankLedger.name}</p>
+            {companyBankLedger.bankName && <p><span className="font-bold">Bank:</span> {companyBankLedger.bankName}</p>}
+            {companyBankLedger.bankAccountNumber && <p className="font-mono"><span className="font-bold font-sans">A/c No:</span> {companyBankLedger.bankAccountNumber}</p>}
+            {companyBankLedger.bankIfscCode && <p className="font-mono"><span className="font-bold font-sans">IFSC:</span> {companyBankLedger.bankIfscCode}</p>}
+          </div>
+        )}
       </div>
 
       <div className="mt-12 flex justify-between">

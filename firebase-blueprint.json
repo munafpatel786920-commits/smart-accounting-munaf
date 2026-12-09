@@ -21,8 +21,16 @@
         "name": { "type": "string" },
         "group": { "type": "string", "enum": ["Assets", "Liabilities", "Income", "Expenses"] },
         "openingBalance": { "type": "number" },
+        "balanceType": { "type": "string", "enum": ["Dr", "Cr"] },
         "currentBalance": { "type": "number" },
         "gstNumber": { "type": "string" },
+        "registrationType": { "type": "string", "enum": ["Regular", "Composition", "Unregistered", "Consumer"] },
+        "panNumber": { "type": "string" },
+        "creditPeriod": { "type": "number" },
+        "creditLimit": { "type": "number" },
+        "bankName": { "type": "string" },
+        "bankAccountNumber": { "type": "string" },
+        "bankIfscCode": { "type": "string" },
         "address": { "type": "string" },
         "phone": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -143,6 +151,41 @@
         "createdAt": { "type": "string" }
       },
       "required": ["name", "type", "companyId"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Financial budgets allocated to groups, ledgers, or cost centers",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "periodFrom": { "type": "string", "format": "date" },
+        "periodTo": { "type": "string", "format": "date" },
+        "parentBudgetId": { "type": "string" },
+        "groupAllocations": { "type": "array", "items": { "type": "object" } },
+        "ledgerAllocations": { "type": "array", "items": { "type": "object" } },
+        "costCenterAllocations": { "type": "array", "items": { "type": "object" } },
+        "notes": { "type": "string" },
+        "companyId": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["name", "periodFrom", "periodTo", "companyId"]
+    },
+    "Scenario": {
+      "title": "Scenario",
+      "description": "What-if provisional and forecast scenarios including/excluding voucher types",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "includeActuals": { "type": "boolean" },
+        "includeVoucherTypes": { "type": "array", "items": { "type": "string" } },
+        "excludeVoucherTypes": { "type": "array", "items": { "type": "string" } },
+        "notes": { "type": "string" },
+        "companyId": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["name", "includeActuals", "companyId"]
     }
   },
   "firestore": {
@@ -153,6 +196,8 @@
     "/company/profile": { "schema": "Company", "description": "Company settings" },
     "/employees/{id}": { "schema": "Employee", "description": "Employee database" },
     "/payruns/{id}": { "schema": "PayRun", "description": "Payroll log database" },
-    "/payheads/{id}": { "schema": "PayHead", "description": "Custom salary pay heads" }
+    "/payheads/{id}": { "schema": "PayHead", "description": "Custom salary pay heads" },
+    "/budgets/{budgetId}": { "schema": "Budget", "description": "Company budgets" },
+    "/scenarios/{scenarioId}": { "schema": "Scenario", "description": "What-if accounting scenarios" }
   }
 }

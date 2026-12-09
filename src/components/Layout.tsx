@@ -20,13 +20,13 @@ import {
   ChevronDown,
   Check,
   Layers,
-  Scale,
   Menu,
   X,
   Wifi,
   WifiOff,
   Globe,
-  ShieldCheck
+  ShieldCheck,
+  Target
 } from 'lucide-react';
 import { useCompany } from '../contexts/CompanyContext';
 import { User } from '../types';
@@ -127,14 +127,6 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       iconColor: 'text-teal-400',
       activeBg: 'bg-teal-500/20 border-teal-400/40'
     },
-    { 
-      path: '/units', 
-      icon: Scale, 
-      label: t('units', 'Units'),
-      badge: null,
-      iconColor: 'text-violet-400',
-      activeBg: 'bg-violet-500/20 border-violet-400/40'
-    },
     ...(activeCompany?.enableCostCenters !== false ? [{ 
       path: '/cost-centers', 
       icon: Users, 
@@ -150,6 +142,14 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       badge: null,
       iconColor: 'text-rose-400',
       activeBg: 'bg-rose-500/20 border-rose-400/40'
+    }] : []),
+    ...(activeCompany?.enableBudgetsAndScenarios !== false ? [{
+      path: '/budgets',
+      icon: Target,
+      label: t('budgets_and_scenarios', 'Budgets & Scenarios'),
+      badge: null,
+      iconColor: 'text-pink-400',
+      activeBg: 'bg-pink-500/20 border-pink-400/40'
     }] : []),
     { 
       path: '/reports', 

@@ -31,6 +31,7 @@ export default function Settings() {
   const [enablePayroll, setEnablePayroll] = useState(false);
   const [enablePosInvoice, setEnablePosInvoice] = useState(false);
   const [enableBOM, setEnableBOM] = useState(false);
+  const [enableBudgetsAndScenarios, setEnableBudgetsAndScenarios] = useState(true);
   const [useSeparateQtyColumns, setUseSeparateQtyColumns] = useState(false);
   const [voucherSettings, setVoucherSettings] = useState<any>({});
 
@@ -49,6 +50,7 @@ export default function Settings() {
       setEnablePayroll(!!activeCompany.enablePayroll);
       setEnablePosInvoice(!!activeCompany.enablePosInvoice);
       setEnableBOM(!!activeCompany.enableBOM);
+      setEnableBudgetsAndScenarios(activeCompany.enableBudgetsAndScenarios !== false);
       setUseSeparateQtyColumns(!!activeCompany.useSeparateQtyColumns);
       setVoucherSettings(activeCompany.voucherSettings || {});
     }
@@ -73,6 +75,7 @@ export default function Settings() {
         enablePayroll,
         enablePosInvoice,
         enableBOM,
+        enableBudgetsAndScenarios,
         useSeparateQtyColumns,
         voucherSettings,
         updatedAt: new Date().toISOString()
@@ -459,6 +462,25 @@ export default function Settings() {
                   </label>
                   <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
                     Create manufacturing recipes (BOM) for finished items, enabling auto-consumption of materials during production journal entries.
+                  </p>
+                </div>
+              </div>
+
+              {/* BUDGETS & SCENARIOS TOGGLE */}
+              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
+                <input
+                  type="checkbox"
+                  id="enableBudgetsAndScenarios"
+                  checked={enableBudgetsAndScenarios}
+                  onChange={(e) => setEnableBudgetsAndScenarios(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
+                />
+                <div className="space-y-0.5">
+                  <label htmlFor="enableBudgetsAndScenarios" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                    Enable Budgets &amp; Scenarios
+                  </label>
+                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
+                    Plan Group/Ledger budgets with variance tracking and run What-If Scenario projections using Optional, Memorandum &amp; Reversing vouchers.
                   </p>
                 </div>
               </div>

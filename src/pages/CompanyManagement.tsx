@@ -50,6 +50,7 @@ export default function CompanyManagement() {
     enablePayroll: false,
     enablePosInvoice: false,
     enableBOM: false,
+    enableBudgetsAndScenarios: true,
     useSecurity: false,
     securityUsername: '',
     securityPassword: '',
@@ -118,8 +119,8 @@ export default function CompanyManagement() {
 
     setSaving(true);
     try {
-      // Delete associated data (ledgers, products, vouchers, godowns, costCenters, costCategories)
-      const collections = ['ledgers', 'products', 'vouchers', 'godowns', 'costCenters', 'costCategories'];
+      // Delete associated data (ledgers, products, vouchers, godowns, costCenters, costCategories, budgets, scenarios)
+      const collections = ['ledgers', 'products', 'vouchers', 'godowns', 'costCenters', 'costCategories', 'budgets', 'scenarios'];
       const batchOps: any[] = [
         { type: 'delete', collection: 'companies', id: company.id }
       ];

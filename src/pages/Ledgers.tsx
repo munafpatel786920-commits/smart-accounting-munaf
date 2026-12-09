@@ -29,17 +29,29 @@ export default function Ledgers() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   
-  const [formData, setFormData] = useState<Partial<Ledger>>({
-    name: '',
-    group: 'Current Assets',
-    openingBalance: 0,
-    currentBalance: 0,
-    balanceType: 'Dr',
-    gstNumber: '',
-    address: '',
-    phone: '',
-    costCentersEnabled: false
-  });
+  const getDefaultLedgerForm = (group = 'Current Assets'): Partial<Ledger> => {
+    const cat = getGroupCategory(group);
+    return {
+      name: '',
+      group,
+      openingBalance: 0,
+      currentBalance: 0,
+      balanceType: cat === 'Liabilities' || cat === 'Income' ? 'Cr' : 'Dr',
+      gstNumber: '',
+      registrationType: 'Regular',
+      panNumber: '',
+      creditPeriod: 0,
+      creditLimit: 0,
+      bankName: '',
+      bankAccountNumber: '',
+      bankIfscCode: '',
+      address: '',
+      phone: '',
+      costCentersEnabled: false
+    };
+  };
+
+  const [formData, setFormData] = useState<Partial<Ledger>>(getDefaultLedgerForm());
 
   const firstInputRef = useRef<HTMLInputElement>(null);
   const mainContainerRef = useRef<HTMLDivElement>(null);
@@ -72,7 +84,7 @@ export default function Ledgers() {
   useEffect(() => {
     if (searchParams.get('action') === 'create') {
       setEditingId(null);
-      setFormData({ name: '', group: 'Current Assets', openingBalance: 0, currentBalance: 0, balanceType: 'Dr', gstNumber: '', address: '', phone: '', costCentersEnabled: false });
+      setFormData(getDefaultLedgerForm());
       setIsModalOpen(true);
       // Clear the param after opening
       const newParams = new URLSearchParams(searchParams);
@@ -209,7 +221,7 @@ export default function Ledgers() {
         navigate('/masters');
       } else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.altKey) {
         setEditingId(null);
-        setFormData({ name: '', group: 'Current Assets', openingBalance: 0, currentBalance: 0, balanceType: 'Dr', gstNumber: '', address: '', phone: '', costCentersEnabled: false });
+        setFormData(getDefaultLedgerForm());
         setIsModalOpen(true);
       }
     };
@@ -326,20 +338,33 @@ export default function Ledgers() {
         return;
       }
 
+      const openingMagnitude = Math.abs(Number(formData.openingBalance) || 0);
+      const groupCat = getGroupCategory(String(formData.group || 'Current Assets'));
+      const resolvedBalanceType: 'Dr' | 'Cr' = formData.balanceType || (groupCat === 'Liabilities' || groupCat === 'Income' ? 'Cr' : 'Dr');
+      const normalizedPayload: Partial<Ledger> = {
+        ...formData,
+        openingBalance: openingMagnitude,
+        balanceType: resolvedBalanceType,
+        creditPeriod: Number(formData.creditPeriod) || 0,
+        creditLimit: Number(formData.creditLimit) || 0,
+        panNumber: (formData.panNumber || '').toUpperCase().trim(),
+        bankIfscCode: (formData.bankIfscCode || '').toUpperCase().trim(),
+      };
+
       if (editingId) {
         const oldLedger = ledgers.find(l => l.id === editingId);
-        const openingBalanceDiff = (formData.openingBalance || 0) - (oldLedger?.openingBalance || 0);
+        const openingBalanceDiff = openingMagnitude - (oldLedger?.openingBalance || 0);
         
         const updatedData = {
-          ...formData,
+          ...normalizedPayload,
           currentBalance: (oldLedger?.currentBalance || 0) + openingBalanceDiff
         };
 
         await updateDoc(doc(db, 'ledgers', editingId), updatedData);
       } else {
-        const docRef = await addDoc(collection(db, 'ledgers'), {
-          ...formData,
-          currentBalance: formData.openingBalance,
+        await addDoc(collection(db, 'ledgers'), {
+          ...normalizedPayload,
+          currentBalance: openingMagnitude,
           createdBy: uid,
           companyId: activeCompany.id,
           createdAt: new Date().toISOString()
@@ -347,7 +372,7 @@ export default function Ledgers() {
       }
       setIsModalOpen(false);
       setEditingId(null);
-      setFormData({ name: '', group: 'Current Assets', openingBalance: 0, currentBalance: 0, balanceType: 'Dr', gstNumber: '', address: '', phone: '', costCentersEnabled: false });
+      setFormData(getDefaultLedgerForm());
       toast.success(editingId ? 'Ledger updated successfully' : 'Ledger created successfully');
     } catch (error) {
       console.error('Error saving ledger:', error);
@@ -378,7 +403,12 @@ export default function Ledgers() {
   };
 
   const handleEdit = (ledger: Ledger) => {
-    setFormData(ledger);
+    const cat = getGroupCategory(ledger.group);
+    setFormData({
+      ...getDefaultLedgerForm(ledger.group),
+      ...ledger,
+      balanceType: ledger.balanceType || (cat === 'Liabilities' || cat === 'Income' ? 'Cr' : 'Dr'),
+    });
     setEditingId(ledger.id!);
     setIsModalOpen(true);
   };
@@ -522,7 +552,7 @@ export default function Ledgers() {
             <button 
               onClick={() => {
                 setEditingId(null);
-                setFormData({ name: '', group: 'Current Assets', openingBalance: 0, currentBalance: 0, balanceType: 'Dr', gstNumber: '', address: '', phone: '', costCentersEnabled: false });
+                setFormData(getDefaultLedgerForm());
                 setIsModalOpen(true);
               }}
               className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
@@ -570,8 +600,17 @@ export default function Ledgers() {
                               CC
                             </span>
                           )}
+                          {(ledger.creditLimit || 0) > 0 && (
+                            <span className="bg-amber-50 text-amber-800 text-[10px] px-1.5 py-0.5 rounded font-semibold border border-amber-200 tabular-nums font-mono">
+                              Limit: {formatCurrency(ledger.creditLimit || 0)}
+                            </span>
+                          )}
                         </div>
-                        {ledger.phone && <span className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">{ledger.phone}</span>}
+                        {(ledger.phone || ledger.creditPeriod) && (
+                          <span className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                            {ledger.phone || ''}{ledger.phone && ledger.creditPeriod ? ' · ' : ''}{ledger.creditPeriod ? `${ledger.creditPeriod}d credit` : ''}
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td className="py-2.5 px-4">
@@ -667,7 +706,7 @@ export default function Ledgers() {
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={handleSubmit} className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-800">
+            <form onSubmit={handleSubmit} className="p-6 max-h-[82vh] overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-800 modal-content">
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">{t('company_name')}</label>
                 <input
@@ -675,7 +714,7 @@ export default function Ledgers() {
                   required
                   ref={firstInputRef}
                   disabled={editingId === `default_cash_${activeCompany?.id}` || editingId === `default_pl_${activeCompany?.id}`}
-                  value={formData.name}
+                  value={formData.name || ''}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none disabled:bg-slate-100 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
@@ -685,7 +724,15 @@ export default function Ledgers() {
                 <select
                   value={formData.group}
                   disabled={editingId === `default_cash_${activeCompany?.id}` || editingId === `default_pl_${activeCompany?.id}`}
-                  onChange={(e) => setFormData({ ...formData, group: e.target.value as any })}
+                  onChange={(e) => {
+                    const nextGroup = e.target.value;
+                    const cat = getGroupCategory(nextGroup);
+                    setFormData({
+                      ...formData,
+                      group: nextGroup,
+                      balanceType: cat === 'Liabilities' || cat === 'Income' ? 'Cr' : 'Dr'
+                    });
+                  }}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none disabled:bg-slate-100 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 >
                   {TALLY_GROUPS.map(group => (
@@ -695,33 +742,139 @@ export default function Ledgers() {
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">{t('opening_balance')}</label>
-                <input
-                  type="number"
-                  value={formData.openingBalance}
-                  onChange={(e) => setFormData({ ...formData, openingBalance: Number(e.target.value) })}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700">{activeCompany?.taxLabel || t('gst_number')}</label>
-                <input
-                  type="text"
-                  value={formData.gstNumber}
-                  onChange={(e) => setFormData({ ...formData, gstNumber: e.target.value })}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={formData.openingBalance ?? 0}
+                    onChange={(e) => setFormData({ ...formData, openingBalance: Math.abs(Number(e.target.value)) })}
+                    className="flex-1 px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                  />
+                  <select
+                    value={formData.balanceType || 'Dr'}
+                    onChange={(e) => setFormData({ ...formData, balanceType: e.target.value as 'Dr' | 'Cr' })}
+                    className="w-20 px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold outline-none focus:border-blue-600"
+                  >
+                    <option value="Dr">Dr</option>
+                    <option value="Cr">Cr</option>
+                  </select>
+                </div>
               </div>
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-700">{t('phone')}</label>
                 <input
                   type="text"
-                  value={formData.phone}
+                  value={formData.phone || ''}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
+
+              {/* Statutory Details */}
+              <div className="md:col-span-2 pt-2 border-t border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">GST Registration</label>
+                  <select
+                    value={formData.registrationType || 'Regular'}
+                    onChange={(e) => setFormData({ ...formData, registrationType: e.target.value as any })}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                  >
+                    <option value="Regular">Regular</option>
+                    <option value="Composition">Composition</option>
+                    <option value="Unregistered">Unregistered</option>
+                    <option value="Consumer">Consumer</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">{activeCompany?.taxLabel || t('gst_number')}</label>
+                  <input
+                    type="text"
+                    value={formData.gstNumber || ''}
+                    onChange={(e) => setFormData({ ...formData, gstNumber: e.target.value.toUpperCase() })}
+                    placeholder="e.g. 24ABCDE1234F1Z5"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono uppercase outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700">PAN / IT No.</label>
+                  <input
+                    type="text"
+                    value={formData.panNumber || ''}
+                    onChange={(e) => setFormData({ ...formData, panNumber: e.target.value.toUpperCase() })}
+                    placeholder="ABCDE1234F"
+                    maxLength={10}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono uppercase outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                  />
+                </div>
+              </div>
+
+              {/* Credit Control for Parties */}
+              {['Sundry Debtors', 'Sundry Creditors'].includes(String(formData.group || '')) && (
+                <div className="md:col-span-2 bg-amber-50/50 border border-amber-200 rounded-lg p-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Credit Period (Days)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={formData.creditPeriod ?? 0}
+                      onChange={(e) => setFormData({ ...formData, creditPeriod: Math.max(0, Number(e.target.value)) })}
+                      placeholder="e.g. 30"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Credit Limit ({currencySymbol})</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={formData.creditLimit ?? 0}
+                      onChange={(e) => setFormData({ ...formData, creditLimit: Math.max(0, Number(e.target.value)) })}
+                      placeholder="0 = No Limit"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Bank Details for Bank Accounts */}
+              {['Bank Accounts', 'Bank OD A/c', 'Bank OCC A/c'].includes(String(formData.group || '')) && (
+                <div className="md:col-span-2 bg-sky-50/50 border border-sky-200 rounded-lg p-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Bank Name</label>
+                    <input
+                      type="text"
+                      value={formData.bankName || ''}
+                      onChange={(e) => setFormData({ ...formData, bankName: e.target.value })}
+                      placeholder="e.g. HDFC Bank"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Account Number</label>
+                    <input
+                      type="text"
+                      value={formData.bankAccountNumber || ''}
+                      onChange={(e) => setFormData({ ...formData, bankAccountNumber: e.target.value })}
+                      placeholder="e.g. 50200012345678"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">IFSC Code</label>
+                    <input
+                      type="text"
+                      value={formData.bankIfscCode || ''}
+                      onChange={(e) => setFormData({ ...formData, bankIfscCode: e.target.value.toUpperCase() })}
+                      placeholder="e.g. HDFC0001234"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono uppercase outline-none focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-1 md:col-span-2">
-                <label className="flex items-center space-x-2 cursor-pointer mt-2">
+                <label className="flex items-center space-x-2 cursor-pointer mt-1">
                   <input
                     type="checkbox"
                     checked={formData.costCentersEnabled || false}
@@ -734,12 +887,12 @@ export default function Ledgers() {
               <div className="space-y-1 md:col-span-2">
                 <label className="text-xs font-bold text-slate-700">{t('address')}</label>
                 <textarea
-                  value={formData.address}
+                  value={formData.address || ''}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium outline-none h-20 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
-              <div className="md:col-span-2 flex justify-end space-x-3 mt-4">
+              <div className="md:col-span-2 flex justify-end space-x-3 mt-2">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}

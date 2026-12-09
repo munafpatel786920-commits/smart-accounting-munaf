@@ -63,7 +63,7 @@ import {
   Legend
 } from 'recharts';
 import { useCompany } from '../contexts/CompanyContext';
-import { calculateLedgerBalances, calculateProductStocks } from '../lib/voucherUtils';
+import { calculateLedgerBalances, calculateProductStocks, isNonPostingVoucher } from '../lib/voucherUtils';
 import { dataService } from '../services/dataService';
 import ProductSummaryModal from '../components/ProductSummaryModal';
 import VoucherPrint from '../components/VoucherPrint';
@@ -323,6 +323,7 @@ export default function Dashboard() {
     const customerSales: Record<string, number> = {};
 
     vouchers.forEach(v => {
+      if (isNonPostingVoucher(v)) return;
       const date = new Date(v.date);
       const monthIdx = date.getMonth();
       if (v.type === 'Sales' || v.type === 'Receipt') data[monthIdx].income += (v.amount || v.totalAmount);
@@ -367,6 +368,7 @@ export default function Dashboard() {
     // Expense Breakdown
     const expenseBreakdown: Record<string, number> = {};
     vouchers.forEach(v => {
+      if (isNonPostingVoucher(v)) return;
       if (v.type === 'Payment' || v.type === 'Purchase') {
         const ledger = ledgers.find(l => l.id === v.ledgerId);
         if (ledger) {
@@ -379,7 +381,7 @@ export default function Dashboard() {
 
     // Cash Flow Trend
     const cashFlowTrend = months.map((month, idx) => {
-      const monthVouchers = vouchers.filter(v => new Date(v.date).getMonth() === idx);
+      const monthVouchers = vouchers.filter(v => !isNonPostingVoucher(v) && new Date(v.date).getMonth() === idx);
       const inflows = monthVouchers.filter(v => v.type === 'Receipt' || v.type === 'Sales').reduce((sum, v) => sum + v.totalAmount, 0);
       const outflows = monthVouchers.filter(v => v.type === 'Payment' || v.type === 'Purchase').reduce((sum, v) => sum + v.totalAmount, 0);
       return { name: month, balance: inflows - outflows };

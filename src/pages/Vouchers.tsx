@@ -4,7 +4,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { collection, addDoc, doc, updateDoc, increment, deleteDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { updateBalances, calculateLedgerBalances, calculateGodownStock, calculateProductStocks } from '../lib/voucherUtils';
-import { Voucher, Ledger, Product, VoucherTemplate, Godown, CostCenter, CostCategory } from '../types';
+import { Voucher, Ledger, Product, VoucherTemplate, Godown, CostCenter, CostCategory, UnitMaster } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory, getCountryCurrency, getCountryTaxInfo } from '../constants';
 import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, Layers } from 'lucide-react';
@@ -19,6 +19,15 @@ import { useCompany } from '../contexts/CompanyContext';
 import { dataService, authService } from '../services/dataService';
 import { getNarrationSuggestions } from '../services/geminiService';
 
+const DEFAULT_UNIT_OPTIONS = [
+  { symbol: 'Pcs', formalName: 'Pieces', decimalPlaces: 0 },
+  { symbol: 'Kg', formalName: 'Kilograms', decimalPlaces: 2 },
+  { symbol: 'Ltr', formalName: 'Litres', decimalPlaces: 2 },
+  { symbol: 'Mtr', formalName: 'Metres', decimalPlaces: 0 },
+  { symbol: 'Box', formalName: 'Box', decimalPlaces: 0 },
+  { symbol: 'Nos', formalName: 'Numbers', decimalPlaces: 0 },
+];
+
 const getLocalDateString = () => {
   const tzoffset = (new Date()).getTimezoneOffset() * 60000;
   return (new Date(Date.now() - tzoffset)).toISOString().split('T')[0];
@@ -27,6 +36,8 @@ const getLocalDateString = () => {
 const FLATTENED_OTHER_VOUCHERS = [
   { type: 'Credit Note', category: 'Accounting Vouchers', shortcut: 'Alt+F6', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] },
   { type: 'Debit Note', category: 'Accounting Vouchers', shortcut: 'Alt+F5', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] },
+  { type: 'Memorandum', category: 'Accounting Vouchers', shortcut: 'Ctrl+F10', mode: 'Double Entry', items: [{ ledgerId: '', amount: 0, type: 'Dr' }, { ledgerId: '', amount: 0, type: 'Cr' }] },
+  { type: 'Reversing Journal', category: 'Accounting Vouchers', shortcut: 'F10', mode: 'Double Entry', items: [{ ledgerId: '', amount: 0, type: 'Dr' }, { ledgerId: '', amount: 0, type: 'Cr' }] },
   { type: 'Stock Journal', category: 'Inventory Vouchers', shortcut: 'Alt+F7', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0, godownId: '', destinationGodownId: '' }] },
   { type: 'Manufacturing Journal', category: 'Inventory Vouchers', shortcut: 'Alt+M', mode: 'Invoice', items: [] },
   { type: 'Physical Stock', category: 'Inventory Vouchers', shortcut: 'Ctrl+F7', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 0, systemQuantity: 0, rate: 0, amount: 0, godownId: '' }] },
@@ -53,6 +64,7 @@ export default function Vouchers() {
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [godowns, setGodowns] = useState<Godown[]>([]);
+  const [units, setUnits] = useState<UnitMaster[]>([]);
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
   const [costCategories, setCostCategories] = useState<CostCategory[]>([]);
   const [templates, setTemplates] = useState<VoucherTemplate[]>([]);
@@ -60,6 +72,10 @@ export default function Vouchers() {
   const [error, setError] = useState<string | null>(null);
   const [isQuickLedgerModalOpen, setIsQuickLedgerModalOpen] = useState(false);
   const [isQuickProductModalOpen, setIsQuickProductModalOpen] = useState(false);
+  const [isCreatingUnitInline, setIsCreatingUnitInline] = useState(false);
+  const [newUnitData, setNewUnitData] = useState({ symbol: '', formalName: '', decimalPlaces: 0 });
+  const [savingNewUnit, setSavingNewUnit] = useState(false);
+  const newUnitSymbolRef = useRef<HTMLInputElement>(null);
   const [quickLedgerTarget, setQuickLedgerTarget] = useState<'ledgerId' | 'debitLedgerId' | 'creditLedgerId' | 'salesPurchaseLedgerId' | 'additionalCharge' | null>(null);
   const [quickProductTargetIndex, setQuickProductTargetIndex] = useState<number | null>(null);
   const [quickLedgerTargetIndex, setQuickLedgerTargetIndex] = useState<number | null>(null);
@@ -70,6 +86,13 @@ export default function Vouchers() {
       setQuickLedgerTargetIndex(null);
     }
   }, [isQuickLedgerModalOpen]);
+
+  useEffect(() => {
+    if (!isQuickProductModalOpen) {
+      setIsCreatingUnitInline(false);
+      setNewUnitData({ symbol: '', formalName: '', decimalPlaces: 0 });
+    }
+  }, [isQuickProductModalOpen]);
   const [searchTerm, setSearchTerm] = useState('');
   const [posSearchTerm, setPosSearchTerm] = useState('');
 
@@ -210,7 +233,7 @@ export default function Vouchers() {
   const [quickProductData, setQuickProductData] = useState<Partial<Product>>({
     name: '',
     hsnCode: '',
-    unit: 'PCS',
+    unit: 'Pcs',
     openingStock: 0,
     stockQuantity: 0,
     purchasePrice: 0,
@@ -218,6 +241,30 @@ export default function Vouchers() {
     gstRate: 18,
     decimalPlaces: 0
   });
+
+  const mergedUnitOptions = useMemo(() => {
+    const map = new Map<string, { symbol: string; formalName: string; decimalPlaces: number }>();
+    DEFAULT_UNIT_OPTIONS.forEach(u => {
+      map.set(u.symbol.toLowerCase(), u);
+    });
+    units.forEach(u => {
+      if (u.symbol?.trim()) {
+        map.set(u.symbol.trim().toLowerCase(), {
+          symbol: u.symbol.trim(),
+          formalName: u.formalName?.trim() || u.symbol.trim(),
+          decimalPlaces: Number(u.decimalPlaces) || 0
+        });
+      }
+    });
+    if (quickProductData.unit?.trim() && !map.has(quickProductData.unit.trim().toLowerCase())) {
+      map.set(quickProductData.unit.trim().toLowerCase(), {
+        symbol: quickProductData.unit.trim(),
+        formalName: quickProductData.unit.trim(),
+        decimalPlaces: Number(quickProductData.decimalPlaces) || 0
+      });
+    }
+    return Array.from(map.values());
+  }, [units, quickProductData.unit, quickProductData.decimalPlaces]);
 
   const [formData, setFormData] = useState<Partial<Voucher>>({
     type: 'Sales',
@@ -917,6 +964,17 @@ export default function Vouchers() {
       }
     );
 
+    const unsubscribeU = dataService.onSnapshotCollection<UnitMaster>(
+      'units',
+      conditions,
+      (fetchedUnits) => {
+        setUnits(fetchedUnits || []);
+      },
+      (error: any) => {
+        if (error?.code === 'permission-denied' || error?.message?.includes('insufficient permissions')) return;
+      }
+    );
+
     return () => {
       unsubscribeV();
       unsubscribeL();
@@ -925,6 +983,7 @@ export default function Vouchers() {
       unsubscribeCC();
       unsubscribeCategories();
       unsubscribeT();
+      unsubscribeU();
     };
   }, [activeCompany?.id]);
 
@@ -973,6 +1032,10 @@ export default function Vouchers() {
 
       if (isDeleteModalOpen || isQuickLedgerModalOpen || isQuickProductModalOpen || showPrintPreview) {
         if (e.key === 'Escape') {
+          if (isQuickProductModalOpen && isCreatingUnitInline) {
+            setIsCreatingUnitInline(false);
+            return;
+          }
           setIsDeleteModalOpen(false);
           setIsQuickLedgerModalOpen(false);
           setIsQuickProductModalOpen(false);
@@ -1316,7 +1379,7 @@ export default function Vouchers() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
     };
-  }, [activeCompany?.id, isDeleteModalOpen, showPrintPreview, filteredVouchers, selectedIndex, formData, navigate, handleDelete, handleEdit, setPrintingVoucher, setShowPrintPreview, setQuickLedgerTarget, setIsQuickLedgerModalOpen, setIsEditing, setEditingId, setFormData, setSelectedIndex, confirmDelete, vouchers, isEditing, editingId, viewMode, isOtherVouchersOpen, selectedOtherIdx, filteredOtherList, otherVoucherSearch]);
+  }, [activeCompany?.id, isDeleteModalOpen, isQuickLedgerModalOpen, isQuickProductModalOpen, isCreatingUnitInline, showPrintPreview, filteredVouchers, selectedIndex, formData, navigate, handleDelete, handleEdit, setPrintingVoucher, setShowPrintPreview, setQuickLedgerTarget, setIsQuickLedgerModalOpen, setIsEditing, setEditingId, setFormData, setSelectedIndex, confirmDelete, vouchers, isEditing, editingId, viewMode, isOtherVouchersOpen, selectedOtherIdx, filteredOtherList, otherVoucherSearch]);
 
   useEffect(() => {
     if (filteredVouchers.length > 0 && selectedIndex >= filteredVouchers.length) {
@@ -1774,12 +1837,68 @@ export default function Vouchers() {
       }
       
       setIsQuickProductModalOpen(false);
-      setQuickProductData({ name: '', hsnCode: '', unit: 'PCS', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
+      setQuickProductData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
       setQuickProductTargetIndex(null);
       toast.success('Product created successfully');
     } catch (error) {
       console.error('Error creating product:', error);
       toast.error('Failed to create product');
+    }
+  };
+
+  const handleCreateQuickInlineUnit = async () => {
+    const symbol = newUnitData.symbol.trim();
+    if (!symbol) {
+      toast.error('Unit symbol likhein (e.g. Pkt, Doz, Tin)');
+      newUnitSymbolRef.current?.focus();
+      return;
+    }
+    if (!activeCompany?.id) return;
+
+    const existingCustom = units.find(u => u.symbol.trim().toLowerCase() === symbol.toLowerCase());
+    if (existingCustom) {
+      setQuickProductData(prev => ({
+        ...prev,
+        unit: existingCustom.symbol,
+        decimalPlaces: Number(existingCustom.decimalPlaces) || 0
+      }));
+      setIsCreatingUnitInline(false);
+      setNewUnitData({ symbol: '', formalName: '', decimalPlaces: 0 });
+      toast.success(`Unit "${existingCustom.symbol}" selected`);
+      return;
+    }
+
+    setSavingNewUnit(true);
+    try {
+      const uid = auth.currentUser?.uid || authService.getUser()?.uid || 'user';
+      const payload: Omit<UnitMaster, 'id'> = {
+        symbol,
+        formalName: newUnitData.formalName.trim() || symbol,
+        uqc: 'OTH-OTHERS',
+        decimalPlaces: Number(newUnitData.decimalPlaces) || 0,
+        companyId: activeCompany.id,
+        createdBy: uid,
+        createdAt: new Date().toISOString()
+      };
+      const res = await dataService.addDocument('units', payload);
+      const createdUnit: UnitMaster = { ...payload, id: res.id };
+      setUnits(prev => {
+        const exists = prev.some(u => u.id === res.id || u.symbol.trim().toLowerCase() === symbol.toLowerCase());
+        return exists ? prev : [...prev, createdUnit];
+      });
+      setQuickProductData(prev => ({
+        ...prev,
+        unit: createdUnit.symbol,
+        decimalPlaces: createdUnit.decimalPlaces
+      }));
+      setIsCreatingUnitInline(false);
+      setNewUnitData({ symbol: '', formalName: '', decimalPlaces: 0 });
+      toast.success(`Unit "${createdUnit.symbol}" created & selected`);
+    } catch (error) {
+      console.error('Error creating unit inline:', error);
+      toast.error('Failed to create unit');
+    } finally {
+      setSavingNewUnit(false);
     }
   };
 
@@ -1943,7 +2062,7 @@ export default function Vouchers() {
   };
 
   const toggleMode = () => {
-    const isSpecial = ['Payment', 'Receipt', 'Contra', 'Journal'].includes(formData.type || '');
+    const isSpecial = ['Payment', 'Receipt', 'Contra', 'Journal', 'Memorandum', 'Reversing Journal'].includes(formData.type || '');
     if (isSpecial) {
       const nextMode = formData.mode === 'Double Entry' ? 'Normal' : 'Double Entry';
       setFormData(prev => ({ 
@@ -2157,6 +2276,26 @@ export default function Vouchers() {
           spLabel: '',
           particularsLabel: 'Ledger Account',
           quickNarrations: ['Being adjustment entry passed', 'Being expense payable recorded', 'Being depreciation / tax adjustment']
+        };
+      case 'Memorandum':
+        return {
+          title: 'Memorandum Voucher (Non-Accounting)',
+          subtitle: 'Provisional entry for reminder or Scenario forecasting — does not affect actual books.',
+          partyLabel: 'Account',
+          partyPlaceholder: 'Select account...',
+          spLabel: '',
+          particularsLabel: 'Ledger Account',
+          quickNarrations: ['Being provisional expense memo recorded', 'Being tentative what-if entry for scenario']
+        };
+      case 'Reversing Journal':
+        return {
+          title: 'Reversing Journal (Scenario Provision)',
+          subtitle: 'Temporary provision used in Scenarios — excluded from regular books automatically.',
+          partyLabel: 'Account',
+          partyPlaceholder: 'Select account...',
+          spLabel: '',
+          particularsLabel: 'Ledger Account',
+          quickNarrations: ['Being provisional salary/expense accrual for scenario', 'Being month-end reversing provision']
         };
       case 'Physical Stock':
         return {
@@ -2403,6 +2542,7 @@ export default function Vouchers() {
                   <option value="Regular" className="bg-[#0f2942] text-white">Regular</option>
                   <option value="Optional" className="bg-[#0f2942] text-white">Optional</option>
                   <option value="Post-Dated" className="bg-[#0f2942] text-white">Post-Dated</option>
+                  <option value="Memorandum" className="bg-[#0f2942] text-white">Memorandum</option>
                   {formData.status === 'Cancelled' && (
                     <option value="Cancelled" className="bg-[#0f2942] text-white">Cancelled</option>
                   )}
@@ -3202,6 +3342,38 @@ export default function Vouchers() {
                             })}
                           </div>
                         )}
+                        {/* Live Credit Limit & Credit Period Check */}
+                        {(() => {
+                          const selectedParty = ledgers.find(l => l.id === formData.ledgerId);
+                          if (!selectedParty) return null;
+                          const isSalesExposure = ['Sales', 'Delivery Note', 'Sales Order'].includes(String(formData.type || ''));
+                          const limit = Number(selectedParty.creditLimit) || 0;
+                          if (!isSalesExposure || limit <= 0) return null;
+                          const existingBal = Number(ledgerBalances[selectedParty.id!] || 0);
+                          const editingPriorAmt = isEditing && editingId
+                            ? (vouchers.find(v => v.id === editingId && v.ledgerId === selectedParty.id && ['Sales'].includes(v.type))?.totalAmount || 0)
+                            : 0;
+                          const projectedExposure = existingBal - editingPriorAmt + (Number(formData.totalAmount) || 0);
+                          if (projectedExposure <= limit) {
+                            return (
+                              <div className="text-[11px] font-mono text-slate-600 flex items-center justify-between px-2.5 py-1 bg-white border border-slate-200 rounded-lg">
+                                <span>Credit Limit: <strong className="text-slate-900">{formatCurrency(limit)}</strong>{selectedParty.creditPeriod ? ` · ${selectedParty.creditPeriod}d terms` : ''}</span>
+                                <span className="text-emerald-700 font-semibold">Available: {formatCurrency(Math.max(0, limit - projectedExposure))}</span>
+                              </div>
+                            );
+                          }
+                          return (
+                            <div className="flex items-start gap-2 px-3 py-2 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
+                              <AlertTriangle size={15} className="shrink-0 mt-0.5 text-rose-600" />
+                              <div className="flex-1 font-mono leading-tight">
+                                <span className="font-sans font-bold text-rose-900 block">Credit Limit Exceeded for {selectedParty.name}</span>
+                                <span className="text-[11px] tabular-nums">
+                                  Projected: <strong>{formatCurrency(projectedExposure)}</strong> vs Limit <strong>{formatCurrency(limit)}</strong> (+{formatCurrency(projectedExposure - limit)} over)
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       {/* Sales / Purchase Ledger Field (for Invoice Mode) */}
@@ -4921,15 +5093,51 @@ export default function Vouchers() {
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('opening_balance')}</label>
-                <input
-                  type="number"
-                  value={quickLedgerData.openingBalance}
-                  onChange={(e) => setQuickLedgerData({ ...quickLedgerData, openingBalance: Number(e.target.value), currentBalance: Number(e.target.value) })}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('opening_balance')}</label>
+                  <input
+                    type="number"
+                    value={quickLedgerData.openingBalance}
+                    onChange={(e) => setQuickLedgerData({ ...quickLedgerData, openingBalance: Number(e.target.value), currentBalance: Number(e.target.value) })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{activeCompany?.taxLabel || 'GSTIN'}</label>
+                  <input
+                    type="text"
+                    value={quickLedgerData.gstNumber || ''}
+                    onChange={(e) => setQuickLedgerData({ ...quickLedgerData, gstNumber: e.target.value.toUpperCase() })}
+                    placeholder="Optional"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono uppercase"
+                  />
+                </div>
               </div>
+              {['Sundry Debtors', 'Sundry Creditors'].includes(String(quickLedgerData.group || '')) && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Credit Days</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={quickLedgerData.creditPeriod ?? 0}
+                      onChange={(e) => setQuickLedgerData({ ...quickLedgerData, creditPeriod: Math.max(0, Number(e.target.value)) })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Credit Limit</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={quickLedgerData.creditLimit ?? 0}
+                      onChange={(e) => setQuickLedgerData({ ...quickLedgerData, creditLimit: Math.max(0, Number(e.target.value)) })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-mono"
+                    />
+                  </div>
+                </div>
+              )}
               <div className="pt-4 flex space-x-3">
                 <button
                   type="button"
@@ -4984,24 +5192,38 @@ export default function Vouchers() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('unit')}</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-500 uppercase">{t('unit')}</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCreatingUnitInline(prev => !prev);
+                        setTimeout(() => newUnitSymbolRef.current?.focus(), 60);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded transition-colors cursor-pointer"
+                    >
+                      <Plus size={12} />
+                      <span>{isCreatingUnitInline ? 'Close' : 'New Unit'}</span>
+                    </button>
+                  </div>
                   <select
                     value={quickProductData.unit}
                     onChange={(e) => {
                       const newUnit = e.target.value;
+                      const matchedUnit = mergedUnitOptions.find(u => u.symbol.toLowerCase() === newUnit.toLowerCase());
                       setQuickProductData({ 
                         ...quickProductData, 
                         unit: newUnit,
-                        decimalPlaces: (newUnit === 'Kg' || newUnit === 'Ltr') ? (quickProductData.decimalPlaces || 2) : 0
+                        decimalPlaces: matchedUnit ? matchedUnit.decimalPlaces : ((newUnit === 'Kg' || newUnit === 'Ltr') ? (quickProductData.decimalPlaces || 2) : 0)
                       });
                     }}
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
                   >
-                    <option value="Pcs">Pcs</option>
-                    <option value="Kg">Kg</option>
-                    <option value="Ltr">Ltr</option>
-                    <option value="Box">Box</option>
-                    <option value="Nos">Nos</option>
+                    {mergedUnitOptions.map((u) => (
+                      <option key={u.symbol} value={u.symbol}>
+                        {u.symbol}{u.formalName && u.formalName.toLowerCase() !== u.symbol.toLowerCase() ? ` (${u.formalName})` : ''}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -5014,7 +5236,89 @@ export default function Vouchers() {
                   />
                 </div>
               </div>
-              {(quickProductData.unit === 'Kg' || quickProductData.unit === 'Ltr') && (
+              {isCreatingUnitInline && (
+                <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-emerald-900">Create New Unit (Direct Add)</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatingUnitInline(false)}
+                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Symbol *</label>
+                      <input
+                        ref={newUnitSymbolRef}
+                        type="text"
+                        placeholder="e.g. Pkt, Doz"
+                        value={newUnitData.symbol}
+                        onChange={(e) => setNewUnitData(prev => ({ ...prev, symbol: e.target.value }))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleCreateQuickInlineUnit();
+                          }
+                        }}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Formal Name</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Packet"
+                        value={newUnitData.formalName}
+                        onChange={(e) => setNewUnitData(prev => ({ ...prev, formalName: e.target.value }))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleCreateQuickInlineUnit();
+                          }
+                        }}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Decimals</label>
+                      <select
+                        value={newUnitData.decimalPlaces}
+                        onChange={(e) => setNewUnitData(prev => ({ ...prev, decimalPlaces: Number(e.target.value) }))}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold outline-none focus:border-emerald-600"
+                      >
+                        <option value={0}>0</option>
+                        <option value={1}>1</option>
+                        <option value={2}>2</option>
+                        <option value={3}>3</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatingUnitInline(false)}
+                      className="px-3 py-1 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingNewUnit}
+                      onClick={handleCreateQuickInlineUnit}
+                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded disabled:opacity-50 cursor-pointer"
+                    >
+                      <Check size={13} />
+                      <span>{savingNewUnit ? 'Saving...' : 'Save & Select'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+              {(quickProductData.unit === 'Kg' || quickProductData.unit === 'Ltr' || (quickProductData.decimalPlaces || 0) > 0) && (
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('number_of_decimal_places')}</label>

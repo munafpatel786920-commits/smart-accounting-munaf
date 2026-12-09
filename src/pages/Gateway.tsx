@@ -86,6 +86,10 @@ export default function Gateway() {
             { id: 'group', label: 'Group', shortcut: 'G', path: '/groups?mode=create' },
             { id: 'ledger', label: 'Ledger', shortcut: 'L', path: '/ledgers?action=create' },
             ...(activeCompany?.enableCostCenters !== false ? [{ id: 'cost', label: 'Cost Centre', shortcut: 'C', path: '/cost-centers' }] : []),
+            ...(activeCompany?.enableBudgetsAndScenarios !== false ? [
+              { id: 'budget', label: 'Budget', shortcut: 'B', path: '/budgets?tab=budgets&action=create' },
+              { id: 'scenario', label: 'Scenario', shortcut: 'S', path: '/budgets?tab=scenarios&action=create' },
+            ] : []),
             { id: 'h_inv', label: 'INVENTORY MASTERS', shortcut: '', type: 'header' },
             { id: 'stock_item', label: 'Stock Item', shortcut: 'I', path: '/inventory?action=create' },
             { id: 'unit', label: 'Unit', shortcut: 'U', path: '/units?mode=create' },
@@ -103,6 +107,10 @@ export default function Gateway() {
             { id: 'group_alter', label: 'Group', shortcut: 'G', path: '/groups' },
             { id: 'ledger_alter', label: 'Ledger', shortcut: 'L', path: '/ledgers' },
             ...(activeCompany?.enableCostCenters !== false ? [{ id: 'cost_alter', label: 'Cost Centre', shortcut: 'C', path: '/cost-centers' }] : []),
+            ...(activeCompany?.enableBudgetsAndScenarios !== false ? [
+              { id: 'budget_alter', label: 'Budget', shortcut: 'B', path: '/budgets?tab=budgets' },
+              { id: 'scenario_alter', label: 'Scenario', shortcut: 'S', path: '/budgets?tab=scenarios' },
+            ] : []),
             { id: 'h_inv', label: 'INVENTORY MASTERS', shortcut: '', type: 'header' },
             { id: 'item_alter', label: 'Stock Item', shortcut: 'I', path: '/inventory' },
             { id: 'unit_alter', label: 'Unit', shortcut: 'U', path: '/units' },
@@ -121,10 +129,15 @@ export default function Gateway() {
             { id: 'db', label: 'Day Book', shortcut: 'D', path: '/reports?type=DAYBOOK' },
             { id: 'cash_bank', label: 'Account Books (Ledger)', shortcut: 'A', path: '/reports?type=LEDGER' },
             { id: 'statement', label: 'Statement of Accounts', shortcut: 'S', path: '/reports?type=OUTSTANDING' },
+            ...(activeCompany?.enableBudgetsAndScenarios !== false ? [
+              { id: 'budget_var', label: 'Budget Variance', shortcut: 'B', path: '/reports?type=BUDGET_VARIANCE' },
+              { id: 'scenario_rep', label: 'Scenario Projection', shortcut: 'N', path: '/reports?type=SCENARIO_REPORT' },
+            ] : []),
             { id: 'h_inventory', label: 'INVENTORY & STATUTORY', shortcut: '', type: 'header' },
             { id: 'inv_books', label: 'Inventory Books', shortcut: 'I', path: '/reports?type=STOCK' },
             { id: 'gst_rep', label: 'Statutory Reports (GST)', shortcut: 'G', path: '/reports?type=GST' },
             { id: 'cash_flow', label: 'Cash Flow', shortcut: 'C', path: '/reports?type=CASH_FLOW' },
+            { id: 'ratio_rep', label: 'Ratio Analysis', shortcut: 'R', path: '/reports?type=RATIO_ANALYSIS' },
             { id: 'h_nav', label: 'NAVIGATION', shortcut: '', type: 'header' },
             { id: 'back', label: 'Quit / Back', shortcut: 'Q', action: () => setMenuMode('main') },
           ]
@@ -151,6 +164,7 @@ export default function Gateway() {
             { id: 'balance', label: 'Balance Sheet', shortcut: 'B', path: '/reports?type=BS' },
             { id: 'pl', label: 'Profit & Loss A/c', shortcut: 'P', path: '/reports?type=PL' },
             { id: 'stock', label: 'Stock Summary', shortcut: 'S', path: '/reports?type=STOCK' },
+            { id: 'ratio', label: 'Ratio Analysis', shortcut: 'R', path: '/reports?type=RATIO_ANALYSIS' },
             { id: 'display', label: 'Display More Reports', shortcut: 'D', action: () => { setMenuMode('display'); setSelectedIndex(0); } },
             
             { id: 'exit', label: 'QUIT', shortcut: '', type: 'header' },
