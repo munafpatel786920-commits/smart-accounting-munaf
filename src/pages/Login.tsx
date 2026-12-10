@@ -5,13 +5,15 @@ import { auth, db, firebaseConfig } from '../firebase';
 import { doc, getDoc, getDocFromServer, setDoc, updateDoc, query, collection, where, getDocs } from 'firebase/firestore';
 import { authService, isElectronEnvironment } from '../services/dataService';
 import { useTranslation } from 'react-i18next';
-import { LogIn, Mail, Lock, Shield, BarChart3, FileSpreadsheet, CheckCircle2, HardDrive, Cloud, KeyRound, Eye, EyeOff, ArrowRight } from 'lucide-react';
+import { LogIn, Mail, Lock, Shield, BarChart3, FileSpreadsheet, CheckCircle2, HardDrive, Cloud, KeyRound, Eye, EyeOff, ArrowRight, Sun, Moon } from 'lucide-react';
 import { toast } from 'sonner';
 import { ActivationKeyRecord } from '../types';
+import { useTheme } from '../lib/useTheme';
 import logoUrl from '../assets/images/global_software_logo_1781701883016.jpg';
 
 export default function Login() {
   const { t, i18n } = useTranslation();
+  const { isDark, toggleTheme } = useTheme();
   const [mode, setMode] = useState<'login' | 'activate'>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -324,6 +326,19 @@ export default function Login() {
           )}
         </div>
 
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className={`p-2 rounded-lg border transition-colors cursor-pointer backdrop-blur-md ${
+            isDark
+              ? 'bg-amber-400 text-[#0f2942] border-amber-300'
+              : 'bg-[#0b1c36]/80 hover:bg-[#0f2942] text-amber-300 border-white/15'
+          }`}
+          title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        >
+          {isDark ? <Sun size={14} /> : <Moon size={14} />}
+        </button>
+
         <select
           value={i18n.language}
           onChange={(e) => i18n.changeLanguage(e.target.value)}
@@ -345,6 +360,7 @@ export default function Login() {
               <img 
                 src={logoUrl} 
                 alt="Global Software Logo" 
+                data-keep-light="true"
                 className="h-10 w-10 object-contain rounded-full bg-white border border-white/35"
                 referrerPolicy="no-referrer"
               />

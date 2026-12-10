@@ -47,7 +47,7 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
   if (voucher.isPos) {
     const totalQty = voucher.items?.reduce((s, i) => s + (Number(i.quantity) || 0), 0) || 0;
     return (
-      <div className="p-4 bg-white text-black font-mono max-w-[80mm] mx-auto border-2 border-dashed border-gray-300 rounded shadow-sm text-xs print:border-0 print:shadow-none print:p-0">
+      <div className="voucher-print-paper p-4 bg-white text-black font-mono max-w-[80mm] mx-auto border-2 border-dashed border-gray-300 rounded shadow-sm text-xs print:border-0 print:shadow-none print:p-0">
         {/* Store Info */}
         <div className="text-center space-y-1 mb-3">
           {company?.logoUrl && (
@@ -218,7 +218,7 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
   }
 
   return (
-    <div className="p-8 bg-[#ffffff] text-[#000000] font-sans max-w-[210mm] mx-auto border border-[#e5e7eb] shadow-sm print:border-0 print:shadow-none print:p-0">
+    <div className="voucher-print-paper p-8 bg-[#ffffff] text-[#000000] font-sans max-w-[210mm] mx-auto border border-[#e5e7eb] shadow-sm print:border-0 print:shadow-none print:p-0">
       {/* Header */}
       <div className="flex items-start justify-between border-b-2 border-[#000000] pb-4 mb-6">
         <div className="flex items-start space-x-4">

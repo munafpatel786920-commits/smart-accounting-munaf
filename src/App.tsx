@@ -24,9 +24,11 @@ import SuperAdminPanel from './components/SuperAdminPanel';
 import { CompanyProvider, useCompany } from './contexts/CompanyContext';
 import { dataService, authService, isElectronEnvironment } from './services/dataService';
 import { toast, Toaster } from 'sonner';
+import { useTheme } from './lib/useTheme';
 import './i18n';
 
 function AppContent() {
+  useTheme();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const { activeCompany } = useCompany();

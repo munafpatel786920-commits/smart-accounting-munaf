@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Users, Receipt, LogOut, Search, 
   Trash2, ShieldCheck, ShieldAlert, Sparkles, RefreshCw, KeyRound, 
-  UserPlus, Check, X, Edit3, Eye, EyeOff, Key, UserCheck, ShieldClose, Copy, Clock, Ban
+  UserPlus, Check, X, Edit3, Eye, EyeOff, Key, UserCheck, ShieldClose, Copy, Clock, Ban, Maximize2, Minimize2, Sun, Moon 
 } from 'lucide-react';
 import { 
   collection, onSnapshot, doc, deleteDoc, updateDoc, setDoc,
@@ -13,6 +13,8 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword } from 'firebase/auth';
 import { ActivationKeyRecord } from '../types';
 import { toast } from 'sonner';
+import { useFullscreen } from '../lib/useFullscreen';
+import { useTheme } from '../lib/useTheme';
 
 const generateSecureActivationKey = () => {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -37,6 +39,8 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [userSearch, setUserSearch] = useState('');
+  const { isFullscreen, toggleFullscreen } = useFullscreen();
+  const { isDark, toggleTheme } = useTheme();
 
   // Access Creation Mode & Form State
   const [accessMode, setAccessMode] = useState<'activation_key' | 'direct_password'>('activation_key');
@@ -550,6 +554,28 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
               Open Accounting Workspace
             </button>
           )}
+          <button 
+            onClick={toggleTheme}
+            className={`p-2 border rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+              isDark
+                ? 'bg-amber-400 text-[#0f2942] border-amber-300'
+                : 'bg-white/10 hover:bg-white/20 text-amber-300 border-white/15'
+            }`}
+            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          >
+            {isDark ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+          <button 
+            onClick={toggleFullscreen}
+            className={`p-2 border rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+              isFullscreen
+                ? 'bg-amber-400 text-[#0f2942] border-amber-300'
+                : 'bg-white/10 hover:bg-white/20 text-amber-300 border-white/15'
+            }`}
+            title={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+          >
+            {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          </button>
           <button 
             onClick={handleRefresh}
             className={`p-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 rounded-xl flex items-center justify-center transition-all cursor-pointer ${refreshing ? 'animate-spin' : ''}`}

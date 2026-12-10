@@ -39,12 +39,18 @@ import {
   Briefcase,
   PieChart,
   Landmark,
-  FolderTree
+  FolderTree,
+  Maximize2,
+  Minimize2,
+  Sun,
+  Moon
 } from 'lucide-react';
 import { useCompany } from '../contexts/CompanyContext';
 import { User } from '../types';
 import { authService } from '../services/dataService';
 import { getCountryTaxInfo } from '../constants';
+import { useFullscreen } from '../lib/useFullscreen';
+import { useTheme } from '../lib/useTheme';
 import GoToModal from './GoToModal';
 import Calculator from './Calculator';
 import ShortcutsHelp from './ShortcutsHelp';
@@ -66,6 +72,8 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   const [companyDropdownOpen, setCompanyDropdownOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const { isFullscreen, toggleFullscreen } = useFullscreen();
+  const { isDark, toggleTheme } = useTheme();
   const [layoutMode, setLayoutMode] = useState<'classic' | 'sidebar'>(() => {
     try {
       const saved = localStorage.getItem('smartAccounting_layoutMode');
@@ -128,7 +136,14 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         e.preventDefault();
         navigate('/');
       }
+      if (e.altKey && e.key === 'F11') {
+        e.preventDefault();
+        toggleFullscreen();
+      }
       if (e.key === 'Escape' && !e.defaultPrevented) {
+        if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
+          return;
+        }
         if (companyDropdownOpen) {
           e.preventDefault();
           setCompanyDropdownOpen(false);
@@ -160,7 +175,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [navigate, companyDropdownOpen, quickCreateOpen, mobileNavOpen, isGoToOpen, isCalculatorOpen, isShortcutsHelpOpen, location.pathname]);
+  }, [navigate, toggleFullscreen, companyDropdownOpen, quickCreateOpen, mobileNavOpen, isGoToOpen, isCalculatorOpen, isShortcutsHelpOpen, location.pathname]);
 
   useEffect(() => {
     setQuickCreateOpen(false);
@@ -327,6 +342,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
             <img
               src="/assets/aistudio/global_software_square.png"
               alt="Global Software Logo"
+              data-keep-light="true"
               className="w-8 h-8 rounded-lg object-contain bg-white border border-white/30 p-0.5 shrink-0 shadow-xs group-hover:ring-2 group-hover:ring-amber-300/60 transition-all"
             />
             <span className="hidden sm:inline text-sm font-bold tracking-tight text-white group-hover:text-amber-300 transition-colors whitespace-nowrap">
@@ -598,6 +614,34 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
             title={t('settings', 'Settings')}
           >
             <Settings size={15} />
+          </button>
+
+          {/* Light / Dark Mode Toggle */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className={`flex p-1.5 rounded-lg transition-colors cursor-pointer border ${
+              isDark
+                ? 'bg-amber-400 text-slate-950 border-amber-300'
+                : 'bg-white/10 hover:bg-white/20 text-amber-300 border-white/15'
+            }`}
+            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          >
+            {isDark ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+
+          {/* Full Screen Toggle */}
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className={`flex p-1.5 rounded-lg transition-colors cursor-pointer border ${
+              isFullscreen
+                ? 'bg-amber-400 text-slate-950 border-amber-300'
+                : 'bg-white/10 hover:bg-white/20 text-amber-300 border-white/15'
+            }`}
+            title={isFullscreen ? 'Exit Full Screen (Esc / Alt+F11)' : 'Full Screen (Alt+F11 / F11)'}
+          >
+            {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
 
           {/* Language Selector */}
