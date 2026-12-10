@@ -525,7 +525,7 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
     <div className="min-h-screen bg-[#e8eef5] font-sans p-4 md:p-8 text-slate-800">
       
       {/* Ultimate Super Admin Top Header */}
-      <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-6 rounded-2xl border-b-4 border-amber-400 shadow-lg">
+      <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-6 rounded-xl shadow-md">
         <div className="flex items-center space-x-4">
           <div className="bg-amber-400 text-[#0f2942] px-3.5 py-2.5 rounded-xl font-black text-lg shadow-sm">
             GS
@@ -602,47 +602,63 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
 
       {/* Overview Stats Bento Widgets */}
       <div className="max-w-7xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <div className="bg-white p-5 rounded-xl border border-slate-200 border-t-4 border-t-blue-600 flex items-center justify-between shadow-sm">
-          <div>
-            <span className="text-[11px] text-blue-600 uppercase font-bold tracking-wider">Total Registered Users</span>
-            <h2 className="text-2xl font-extrabold text-[#0f2942] mt-1 tabular-nums">{loading ? '...' : usersList.filter(u => u.email !== 'patelmunaf90@gmail.com').length}</h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">All customer profile registries</p>
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="bg-[#0f2942] px-4 py-1.5 text-[10px] text-amber-300 uppercase font-bold tracking-wider">
+            Total Registered Users
           </div>
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
-            <Users size={24} />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-xl border border-slate-200 border-t-4 border-t-amber-500 flex items-center justify-between shadow-sm">
-          <div>
-            <span className="text-[11px] text-amber-700 uppercase font-bold tracking-wider">Pending Activation Keys</span>
-            <h2 className="text-2xl font-extrabold text-amber-700 mt-1 tabular-nums">{loading ? '...' : pendingKeysCount}</h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">Awaiting first-time user setup</p>
-          </div>
-          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
-            <KeyRound size={24} />
+          <div className="p-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-extrabold text-[#0f2942] tabular-nums">{loading ? '...' : usersList.filter(u => u.email !== 'patelmunaf90@gmail.com').length}</h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">All customer registries</p>
+            </div>
+            <div className="p-2.5 bg-blue-50 text-[#0f2942] rounded-lg">
+              <Users size={22} />
+            </div>
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 border-t-4 border-t-emerald-600 flex items-center justify-between shadow-sm">
-          <div>
-            <span className="text-[11px] text-emerald-600 uppercase font-bold tracking-wider">Active Accounts</span>
-            <h2 className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">{loading ? '...' : activeCount}</h2>
-            <p className="text-[11px] text-slate-500 mt-0.5">Able to login &amp; operate</p>
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="bg-[#0f2942] px-4 py-1.5 text-[10px] text-amber-300 uppercase font-bold tracking-wider">
+            Pending Activation Keys
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
-            <UserCheck size={24} />
+          <div className="p-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-extrabold text-amber-700 tabular-nums">{loading ? '...' : pendingKeysCount}</h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">Awaiting first-time setup</p>
+            </div>
+            <div className="p-2.5 bg-amber-50 text-amber-700 rounded-lg">
+              <KeyRound size={22} />
+            </div>
           </div>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 border-t-4 border-t-rose-600 flex items-center justify-between shadow-sm">
-          <div>
-            <span className="text-[11px] text-rose-600 uppercase font-bold tracking-wider">Suspended Access</span>
-            <h2 className="text-2xl font-extrabold text-rose-600 mt-1 tabular-nums">{loading ? '...' : suspendedCount}</h2>
-            <p className="text-[11px] text-amber-700 font-semibold mt-0.5">Access strictly restricted</p>
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="bg-[#0f2942] px-4 py-1.5 text-[10px] text-amber-300 uppercase font-bold tracking-wider">
+            Active Accounts
           </div>
-          <div className="p-3 bg-rose-50 text-rose-600 rounded-xl">
-            <ShieldAlert size={24} />
+          <div className="p-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-extrabold text-emerald-700 tabular-nums">{loading ? '...' : activeCount}</h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">Able to login &amp; operate</p>
+            </div>
+            <div className="p-2.5 bg-emerald-50 text-emerald-700 rounded-lg">
+              <UserCheck size={22} />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="bg-[#0f2942] px-4 py-1.5 text-[10px] text-amber-300 uppercase font-bold tracking-wider">
+            Suspended Access
+          </div>
+          <div className="p-4 flex items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-extrabold text-rose-600 tabular-nums">{loading ? '...' : suspendedCount}</h2>
+              <p className="text-[11px] text-amber-700 font-semibold mt-0.5">Access restricted</p>
+            </div>
+            <div className="p-2.5 bg-rose-50 text-rose-600 rounded-lg">
+              <ShieldAlert size={22} />
+            </div>
           </div>
         </div>
       </div>

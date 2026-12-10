@@ -522,56 +522,69 @@ export default function CompanyManagement() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 font-mono text-[#002f3c] bg-[#fafcfd] p-4">
+    <div className="max-w-6xl mx-auto space-y-6 font-sans text-slate-800 pb-10">
       {/* Security Check Modal */}
       {securityCheckCompany && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-[#fdfcf0] border-2 border-[#146e85] max-w-md w-full p-6 shadow-xl rounded-none font-mono">
-            <div className="flex items-center space-x-3 text-[#146e85] mb-4 uppercase text-sm font-black">
-              <Lock size={18} className="text-[#146e85]" />
-              <h3>Company Vault Access</h3>
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full shadow-2xl overflow-hidden font-sans">
+            <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] px-5 py-3 flex items-center justify-between text-white">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+                <Lock size={15} />
+                <h3>Company Vault Access</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSecurityCheckCompany(null)}
+                className="text-[10px] font-mono bg-white/15 hover:bg-white/25 text-white px-2 py-0.5 rounded border border-white/20 cursor-pointer"
+              >
+                Esc
+              </button>
             </div>
             
-            <p className="text-xs text-gray-700 mb-4 font-bold">
-              Company: {securityCheckCompany.name}
-            </p>
+            <div className="p-5">
+              <p className="text-xs text-[#0f2942] bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 mb-4 font-bold">
+                Company: {securityCheckCompany.name}
+              </p>
 
-            <div className="space-y-4 mb-6">
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-bold uppercase text-slate-500">User Name</label>
-                <input
-                  type="text"
-                  autoFocus
-                  value={securityInput.username}
-                  onChange={(e) => setSecurityInput({ ...securityInput, username: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none text-xs"
-                />
+              <div className="space-y-3.5 mb-5">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold uppercase text-slate-600 block">User Name</label>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={securityInput.username}
+                    onChange={(e) => setSecurityInput({ ...securityInput, username: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] focus:ring-2 focus:ring-blue-500/20 outline-none text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold uppercase text-slate-600 block">Password</label>
+                  <input
+                    type="password"
+                    value={securityInput.password}
+                    onChange={(e) => setSecurityInput({ ...securityInput, password: e.target.value })}
+                    onKeyDown={(e) => e.key === 'Enter' && verifySecurity()}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] focus:ring-2 focus:ring-blue-500/20 outline-none text-xs"
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-bold uppercase text-slate-500">Password</label>
-                <input
-                  type="password"
-                  value={securityInput.password}
-                  onChange={(e) => setSecurityInput({ ...securityInput, password: e.target.value })}
-                  onKeyDown={(e) => e.key === 'Enter' && verifySecurity()}
-                  className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none text-xs"
-                />
-              </div>
-            </div>
 
-            <div className="flex space-x-3">
-              <button
-                onClick={() => setSecurityCheckCompany(null)}
-                className="flex-1 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-none uppercase transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={verifySecurity}
-                className="flex-1 px-4 py-2 bg-[#ffcb2b] hover:bg-[#ffd54f] text-[#002f3c] border border-[#002f3c]/20 font-bold text-xs rounded-none uppercase transition-colors"
-              >
-                Access Company
-              </button>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSecurityCheckCompany(null)}
+                  className="flex-1 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-lg uppercase transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={verifySecurity}
+                  className="flex-1 px-4 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 font-extrabold text-xs rounded-lg uppercase transition-colors cursor-pointer"
+                >
+                  Access Company
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -593,34 +606,38 @@ export default function CompanyManagement() {
 
       {/* Restore Confirmation */}
       {showRestoreConfirm && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-[#fdfcf0] border-2 border-[#004d5a] max-w-md w-full p-6 shadow-xl rounded-none font-mono">
-            <div className="flex items-center space-x-3 text-amber-700 mb-4 uppercase">
-              <AlertCircle size={18} />
-              <h3 className="text-sm font-black">Restore Backup Data?</h3>
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full shadow-2xl overflow-hidden font-sans">
+            <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] px-5 py-3 flex items-center gap-2 text-amber-300 uppercase">
+              <AlertCircle size={16} />
+              <h3 className="text-xs font-bold tracking-wider">Restore Backup Data?</h3>
             </div>
             
-            <p className="text-xs text-gray-700 mb-6 leading-relaxed">
-              {showRestoreConfirm.targetId 
-                ? 'Warning: This will overwrite ledgers, inventory, and voucher details of the selected company from the backup file.' 
-                : 'Warning: This will create a new company or update the existing company containing all stored records included in the backup.'}
-            </p>
+            <div className="p-5">
+              <p className="text-xs text-slate-600 mb-5 leading-relaxed">
+                {showRestoreConfirm.targetId 
+                  ? 'Warning: This will overwrite ledgers, inventory, and voucher details of the selected company from the backup file.' 
+                  : 'Warning: This will create a new company or update the existing company containing all stored records included in the backup.'}
+              </p>
 
-            <div className="flex space-x-3">
-              <button
-                onClick={() => setShowRestoreConfirm(null)}
-                disabled={saving}
-                className="flex-1 px-4 py-2 border border-[#003c46]/30 bg-[#003c46] hover:bg-[#002f3c] text-[#ffcb2b] font-bold text-xs rounded-none uppercase transition-colors"
-              >
-                No, Cancel
-              </button>
-              <button
-                onClick={() => handleRestore(showRestoreConfirm.file, showRestoreConfirm.targetId)}
-                disabled={saving}
-                className="flex-1 px-4 py-2 bg-[#ffcb2b] hover:bg-[#ffd54f] text-[#002f3c] border border-[#002f3c]/20 font-bold text-xs rounded-none uppercase transition-colors"
-              >
-                {saving ? 'Restoring...' : 'Yes, Restore'}
-              </button>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowRestoreConfirm(null)}
+                  disabled={saving}
+                  className="flex-1 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-lg uppercase transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRestore(showRestoreConfirm.file, showRestoreConfirm.targetId)}
+                  disabled={saving}
+                  className="flex-1 px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs rounded-lg uppercase transition-colors cursor-pointer"
+                >
+                  {saving ? 'Restoring...' : 'Yes, Restore'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -628,60 +645,65 @@ export default function CompanyManagement() {
 
       {/* Delete Modal */}
       {deletingCompany && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-[#fdfcf0] border-2 border-red-800 max-w-md w-full p-6 shadow-xl font-mono">
-            <div className="flex items-center space-x-3 text-red-700 mb-4 uppercase">
-              <HeartCrack size={22} />
-              <h3 className="text-sm font-black">Delete Company Permanently?</h3>
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full shadow-2xl overflow-hidden font-sans">
+            <div className="bg-rose-700 px-5 py-3 flex items-center gap-2 text-white uppercase">
+              <HeartCrack size={18} />
+              <h3 className="text-xs font-bold tracking-wider">Delete Company Permanently?</h3>
             </div>
             
-            <div className="space-y-3 text-xs leading-relaxed">
-              <p>
-                Are you absolutely sure you want to delete <span className="font-bold underline text-red-800">"{deletingCompany.name}"</span>?
-                This action is irreversible and will delete:
-              </p>
-              <ul className="list-disc list-inside space-y-1 text-red-700 font-semibold pl-1">
-                <li>Company Profile &amp; Preferences</li>
-                <li>All Ledgers, Cost Centers &amp; Categories</li>
-                <li>All Products &amp; Godowns data</li>
-                <li>All Vouchers &amp; Transaction ledger lines</li>
-              </ul>
-            </div>
+            <div className="p-5">
+              <div className="space-y-3 text-xs leading-relaxed text-slate-700">
+                <p>
+                  Are you absolutely sure you want to delete <span className="font-bold text-rose-700">&quot;{deletingCompany.name}&quot;</span>?
+                  This action is irreversible and will delete:
+                </p>
+                <ul className="list-disc list-inside space-y-1 text-rose-700 font-semibold bg-rose-50 p-3 rounded-lg border border-rose-200">
+                  <li>Company Profile &amp; Preferences</li>
+                  <li>All Ledgers, Cost Centres &amp; Categories</li>
+                  <li>All Products &amp; Godowns data</li>
+                  <li>All Vouchers &amp; Transaction lines</li>
+                </ul>
+              </div>
 
-            <div className="flex space-x-3 mt-6">
-              <button
-                onClick={() => setDeletingCompany(null)}
-                disabled={saving}
-                className="flex-1 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold uppercase"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDelete(deletingCompany)}
-                disabled={saving}
-                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold uppercase flex items-center justify-center space-x-2"
-              >
-                {saving ? 'Deleting...' : 'Delete Company'}
-              </button>
+              <div className="flex gap-3 mt-5">
+                <button
+                  type="button"
+                  onClick={() => setDeletingCompany(null)}
+                  disabled={saving}
+                  className="flex-1 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-lg uppercase cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(deletingCompany)}
+                  disabled={saving}
+                  className="flex-1 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg uppercase flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {saving ? 'Deleting...' : 'Delete Company'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white rounded-xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white rounded-xl p-5 shadow-md flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-lg font-extrabold text-white tracking-tight flex items-center gap-2.5">
             <Building2 className="text-amber-300" size={22} />
             <span>Company Hub</span>
           </h1>
           <p className="text-xs text-sky-200 mt-0.5">
-            Select, Create, Alter, Backup &amp; Restore companies. Use Company Settings for active modules.
+            Select, Create, Alter, Backup &amp; Restore companies. Use Settings &amp; Features for active modules.
           </p>
         </div>
         {!showForm && (
           <button
+            type="button"
             onClick={handleAddNew}
-            className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer"
+            className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-4 py-2 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer"
           >
             <Plus size={15} />
             <span>Create New Company</span>
@@ -697,12 +719,25 @@ export default function CompanyManagement() {
               return (
                 <div 
                   key={c.id} 
-                  className={`rounded-xl border transition-all flex flex-col justify-between overflow-hidden ${
+                  className={`rounded-xl border transition-all flex flex-col justify-between overflow-hidden bg-white ${
                     isActive 
-                      ? 'border-emerald-500 border-t-4 border-t-emerald-600 bg-gradient-to-br from-emerald-50/70 via-white to-white shadow-md' 
-                      : 'border-slate-200 border-t-4 border-t-blue-600 bg-white hover:border-blue-400 shadow-xs'
+                      ? 'border-[#0f2942] ring-2 ring-blue-500/20 shadow-md' 
+                      : 'border-slate-200 hover:border-blue-400 shadow-sm'
                   }`}
                 >
+                  <div className={`px-4 py-2 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider ${
+                    isActive
+                      ? 'bg-gradient-to-r from-[#0f2942] to-[#163d66] text-amber-300'
+                      : 'bg-slate-100 text-[#0f2942] border-b border-slate-200'
+                  }`}>
+                    <span className="truncate">{isActive ? 'Active Company' : 'Registered Company'}</span>
+                    {isActive && (
+                      <span className="px-2 py-0.5 bg-emerald-500 text-slate-950 text-[10px] font-extrabold rounded flex items-center gap-1 shrink-0">
+                        <Check size={10} /> Active
+                      </span>
+                    )}
+                  </div>
+
                   <div className="p-4 space-y-3 flex-1">
                     <div className="flex items-start justify-between">
                       <div className="flex items-center space-x-3">
@@ -710,36 +745,30 @@ export default function CompanyManagement() {
                           {c.logoUrl ? (
                             <img src={c.logoUrl} alt={c.name} className="w-full h-full object-contain" referrerPolicy="no-referrer" />
                           ) : (
-                            <Building2 size={24} className="text-blue-600" />
+                            <Building2 size={24} className="text-[#0f2942]" />
                           )}
                         </div>
                         <div>
-                          <h3 className="font-bold text-slate-900 text-sm line-clamp-1">{c.name}</h3>
-                          <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5">
+                          <h3 className="font-bold text-[#0f2942] text-sm line-clamp-1">{c.name}</h3>
+                          <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5 flex-wrap">
                             <span>{c.state}, {c.country}</span>
-                            <span className="bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] px-1.5 py-0.2 rounded font-mono font-semibold tabular-nums">
+                            <span className="bg-blue-50 text-[#0f2942] border border-blue-200 text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold tabular-nums">
                               {c.taxType || getCountryTaxInfo(c.country).taxType} ({c.defaultTaxRate !== undefined ? c.defaultTaxRate : getCountryTaxInfo(c.country).defaultTaxRate}%)
                             </span>
                           </div>
                         </div>
                       </div>
-                      
-                      {isActive && (
-                        <span className="px-2 py-0.5 bg-emerald-600 text-white text-[10px] font-bold rounded-md flex items-center gap-1 shrink-0">
-                          <Check size={10} /> Active
-                        </span>
-                      )}
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 text-[11px] bg-slate-50/90 p-2.5 rounded-lg border border-slate-200/70">
+                    <div className="grid grid-cols-3 gap-2 text-[11px] bg-slate-50/90 p-2.5 rounded-lg border border-slate-200/80">
                       <div>
                         <span className="text-slate-500 block text-[10px]">FY Period</span>
                         <span className="font-bold text-slate-800 tabular-nums">{c.financialYear}</span>
                       </div>
                       <div>
                         <span className="text-slate-500 block text-[10px]">Currency</span>
-                        <span className="font-bold text-teal-800 flex items-center gap-1">
-                          <span className="bg-teal-100 px-1 rounded text-[10px]">{c.currencySymbol || getCountryCurrency(c.country).symbol}</span>
+                        <span className="font-bold text-[#0f2942] flex items-center gap-1">
+                          <span className="bg-blue-100 text-[#0f2942] px-1 rounded text-[10px]">{c.currencySymbol || getCountryCurrency(c.country).symbol}</span>
                           <span className="text-[10px] text-slate-600">{c.currencyCode || getCountryCurrency(c.country).code}</span>
                         </span>
                       </div>
@@ -759,13 +788,15 @@ export default function CompanyManagement() {
                   <div className="bg-slate-50 px-3.5 py-2.5 border-t border-slate-200/80 flex items-center justify-between text-[11px]">
                     <div className="flex items-center space-x-1">
                       <button
+                        type="button"
                         onClick={() => handleEdit(c)}
-                        className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                        className="p-1.5 text-slate-600 hover:text-[#0f2942] hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
                         title="Edit / Alter company"
                       >
                         <Edit2 size={14} />
                       </button>
                       <button
+                        type="button"
                         onClick={() => setDeletingCompany(c)}
                         className="p-1.5 text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
                         title="Delete company"
@@ -776,13 +807,15 @@ export default function CompanyManagement() {
 
                     <div className="flex items-center gap-2">
                       <button
+                        type="button"
                         onClick={() => handleBackup(c.id!, c.name)}
-                        className="text-[11px] text-slate-700 hover:text-blue-800 font-bold flex items-center gap-1 border border-slate-200 rounded-md px-2.5 py-1 bg-white hover:bg-blue-50 cursor-pointer"
+                        className="text-[11px] text-slate-700 hover:text-[#0f2942] font-bold flex items-center gap-1 border border-slate-200 rounded-md px-2.5 py-1 bg-white hover:bg-blue-50 cursor-pointer"
                         title="Download Backup"
                       >
                         <Download size={11} /> Backup
                       </button>
                       <button
+                        type="button"
                         onClick={() => triggerRestore(c.id!)}
                         className="text-[11px] text-amber-800 hover:text-amber-900 font-bold flex items-center gap-1 border border-amber-200 rounded-md px-2.5 py-1 bg-amber-50 hover:bg-amber-100 cursor-pointer"
                         title="Restore Backup to this company"
@@ -795,8 +828,9 @@ export default function CompanyManagement() {
                   {/* Quick Select button if not active */}
                   {!isActive && (
                     <button
+                      type="button"
                       onClick={() => handleCompanySelect(c)}
-                      className="w-full text-center bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2 border-t border-blue-700 transition-colors cursor-pointer"
+                      className="w-full text-center bg-[#0f2942] hover:bg-[#163d66] text-amber-300 font-bold text-xs py-2.5 border-t border-slate-800 transition-colors cursor-pointer"
                     >
                       Select Company
                     </button>
@@ -806,17 +840,18 @@ export default function CompanyManagement() {
             })}
 
             {companies.length === 0 && (
-              <div className="col-span-full border-2 border-dashed border-slate-200 p-12 text-center bg-white space-y-4">
-                <div className="w-12 h-12 bg-slate-50 rounded-full flex items-center justify-center mx-auto">
-                  <Building2 size={24} className="text-slate-300" />
+              <div className="col-span-full border border-slate-200 rounded-xl p-12 text-center bg-white shadow-sm space-y-4">
+                <div className="w-12 h-12 bg-slate-100 rounded-xl flex items-center justify-center mx-auto">
+                  <Building2 size={24} className="text-[#0f2942]" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">No companies registered</h3>
+                  <h3 className="text-sm font-bold text-[#0f2942]">No companies registered</h3>
                   <p className="text-xs text-slate-500 font-sans mt-1">Please create a company to record ledgers, inventory, and vouchers.</p>
                 </div>
                 <button
+                  type="button"
                   onClick={handleAddNew}
-                  className="bg-[#ffeb3b] text-slate-900 px-4 py-2 text-xs font-bold border border-[#fdd835] hover:bg-[#ffd54f]"
+                  className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-5 py-2 rounded-lg text-xs font-extrabold transition-colors cursor-pointer"
                 >
                   Create Company
                 </button>
@@ -825,19 +860,20 @@ export default function CompanyManagement() {
           </div>
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 shadow-sm max-w-4xl mx-auto">
-          <div className="px-6 py-4 bg-[#f8fafc] border-b border-slate-200 flex items-center justify-between">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-md overflow-hidden max-w-4xl mx-auto">
+          <div className="px-5 py-3.5 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white flex items-center justify-between">
             <div>
-              <h2 className="text-xs font-black uppercase text-slate-800 tracking-wider">
+              <h2 className="text-xs font-extrabold uppercase text-amber-300 tracking-wider">
                 {editingCompany ? 'Alter Company Details' : 'Create Company'}
               </h2>
-              <p className="text-[11px] text-slate-500 font-sans">Enter the base parameters. Feature switches can be tuned in "Company Settings" from the sidebar.</p>
+              <p className="text-[11px] text-sky-200 font-sans mt-0.5">Enter base company details. Feature switches can be adjusted anytime from Settings &amp; Features.</p>
             </div>
             <button
+              type="button"
               onClick={() => setShowForm(false)}
-              className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold uppercase transition-colors"
+              className="px-3 py-1 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-md text-xs font-bold uppercase transition-colors cursor-pointer"
             >
-              Back
+              Esc · Back
             </button>
           </div>
 
@@ -845,9 +881,9 @@ export default function CompanyManagement() {
             {/* Logo uploads */}
             <div className="space-y-2">
               <label className="font-bold text-slate-700 uppercase block">Company Logo</label>
-              <div className="flex items-center space-x-6 bg-slate-50 p-3 border border-slate-100">
+              <div className="flex items-center space-x-6 bg-slate-50 p-3 rounded-xl border border-slate-200">
                 <div className="relative shrink-0">
-                  <div className="w-24 h-24 bg-white border border-slate-200 flex items-center justify-center overflow-hidden">
+                  <div className="w-24 h-24 bg-white border border-slate-200 rounded-lg flex items-center justify-center overflow-hidden">
                     {formData.logoUrl ? (
                       <img src={formData.logoUrl} alt="Logo" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
                     ) : (
@@ -858,7 +894,7 @@ export default function CompanyManagement() {
                     <button
                       type="button"
                       onClick={() => setFormData({ ...formData, logoUrl: '' })}
-                      className="absolute -top-1.5 -right-1.5 bg-red-600 text-white p-1 rounded-full shadow-md hover:bg-red-700 transition-colors"
+                      className="absolute -top-1.5 -right-1.5 bg-rose-600 text-white p-1 rounded-full shadow-md hover:bg-rose-700 transition-colors cursor-pointer"
                     >
                       <Trash2 size={10} />
                     </button>
@@ -874,13 +910,13 @@ export default function CompanyManagement() {
                     />
                     <button
                       type="button"
-                      className="px-3 py-1.5 bg-white border border-slate-200 rounded text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5 shadow-sm"
+                      className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors inline-flex items-center gap-1.5 shadow-2xs"
                     >
                       <Upload size={12} />
                       <span>Upload Logo</span>
                     </button>
                   </div>
-                  <p className="text-[10px] text-slate-500 font-sans">Max file size: 500KB. Base64 format saved securely.</p>
+                  <p className="text-[10px] text-slate-500 font-sans">Max file size: 500KB. Saved securely with company profile.</p>
                 </div>
               </div>
             </div>
@@ -897,7 +933,7 @@ export default function CompanyManagement() {
                   placeholder="e.g. Munaf Traders Pvt Ltd"
                   value={formData.name || ''}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] focus:ring-1 focus:ring-[#146e85] outline-none"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] focus:ring-2 focus:ring-blue-500/20 outline-none"
                 />
               </div>
 
@@ -925,7 +961,7 @@ export default function CompanyManagement() {
                       defaultTaxRate: taxInfo.defaultTaxRate
                     });
                   }}
-                  className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none font-medium"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none font-medium bg-white"
                 >
                   {COUNTRIES.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>
@@ -935,13 +971,13 @@ export default function CompanyManagement() {
                 <label className="font-bold text-slate-700 uppercase flex items-center gap-1.5">
                   <MapPin size={13} className="text-slate-400" />
                   <span>State / Province *</span>
-                  <span className="text-[10px] text-teal-700 font-normal lowercase">({getCountryStates(formData.country).length} states available)</span>
+                  <span className="text-[10px] text-blue-700 font-normal lowercase">({getCountryStates(formData.country).length} states available)</span>
                 </label>
                 {getCountryStates(formData.country).length > 0 ? (
                   <select
                     value={formData.state || getCountryDefaultState(formData.country)}
                     onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none font-medium"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none font-medium bg-white"
                   >
                     {getCountryStates(formData.country).map(s => <option key={s} value={s}>{s}</option>)}
                   </select>
@@ -952,7 +988,7 @@ export default function CompanyManagement() {
                     placeholder="Enter state or province..."
                     value={formData.state || ''}
                     onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none font-medium"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none font-medium"
                   />
                 )}
               </div>
@@ -960,9 +996,9 @@ export default function CompanyManagement() {
               {/* Currency Symbol & Code - Automatically selected based on country */}
               <div className="space-y-1.5">
                 <label className="font-bold text-slate-700 uppercase flex items-center gap-1.5">
-                  <span className="text-teal-700 font-bold text-xs">¤</span>
+                  <span className="text-[#0f2942] font-bold text-xs">¤</span>
                   <span>Currency Symbol *</span>
-                  <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 border border-emerald-200">Auto-Detected</span>
+                  <span className="text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">Auto-Detected</span>
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -971,9 +1007,9 @@ export default function CompanyManagement() {
                     placeholder="e.g. ₹, $, AED, £"
                     value={formData.currencySymbol || '₹'}
                     onChange={(e) => setFormData({ ...formData, currencySymbol: e.target.value })}
-                    className="w-24 px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none text-center font-bold text-sm bg-slate-50"
+                    className="w-24 px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none text-center font-bold text-sm bg-slate-50"
                   />
-                  <div className="flex-1 flex items-center px-3 py-2 bg-slate-50 border border-slate-200 text-xs text-slate-600 font-mono">
+                  <div className="flex-1 flex items-center px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 font-mono">
                     <span className="font-semibold text-slate-800 mr-1.5">{formData.currencyCode || getCountryCurrency(formData.country).code}</span>
                     <span className="text-slate-400 text-[11px]">({getCountryCurrency(formData.country).name})</span>
                   </div>
@@ -991,23 +1027,23 @@ export default function CompanyManagement() {
                   placeholder="e.g. 2025-26"
                   value={formData.financialYear || ''}
                   onChange={(e) => setFormData({ ...formData, financialYear: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none font-mono"
                 />
               </div>
 
               {/* Automatic Tax System & Registration Details Card */}
-              <div className="md:col-span-2 bg-[#f0f8fa] p-3.5 border border-[#146e85]/20 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#146e85]/15 pb-2">
+              <div className="md:col-span-2 bg-blue-50/70 p-4 rounded-xl border border-blue-200/80 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-blue-200/80 pb-2">
                   <div className="flex items-center gap-2">
-                    <Receipt size={15} className="text-[#146e85]" />
-                    <span className="font-bold text-xs uppercase text-slate-800 tracking-wide">
+                    <Receipt size={15} className="text-[#0f2942]" />
+                    <span className="font-bold text-xs uppercase text-[#0f2942] tracking-wide">
                       Tax System &amp; Registration Details
                     </span>
-                    <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 border border-emerald-300">
+                    <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded border border-emerald-300">
                       Auto-Detected for {formData.country || 'India'}
                     </span>
                   </div>
-                  <div className="text-[11px] font-mono font-bold text-[#146e85]">
+                  <div className="text-[11px] font-mono font-bold text-[#0f2942]">
                     {formData.taxName || getCountryTaxInfo(formData.country).taxName}
                   </div>
                 </div>
@@ -1017,7 +1053,7 @@ export default function CompanyManagement() {
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-slate-700 uppercase flex items-center justify-between">
                       <span>Tax System</span>
-                      <span className="text-[10px] text-teal-700 font-semibold lowercase">type</span>
+                      <span className="text-[10px] text-blue-700 font-semibold lowercase">type</span>
                     </label>
                     <select
                       value={formData.taxType || getCountryTaxInfo(formData.country).taxType}
@@ -1025,7 +1061,7 @@ export default function CompanyManagement() {
                         const newTaxType = e.target.value as any;
                         setFormData({ ...formData, taxType: newTaxType });
                       }}
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 focus:border-[#146e85] outline-none font-bold text-slate-800"
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none font-bold text-slate-800"
                     >
                       <option value="GST">GST (Goods &amp; Services Tax)</option>
                       <option value="VAT">VAT (Value Added Tax)</option>
@@ -1034,18 +1070,18 @@ export default function CompanyManagement() {
                     </select>
                   </div>
 
-                  {/* Tax Registration Number (GSTIN / TRN / VAT / EIN / ABN) */}
+                  {/* Tax Registration Number */}
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-slate-700 uppercase flex items-center justify-between">
                       <span className="truncate">{formData.taxLabel || getCountryTaxInfo(formData.country).taxLabel}</span>
-                      <span className="text-[10px] text-teal-700 font-semibold lowercase">registration</span>
+                      <span className="text-[10px] text-blue-700 font-semibold lowercase">registration</span>
                     </label>
                     <input
                       type="text"
                       placeholder={getCountryTaxInfo(formData.country).taxPlaceholder}
                       value={formData.gstNumber || ''}
                       onChange={(e) => setFormData({ ...formData, gstNumber: e.target.value.toUpperCase() })}
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 focus:border-[#146e85] outline-none font-mono uppercase font-bold text-slate-800 placeholder:normal-case placeholder:font-normal placeholder:text-slate-400"
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none font-mono uppercase font-bold text-slate-800 placeholder:normal-case placeholder:font-normal placeholder:text-slate-400"
                     />
                   </div>
 
@@ -1053,7 +1089,7 @@ export default function CompanyManagement() {
                   <div className="space-y-1">
                     <label className="text-[11px] font-bold text-slate-700 uppercase flex items-center justify-between">
                       <span>Default Tax Rate (%)</span>
-                      <span className="text-[10px] text-teal-700 font-semibold lowercase">standard</span>
+                      <span className="text-[10px] text-blue-700 font-semibold lowercase">standard</span>
                     </label>
                     <div className="flex gap-1.5 items-center">
                       <div className="relative w-20">
@@ -1065,7 +1101,7 @@ export default function CompanyManagement() {
                           placeholder="Rate %"
                           value={formData.defaultTaxRate !== undefined ? formData.defaultTaxRate : getCountryTaxInfo(formData.country).defaultTaxRate}
                           onChange={(e) => setFormData({ ...formData, defaultTaxRate: Number(e.target.value) || 0 })}
-                          className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 focus:border-[#146e85] outline-none font-bold text-center font-mono"
+                          className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none font-bold text-center font-mono"
                         />
                       </div>
                       <div className="flex-1 flex items-center gap-1 overflow-x-auto py-0.5">
@@ -1074,9 +1110,9 @@ export default function CompanyManagement() {
                             key={r}
                             type="button"
                             onClick={() => setFormData({ ...formData, defaultTaxRate: r })}
-                            className={`px-2 py-1 text-[10px] font-bold font-mono transition-colors border whitespace-nowrap ${
+                            className={`px-2 py-1 text-[10px] font-bold font-mono rounded-md transition-colors border whitespace-nowrap cursor-pointer ${
                               (formData.defaultTaxRate ?? getCountryTaxInfo(formData.country).defaultTaxRate) === r
-                                ? 'bg-[#146e85] text-white border-[#146e85] shadow-xs'
+                                ? 'bg-[#0f2942] text-amber-300 border-[#0f2942] shadow-2xs'
                                 : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-300'
                             }`}
                           >
@@ -1099,7 +1135,7 @@ export default function CompanyManagement() {
                   placeholder="e.g. +91 98765 43210"
                   value={formData.phone || ''}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none"
                 />
               </div>
 
@@ -1113,7 +1149,7 @@ export default function CompanyManagement() {
                   placeholder="e.g. support@company.com"
                   value={formData.email || ''}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none"
                 />
               </div>
 
@@ -1126,30 +1162,31 @@ export default function CompanyManagement() {
                   placeholder="Enter full billing address..."
                   value={formData.address || ''}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none h-16 resize-none"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none h-16 resize-none"
                 />
               </div>
             </div>
 
-            <div className="bg-slate-50 p-4 border border-slate-200 mt-4">
-              <h4 className="font-black text-xs uppercase tracking-wider mb-2 text-slate-800">
-                🔒 Security / Vault
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 mt-4">
+              <h4 className="font-extrabold text-xs uppercase tracking-wider mb-1 text-[#0f2942] flex items-center gap-1.5">
+                <Lock size={14} />
+                <span>Security / Vault</span>
               </h4>
               <p className="text-[11px] text-slate-500 font-sans mb-3">Enable security with username and password to prevent unauthorized access.</p>
               
               <div className="space-y-4">
-                <label className="flex items-center space-x-2 bg-white px-3 py-2 border border-slate-100 cursor-pointer select-none w-fit">
+                <label className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none w-fit">
                   <input
                     type="checkbox"
                     checked={!!formData.useSecurity}
                     onChange={(e) => setFormData({ ...formData, useSecurity: e.target.checked })}
-                    className="h-4 w-4 text-[#146e85]"
+                    className="h-4 w-4 accent-[#0f2942] rounded"
                   />
-                  <span className="font-bold">Use Security Control</span>
+                  <span className="font-bold text-slate-800">Use Security Control</span>
                 </label>
 
                 {formData.useSecurity && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-in slide-in-from-top-2 duration-200">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
                       <label className="font-bold text-slate-700 uppercase block">Name of Administrator</label>
                       <input
@@ -1157,7 +1194,7 @@ export default function CompanyManagement() {
                         required={formData.useSecurity}
                         value={formData.securityUsername || ''}
                         onChange={(e) => setFormData({ ...formData, securityUsername: e.target.value })}
-                        className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none bg-white"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -1167,7 +1204,7 @@ export default function CompanyManagement() {
                         required={formData.useSecurity}
                         value={formData.securityPassword || ''}
                         onChange={(e) => setFormData({ ...formData, securityPassword: e.target.value })}
-                        className="w-full px-3 py-2 border border-slate-300 focus:border-[#146e85] outline-none"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none bg-white"
                       />
                     </div>
                   </div>
@@ -1175,91 +1212,91 @@ export default function CompanyManagement() {
               </div>
             </div>
 
-            <div className="bg-slate-50 p-4 border border-slate-200 mt-4">
-              <h4 className="font-black text-xs uppercase tracking-wider mb-2 text-slate-800">
-                ⭐ Default Enablement Features
+            <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 mt-4">
+              <h4 className="font-extrabold text-xs uppercase tracking-wider mb-1 text-[#0f2942]">
+                Default Enablement Features
               </h4>
-              <p className="text-[11px] text-slate-500 font-sans mb-3">These options initialize the standard configuration toggles, which can be custom turned on/off any time from the "Company Settings" page later.</p>
+              <p className="text-[11px] text-slate-500 font-sans mb-3">These options initialize standard configuration toggles, which can be adjusted any time from Settings &amp; Features later.</p>
               
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                <label className="flex items-center space-x-2 bg-white px-3 py-2 border border-slate-100 cursor-pointer select-none">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5">
+                <label className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={formData.enableGst !== false}
                     onChange={(e) => setFormData({ ...formData, enableGst: e.target.checked })}
-                    className="h-4 w-4 text-[#146e85]"
+                    className="h-4 w-4 accent-[#0f2942]"
                   />
                   <span>Enable {formData.taxType || getCountryTaxInfo(formData.country).taxType || 'GST'} / Tax</span>
                 </label>
-                <label className="flex items-center space-x-2 bg-white px-3 py-2 border border-slate-100 cursor-pointer select-none">
+                <label className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={formData.enableDiscount !== false}
                     onChange={(e) => setFormData({ ...formData, enableDiscount: e.target.checked })}
-                    className="h-4 w-4 text-[#146e85]"
+                    className="h-4 w-4 accent-[#0f2942]"
                   />
                   <span>Discount Column</span>
                 </label>
-                <label className="flex items-center space-x-2 bg-white px-3 py-2 border border-slate-100 cursor-pointer select-none">
+                <label className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={formData.enableGodowns !== false}
                     onChange={(e) => setFormData({ ...formData, enableGodowns: e.target.checked })}
-                    className="h-4 w-4 text-[#146e85]"
+                    className="h-4 w-4 accent-[#0f2942]"
                   />
                   <span>Multi Godowns</span>
                 </label>
-                <label className="flex items-center space-x-2 bg-white px-3 py-2 border border-slate-100 cursor-pointer select-none">
+                <label className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={formData.enableBatches !== false}
                     onChange={(e) => setFormData({ ...formData, enableBatches: e.target.checked })}
-                    className="h-4 w-4 text-[#146e85]"
+                    className="h-4 w-4 accent-[#0f2942]"
                   />
-                  <span>Batch detail details</span>
+                  <span>Batch Details</span>
                 </label>
-                <label className="flex items-center space-x-2 bg-white px-3 py-2 border border-slate-100 cursor-pointer select-none">
+                <label className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={formData.enableCostCenters !== false}
                     onChange={(e) => setFormData({ ...formData, enableCostCenters: e.target.checked })}
-                    className="h-4 w-4 text-[#146e85]"
+                    className="h-4 w-4 accent-[#0f2942]"
                   />
                   <span>Cost Centres</span>
                 </label>
-                <label className="flex items-center space-x-2 bg-white px-3 py-2 border border-slate-100 cursor-pointer select-none">
+                <label className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={!!formData.useSeparateQtyColumns}
                     onChange={(e) => setFormData({ ...formData, useSeparateQtyColumns: e.target.checked })}
-                    className="h-4 w-4 text-[#146e85]"
+                    className="h-4 w-4 accent-[#0f2942]"
                   />
                   <span>Actual/Billed Qty</span>
                 </label>
-                <label className="flex items-center space-x-2 bg-white px-3 py-2 border border-slate-100 cursor-pointer select-none" id="company-pos-invoice-toggle">
+                <label className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none" id="company-pos-invoice-toggle">
                   <input
                     type="checkbox"
                     checked={!!formData.enablePosInvoice}
                     onChange={(e) => setFormData({ ...formData, enablePosInvoice: e.target.checked })}
-                    className="h-4 w-4 text-[#146e85]"
+                    className="h-4 w-4 accent-[#0f2942]"
                   />
                   <span>Enable POS Invoicing</span>
                 </label>
-                <label className="flex items-center space-x-2 bg-white px-3 py-2 border border-slate-100 cursor-pointer select-none">
+                <label className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={!!formData.enablePayroll}
                     onChange={(e) => setFormData({ ...formData, enablePayroll: e.target.checked })}
-                    className="h-4 w-4 text-[#146e85]"
+                    className="h-4 w-4 accent-[#0f2942]"
                   />
                   <span>Enable Payroll</span>
                 </label>
-                <label className="flex items-center space-x-2 bg-white px-3 py-2 border border-slate-100 cursor-pointer select-none">
+                <label className="flex items-center space-x-2 bg-white px-3 py-2 rounded-lg border border-slate-200 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={!!formData.enableBOM}
                     onChange={(e) => setFormData({ ...formData, enableBOM: e.target.checked })}
-                    className="h-4 w-4 text-[#146e85]"
+                    className="h-4 w-4 accent-[#0f2942]"
                   />
                   <span>Enable Bill of Materials (BOM)</span>
                 </label>
@@ -1270,17 +1307,17 @@ export default function CompanyManagement() {
               <button
                 type="button"
                 onClick={() => setShowForm(false)}
-                className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold uppercase transition-colors"
+                className="px-4 py-2 border border-slate-300 rounded-lg hover:bg-slate-50 text-slate-700 text-xs font-bold uppercase transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="bg-[#146e85] hover:bg-[#0f5466] text-white px-6 py-2 text-xs font-bold uppercase flex items-center gap-1.5 transition-colors shadow-sm disabled:opacity-50"
+                className="bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-6 py-2 rounded-lg text-xs font-extrabold uppercase flex items-center gap-1.5 transition-colors shadow-sm disabled:opacity-50 cursor-pointer"
               >
                 {saving ? (
-                  <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-white"></div>
+                  <div className="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-amber-300"></div>
                 ) : (
                   <span>{editingCompany ? 'Alter Company' : 'Create Company'}</span>
                 )}

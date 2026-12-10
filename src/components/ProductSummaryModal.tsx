@@ -323,107 +323,110 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-[#f0f4f2] w-full max-w-5xl rounded-none border-2 border-[#003c46] shadow-2xl flex flex-col max-h-[90vh] overflow-hidden modal-content">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+      <div className="bg-[#e8eef5] w-full max-w-5xl rounded-xl border border-slate-200 shadow-2xl flex flex-col max-h-[90vh] overflow-hidden modal-content font-sans">
         
         {/* Modal Header */}
-        <div className="bg-[#004d5a] text-[#ffcb2b] px-6 py-4 border-b-2 border-[#003c46] flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Package className="text-[#ffcb2b] w-6 h-6 animate-pulse" />
-            <div>
-              <h2 className="text-base font-bold font-mono tracking-wide">{product.name}</h2>
-              <p className="text-[10px] uppercase tracking-wider text-slate-300 font-sans mt-0.5">
-                {product.hsnCode ? `HSN Code: ${product.hsnCode}` : 'No HSN Code'} | Unit: {product.unit} | GST Rate: {product.gstRate}%
+        <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-3.5 flex items-center justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+              <Package className="text-amber-300 w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-amber-300 tracking-tight truncate">{product.name}</h2>
+              <p className="text-[11px] text-sky-200 font-medium mt-0.5 truncate">
+                {product.hsnCode ? `HSN Code: ${product.hsnCode}` : 'No HSN Code'} · Unit: {product.unit} · GST Rate: {product.gstRate}%
               </p>
             </div>
           </div>
           <button 
+            type="button"
             onClick={onClose} 
-            className="p-1 px-2.5 text-slate-300 hover:text-[#ffcb2b] bg-black/10 hover:bg-black/20 font-bold font-mono text-sm border border-slate-700/50 transition-all flex items-center gap-1"
+            className="px-2.5 py-1 text-white bg-white/15 hover:bg-white/25 font-bold font-mono text-xs border border-white/20 rounded-lg transition-colors flex items-center gap-1 cursor-pointer shrink-0"
           >
-            <X size={16} /> [ESC]
+            <X size={14} /> <span>Esc</span>
           </button>
         </div>
 
         {/* Modal Content container */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           
-          {/* Bento-style Row: Stats summary & Godown summary */}
+          {/* Summary Bento Row */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             
-            {/* Left/Middle: Flow Totals Bento (2/3 width on desktop) */}
-            <div className="md:col-span-2 bg-white border border-[#003c46]/35 p-4 rounded-none shadow-sm grid grid-cols-2 md:grid-cols-4 gap-4">
+            {/* Left/Middle: Flow Totals */}
+            <div className="md:col-span-2 bg-white border border-slate-200 p-4 rounded-xl shadow-xs grid grid-cols-2 md:grid-cols-4 gap-3">
               
               {/* Opening Stock Card */}
-              <div className="border border-[#003c46]/10 p-3 bg-slate-50 font-mono">
-                <p className="text-[10px] uppercase text-slate-500 font-bold">Opening Stock</p>
-                <p className="text-sm font-bold text-[#002f3c] mt-1.5">
-                  {(aggregateStats.openingStock).toFixed(product.decimalPlaces || 0)} <span className="text-xs text-slate-500">{product.unit}</span>
+              <div className="border border-slate-200 rounded-lg p-3 bg-slate-50">
+                <p className="text-[10px] uppercase text-slate-500 font-bold tracking-wider">Opening Stock</p>
+                <p className="text-sm font-bold text-[#0f2942] font-mono tabular-nums mt-1.5">
+                  {(aggregateStats.openingStock).toFixed(product.decimalPlaces || 0)} <span className="text-xs text-slate-500 font-sans">{product.unit}</span>
                 </p>
-                <p className="text-[11px] text-gray-500 mt-1 font-sans">
-                  Valued: <span className="font-semibold text-slate-700">{formatCurrency(aggregateStats.openingValue)}</span>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Valued: <span className="font-semibold text-slate-800 tabular-nums">{formatCurrency(aggregateStats.openingValue)}</span>
                 </p>
               </div>
 
               {/* Inwards (Total Added) */}
-              <div className="border border-[#003c46]/10 p-3 bg-emerald-50/50 font-mono">
+              <div className="border border-emerald-200 rounded-lg p-3 bg-emerald-50/60">
                 <div className="flex items-center gap-1">
                   <ArrowDownLeft size={12} className="text-emerald-700" />
-                  <p className="text-[10px] uppercase text-emerald-800 font-bold">Total Inwards</p>
+                  <p className="text-[10px] uppercase text-emerald-800 font-bold tracking-wider">Total Inwards</p>
                 </div>
-                <p className="text-sm font-bold text-emerald-800 mt-1.5">
-                  +{(aggregateStats.inwardQty).toFixed(product.decimalPlaces || 0)} <span className="text-xs text-slate-500">{product.unit}</span>
+                <p className="text-sm font-bold text-emerald-800 font-mono tabular-nums mt-1.5">
+                  +{(aggregateStats.inwardQty).toFixed(product.decimalPlaces || 0)} <span className="text-xs text-slate-500 font-sans">{product.unit}</span>
                 </p>
-                <p className="text-[11px] text-emerald-700 mt-1 font-sans font-medium">
+                <p className="text-[11px] text-emerald-700 mt-1 font-medium tabular-nums">
                   Valued: <span>{formatCurrency(aggregateStats.inwardVal)}</span>
                 </p>
               </div>
 
               {/* Outwards (Total Dispatched) */}
-              <div className="border border-[#003c46]/10 p-3 bg-rose-50/50 font-mono">
+              <div className="border border-rose-200 rounded-lg p-3 bg-rose-50/60">
                 <div className="flex items-center gap-1">
                   <ArrowUpRight size={12} className="text-rose-700" />
-                  <p className="text-[10px] uppercase text-rose-800 font-bold">Total Outwards</p>
+                  <p className="text-[10px] uppercase text-rose-800 font-bold tracking-wider">Total Outwards</p>
                 </div>
-                <p className="text-sm font-bold text-rose-800 mt-1.5">
-                  -{(aggregateStats.outwardQty).toFixed(product.decimalPlaces || 0)} <span className="text-xs text-slate-500">{product.unit}</span>
+                <p className="text-sm font-bold text-rose-800 font-mono tabular-nums mt-1.5">
+                  -{(aggregateStats.outwardQty).toFixed(product.decimalPlaces || 0)} <span className="text-xs text-slate-500 font-sans">{product.unit}</span>
                 </p>
-                <p className="text-[11px] text-rose-700 mt-1 font-sans font-medium">
+                <p className="text-[11px] text-rose-700 mt-1 font-medium tabular-nums">
                   Valued: <span>{formatCurrency(aggregateStats.outwardVal)}</span>
                 </p>
               </div>
 
               {/* Closing Stock Card */}
-              <div className="border-2 border-teal-600/40 p-3 bg-teal-50/30 font-mono">
-                <p className="text-[10px] uppercase text-teal-800 font-bold">Closing Stock</p>
-                <p className="text-sm font-bold text-teal-900 mt-1.5">
-                  {(aggregateStats.closingStock).toFixed(product.decimalPlaces || 0)} <span className="text-xs text-slate-500">{product.unit}</span>
+              <div className="border border-blue-200 rounded-lg p-3 bg-blue-50/70">
+                <p className="text-[10px] uppercase text-[#0f2942] font-bold tracking-wider">Closing Stock</p>
+                <p className="text-sm font-bold text-[#0f2942] font-mono tabular-nums mt-1.5">
+                  {(aggregateStats.closingStock).toFixed(product.decimalPlaces || 0)} <span className="text-xs text-slate-500 font-sans">{product.unit}</span>
                 </p>
-                <p className="text-[11px] text-teal-850 mt-1 font-sans font-bold">
-                  Value @ Cost: <span className="text-teal-900">{formatCurrency(aggregateStats.closingValue)}</span>
+                <p className="text-[11px] text-[#0f2942] mt-1 font-semibold tabular-nums">
+                  Value: <span>{formatCurrency(aggregateStats.closingValue)}</span>
                 </p>
               </div>
 
             </div>
 
             {/* Right: Godown stocking breakdown */}
-            <div className="bg-white border border-[#003c46]/35 p-4 rounded-none shadow-sm flex flex-col font-mono text-xs">
-              <div className="flex items-center gap-1.5 border-b border-gray-100 pb-2 mb-2 font-bold text-[#002f3c]">
-                <Layers size={14} className="text-teal-700" />
+            <div className="bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col overflow-hidden text-xs">
+              <div className="flex items-center gap-1.5 px-4 py-2.5 bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase tracking-wider">
+                <Layers size={13} />
                 <span>Godown Stock Status</span>
               </div>
               
-              <div className="flex-1 overflow-y-auto max-h-[140px] space-y-1.5 pr-1 divide-y divide-gray-50">
+              <div className="flex-1 overflow-y-auto max-h-[140px] p-3 space-y-1.5 divide-y divide-slate-100">
                 {godownStockBreakdown.map((Break, i) => (
                   <div key={i} className="flex justify-between items-center py-1.5 text-xs first:pt-0">
-                    <span className="text-gray-600 font-medium">{Break.name}</span>
-                    <span className={`font-bold font-mono ${Break.stock < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
+                    <span className="text-slate-600 font-medium">{Break.name}</span>
+                    <span className={`font-bold font-mono tabular-nums ${Break.stock < 0 ? 'text-rose-700' : 'text-[#0f2942]'}`}>
                       {Break.stock.toFixed(product.decimalPlaces || 0)} {product.unit}
                     </span>
                   </div>
                 ))}
                 {godownStockBreakdown.length === 0 && (
-                  <p className="text-center text-gray-400 py-4 italic text-xs">No active godown stocks</p>
+                  <p className="text-center text-slate-400 py-4 text-xs">No active godown stocks</p>
                 )}
               </div>
             </div>
@@ -431,27 +434,28 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
           </div>
 
           {/* Table Filters & Toolbar */}
-          <div className="bg-white border border-[#003c46]/35 p-3 rounded-none shadow-sm space-y-2.5">
+          <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-xs space-y-3">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-[#002f3c]">
-                <Landmark size={14} className="text-amber-600" />
-                <span>PRODUCT TRANSACTION LEDGER / ITEM HISTORY</span>
+              <div className="flex items-center gap-2 text-xs font-bold text-[#0f2942] uppercase tracking-wider">
+                <Landmark size={14} className="text-blue-600" />
+                <span>Product Transaction Ledger / Item History</span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <button
+                  type="button"
                   onClick={handleExportExcel}
-                  className="px-2.5 py-1 text-xs bg-emerald-700 text-white font-mono hover:bg-emerald-800 transition-colors flex items-center gap-1.5 rounded-none"
+                  className="px-3 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   <FileSpreadsheet size={13} /> Export Excel
                 </button>
-                <div className="text-slate-400 text-[11px] font-mono">
-                  Showing {filteredTransactions.length} of {productTransactions.length} entries
+                <div className="text-slate-500 text-[11px] font-mono tabular-nums">
+                  {filteredTransactions.length} of {productTransactions.length} entries
                 </div>
               </div>
             </div>
 
             {/* Filters layout */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-2.5">
               
               {/* Search */}
               <div className="relative">
@@ -461,7 +465,7 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
                 <input
                   type="text"
                   placeholder="Voucher No, Party name..."
-                  className="w-full pl-8 pr-2 py-1.5 bg-[#fefdf5] border border-slate-300 rounded-none text-xs font-mono text-[#002f3c]"
+                  className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-[#0f2942]"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
@@ -470,7 +474,7 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
               {/* Type select */}
               <div>
                 <select
-                  className="w-full px-2.5 py-1.5 bg-[#fefdf5] border border-slate-300 rounded-none text-xs font-mono text-[#003c46]"
+                  className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-[#0f2942]"
                   value={voucherTypeFilter}
                   onChange={(e) => setVoucherTypeFilter(e.target.value)}
                 >
@@ -489,10 +493,10 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
 
               {/* Date From */}
               <div className="relative flex items-center">
-                <span className="absolute left-2 text-[9px] uppercase tracking-wider text-slate-500 font-bold font-mono">From</span>
+                <span className="absolute left-2.5 text-[10px] uppercase tracking-wider text-slate-500 font-bold">From</span>
                 <input
                   type="date"
-                  className="w-full pl-11 pr-2 py-1.2 bg-[#fefdf5] border border-slate-300 rounded-none text-xs font-mono"
+                  className="w-full pl-12 pr-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 font-mono"
                   value={dateFrom}
                   onChange={(e) => setDateFrom(e.target.value)}
                 />
@@ -500,10 +504,10 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
 
               {/* Date To */}
               <div className="relative flex items-center">
-                <span className="absolute left-2 text-[9px] uppercase tracking-wider text-slate-500 font-bold font-mono">To</span>
+                <span className="absolute left-2.5 text-[10px] uppercase tracking-wider text-slate-500 font-bold">To</span>
                 <input
                   type="date"
-                  className="w-full pl-9 pr-2 py-1.2 bg-[#fefdf5] border border-slate-300 rounded-none text-xs font-mono"
+                  className="w-full pl-9 pr-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 font-mono"
                   value={dateTo}
                   onChange={(e) => setDateTo(e.target.value)}
                 />
@@ -519,7 +523,7 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
                     setDateFrom('');
                     setDateTo('');
                   }}
-                  className="w-full bg-slate-100 border border-slate-300 hover:bg-slate-200 text-slate-700 py-1.5 text-xs font-mono flex items-center justify-center gap-1 transition-all"
+                  className="w-full bg-slate-100 border border-slate-300 hover:bg-slate-200 text-slate-700 py-1.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <RefreshCw size={12} /> Reset Filters
                 </button>
@@ -529,10 +533,10 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
           </div>
 
           {/* Transactions Table */}
-          <div className="bg-white border border-[#003c46]/35 rounded-none shadow-sm overflow-hidden flex-1 flex flex-col">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden flex-1 flex flex-col">
             <div className="overflow-x-auto">
-              <table className="w-full text-left font-mono border-collapse text-xs">
-                <thead className="bg-[#004d5a] text-[#ffcb2b] font-bold border-b border-[#003c46]">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase tracking-wider">
                   <tr>
                     <th className="py-2.5 px-3">Date</th>
                     <th className="py-2.5 px-3">Voc Type</th>
@@ -545,32 +549,32 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
                     <th className="py-2.5 px-3 text-right">Amount</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-100 bg-white">
+                <tbody className="divide-y divide-slate-200/80 bg-white">
                   {filteredTransactions.map((tx, idx) => (
                     <tr 
                       key={idx} 
-                      className="hover:bg-[#ffffcc]/50 transition-colors border-b border-gray-50 text-slate-800"
+                      className="hover:bg-blue-50/70 transition-colors text-slate-800"
                     >
                       {/* Date */}
-                      <td className="py-2 px-3 whitespace-nowrap text-slate-600 font-medium">
+                      <td className="py-2 px-3 whitespace-nowrap text-slate-600 font-mono tabular-nums">
                         {tx.date}
                       </td>
 
                       {/* Voc Type */}
                       <td className="py-2 px-3 whitespace-nowrap">
-                        <span className={`px-1.5 py-0.5 font-bold uppercase text-[9px] rounded-none ${
+                        <span className={`px-2 py-0.5 font-bold uppercase text-[10px] rounded-md ${
                           tx.flowType === 'IN' 
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/50' 
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
                             : tx.flowType === 'OUT'
-                            ? 'bg-rose-50 text-rose-800 border border-rose-200/50'
-                            : 'bg-blue-50 text-blue-800 border border-blue-200/50'
+                            ? 'bg-rose-50 text-rose-800 border border-rose-200'
+                            : 'bg-blue-50 text-[#0f2942] border border-blue-200'
                         }`}>
                           {tx.type}
                         </span>
                       </td>
 
                       {/* Number */}
-                      <td className="py-2 px-3 whitespace-nowrap font-bold text-slate-700">
+                      <td className="py-2 px-3 whitespace-nowrap font-bold font-mono text-[#0f2942]">
                         {tx.voucherNumber}
                       </td>
 
@@ -580,12 +584,12 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
                       </td>
 
                       {/* Godown */}
-                      <td className="py-2 px-3 text-gray-600 text-center text-[10px]">
+                      <td className="py-2 px-3 text-slate-600 text-center text-[11px]">
                         {tx.destinationGodownName ? (
                           <div className="flex items-center justify-center gap-1 text-slate-500">
                             <span>{tx.godownName}</span>
-                            <span className="text-teal-700 font-bold">&#10142;</span>
-                            <span className="font-bold text-teal-800">{tx.destinationGodownName}</span>
+                            <span className="text-blue-700 font-bold">&#10142;</span>
+                            <span className="font-bold text-[#0f2942]">{tx.destinationGodownName}</span>
                           </div>
                         ) : (
                           <span>{tx.godownName}</span>
@@ -593,22 +597,22 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
                       </td>
 
                       {/* In Qty */}
-                      <td className="py-2 px-3 text-right font-bold text-emerald-700 whitespace-nowrap">
+                      <td className="py-2 px-3 text-right font-bold font-mono tabular-nums text-emerald-700 whitespace-nowrap">
                         {tx.flowType === 'IN' ? `${tx.quantity.toFixed(product.decimalPlaces || 0)} ${product.unit}` : ''}
                       </td>
 
                       {/* Out Qty */}
-                      <td className="py-2 px-3 text-right font-bold text-rose-700 whitespace-nowrap">
+                      <td className="py-2 px-3 text-right font-bold font-mono tabular-nums text-rose-700 whitespace-nowrap">
                         {tx.flowType === 'OUT' ? `${tx.quantity.toFixed(product.decimalPlaces || 0)} ${product.unit}` : ''}
                       </td>
 
                       {/* Rate */}
-                      <td className="py-2 px-3 text-right text-slate-600 whitespace-nowrap">
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
                         {formatCurrency(tx.rate)}
                       </td>
 
                       {/* Amount */}
-                      <td className="py-2 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
+                      <td className="py-2 px-3 text-right font-bold font-mono tabular-nums text-slate-900 whitespace-nowrap">
                         {formatCurrency(tx.amount)}
                       </td>
                     </tr>
@@ -616,31 +620,31 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
 
                   {filteredTransactions.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-gray-400 italic font-mono text-xs">
-                        No transactions found for this product matches selected filters.
+                      <td colSpan={9} className="py-12 text-center text-slate-400 text-xs">
+                        No transactions found matching selected filters.
                       </td>
                     </tr>
                   )}
                 </tbody>
 
                 {filteredTransactions.length > 0 && (
-                  <tfoot className="bg-slate-50 border-t-2 border-[#003c46]/20 font-bold text-slate-900 font-mono text-xs">
+                  <tfoot className="bg-slate-100 border-t-2 border-[#0f2942]/30 font-bold text-[#0f2942] font-mono tabular-nums text-xs">
                     <tr>
-                      <td colSpan={5} className="py-2 px-3">Filtered Totals</td>
-                      <td className="py-2 px-3 text-right text-emerald-800">
+                      <td colSpan={5} className="py-2.5 px-3 font-sans">Filtered Totals</td>
+                      <td className="py-2.5 px-3 text-right text-emerald-800">
                         {filteredTransactions
                           .filter(tx => tx.flowType === 'IN')
                           .reduce((sum, tx) => sum + tx.quantity, 0)
                           .toFixed(product.decimalPlaces || 0)} {product.unit}
                       </td>
-                      <td className="py-2 px-3 text-right text-rose-800">
+                      <td className="py-2.5 px-3 text-right text-rose-800">
                         {filteredTransactions
                           .filter(tx => tx.flowType === 'OUT')
                           .reduce((sum, tx) => sum + tx.quantity, 0)
                           .toFixed(product.decimalPlaces || 0)} {product.unit}
                       </td>
-                      <td className="py-2 px-3"></td>
-                      <td className="py-2 px-3 text-right text-teal-800">
+                      <td className="py-2.5 px-3"></td>
+                      <td className="py-2.5 px-3 text-right text-[#0f2942]">
                         {formatCurrency(
                           filteredTransactions.reduce((sum, tx) => sum + tx.amount, 0)
                         )}
@@ -655,12 +659,12 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
         </div>
 
         {/* Modal Footer */}
-        <div className="bg-slate-100 px-6 py-3 border-t border-slate-200 text-slate-500 font-sans text-[11px] flex items-center justify-between">
-          <span>Tip: Filter by Voucher type or Date to narrow audit records. Use ESC key to close.</span>
+        <div className="bg-[#0f2942] px-5 py-2.5 border-t border-slate-700/60 text-sky-200 font-sans text-[11px] flex items-center justify-between gap-3">
+          <span>Tip: Filter by Voucher type or Date to narrow records. Press Esc to close.</span>
           <button 
             type="button" 
             onClick={onClose} 
-            className="px-4 py-1.5 bg-[#004d5a] text-[#ffcb2b] hover:bg-[#003c46] border border-[#003c46] font-bold font-mono text-xs transition-colors rounded-none"
+            className="px-4 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs rounded-lg transition-colors cursor-pointer shrink-0"
           >
             Close Summary
           </button>

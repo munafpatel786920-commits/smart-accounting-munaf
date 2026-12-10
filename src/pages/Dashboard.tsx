@@ -416,16 +416,16 @@ export default function Dashboard() {
   const StatCard = ({ title, value, icon: Icon, trend, trendValue, onClick }: any) => (
     <div 
       onClick={onClick}
-      className={`bg-white border border-slate-200 rounded-sm shadow-sm flex flex-col font-sans text-xs overflow-hidden transition-all duration-200 ${
-        onClick ? 'cursor-pointer hover:border-[#146e85] hover:shadow-md hover:scale-[1.01]' : ''
+      className={`bg-white border border-slate-200 rounded-xl shadow-xs flex flex-col font-sans text-xs overflow-hidden transition-all duration-200 ${
+        onClick ? 'cursor-pointer hover:border-[#0f2942] hover:shadow-md' : ''
       }`}
     >
-      <div className="bg-[#f4f7f8] text-[#146e85] px-3 py-1.5 font-bold text-[12px] uppercase border-b border-slate-200 flex justify-between items-center">
+      <div className="bg-[#0f2942] text-amber-300 px-3.5 py-2 font-bold text-xs flex justify-between items-center">
         <span>{title}</span>
-        <Icon size={14} className="text-[#146e85]/70" />
+        <Icon size={14} className="text-sky-200" />
       </div>
       <div className="p-4 flex flex-col justify-between flex-1">
-        <div className="text-xl font-bold text-slate-800 tracking-tight">{value}</div>
+        <div className="text-xl font-bold text-slate-900 tracking-tight font-mono tabular-nums">{value}</div>
         {trend && (
           <div className={`mt-2 flex items-center gap-1 font-bold ${trend === 'up' ? 'text-emerald-600' : 'text-rose-600'}`}>
             <span className="text-[10px]">{trendValue}</span>
@@ -442,16 +442,16 @@ export default function Dashboard() {
     return (
       <div className="grid grid-cols-1 gap-4">
         {debtors.length > 0 && (
-          <div className="bg-[#f2fbff] border border-blue-100 rounded-sm overflow-hidden text-xs">
-            <div className="bg-[#146e85] text-white font-bold text-[11px] uppercase px-4 py-2 flex items-center gap-2">
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden text-xs shadow-xs">
+            <div className="bg-[#0f2942] text-amber-300 font-bold text-xs px-4 py-2.5 flex items-center gap-2">
               <TrendingUp size={14} />
               <span>Top Pending Receivables</span>
             </div>
             <div className="p-3 space-y-2">
               {debtors.map(d => (
-                <div key={d.id} className="flex items-center justify-between bg-white p-2 border border-blue-50 rounded-sm">
+                <div key={d.id} className="flex items-center justify-between bg-slate-50 p-2.5 border border-slate-200 rounded-lg">
                   <span className="font-bold text-slate-800">{d.name}</span>
-                  <span className="text-blue-700 font-extrabold">{formatBalance(d.balance)}</span>
+                  <span className="text-[#0f2942] font-extrabold font-mono tabular-nums">{formatBalance(d.balance)}</span>
                 </div>
               ))}
             </div>
@@ -467,16 +467,16 @@ export default function Dashboard() {
   if (!activeCompany) {
     return (
       <div className="flex flex-col items-center justify-center h-[calc(100vh-200px)] space-y-4 font-sans no-print">
-        <div className="w-20 h-20 bg-[#f4f7f8] rounded-full flex items-center justify-center border-2 border-dashed border-[#146e85]/30">
-          <Building2 size={40} className="text-[#146e85]/40" />
+        <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center border border-slate-300 shadow-xs">
+          <Building2 size={38} className="text-[#0f2942]/50" />
         </div>
         <div className="text-center">
-          <h2 className="text-lg font-bold text-slate-800 uppercase tracking-tight">No Active Company</h2>
+          <h2 className="text-lg font-bold text-[#0f2942] tracking-tight">No Active Company</h2>
           <p className="text-xs text-slate-500 mt-1">Please select or create a company to view the dashboard.</p>
         </div>
         <button
           onClick={() => navigate('/company')}
-          className="bg-[#146e85] hover:bg-[#105a6e] text-white px-6 py-2 rounded-sm font-bold text-xs uppercase transition-all shadow-md flex items-center gap-2"
+          className="bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-6 py-2.5 rounded-xl font-extrabold text-xs transition-all shadow-sm flex items-center gap-2 cursor-pointer"
         >
           <Building2 size={14} />
           Go to Company Hub
@@ -536,7 +536,7 @@ export default function Dashboard() {
 
           <button
             onClick={() => navigate('/vouchers', { state: { viewMode: 'entry' } })}
-            className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+            className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus size={15} />
             <span>New Voucher</span>
@@ -553,28 +553,28 @@ export default function Dashboard() {
       </div>
 
       {/* ==================== 1B. 1-CLICK QUICK TASKS BAR ==================== */}
-      <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs">
-        <div className="flex items-center justify-between mb-3">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+        <div className="bg-[#0f2942] px-4 py-2.5 flex items-center justify-between">
           <div>
-            <h3 className="text-xs font-bold text-slate-900">Quick Tasks — 1-Click Start</h3>
-            <p className="text-[11px] text-slate-500">Jump straight into daily billing, payments, or adding accounts</p>
+            <h3 className="text-xs font-bold text-amber-300">Quick Tasks — 1-Click Start</h3>
+            <p className="text-[11px] text-sky-200 hidden sm:block">Jump straight into daily billing, payments, or adding accounts</p>
           </div>
           <button
             type="button"
             onClick={() => navigate('/gateway')}
-            className="text-xs font-semibold text-blue-700 hover:underline cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1"
+            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors"
           >
             <span>Classic Menu</span>
             <ArrowRight size={13} />
           </button>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div className="p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           <button
             type="button"
             onClick={() => navigate('/vouchers', { state: { defaultType: 'Sales', viewMode: 'entry' } })}
-            className="flex items-center gap-2.5 p-3 rounded-xl bg-blue-50/70 hover:bg-blue-100/80 border border-blue-200/80 text-left transition-colors cursor-pointer group"
+            className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50/70 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-left transition-colors cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[#0f2942] text-amber-300 flex items-center justify-center shrink-0">
               <Receipt size={16} />
             </div>
             <div className="min-w-0">
@@ -586,9 +586,9 @@ export default function Dashboard() {
           <button
             type="button"
             onClick={() => navigate('/vouchers', { state: { defaultType: 'Purchase', viewMode: 'entry' } })}
-            className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50/70 hover:bg-amber-100/80 border border-amber-200/80 text-left transition-colors cursor-pointer group"
+            className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50/70 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-left transition-colors cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center shrink-0">
               <ShoppingCart size={16} />
             </div>
             <div className="min-w-0">
@@ -600,7 +600,7 @@ export default function Dashboard() {
           <button
             type="button"
             onClick={() => navigate('/vouchers', { state: { defaultType: 'Receipt', viewMode: 'entry' } })}
-            className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-50/70 hover:bg-emerald-100/80 border border-emerald-200/80 text-left transition-colors cursor-pointer group"
+            className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50/70 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-left transition-colors cursor-pointer group"
           >
             <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
               <ArrowDownRight size={16} />
@@ -614,7 +614,7 @@ export default function Dashboard() {
           <button
             type="button"
             onClick={() => navigate('/vouchers', { state: { defaultType: 'Payment', viewMode: 'entry' } })}
-            className="flex items-center gap-2.5 p-3 rounded-xl bg-rose-50/70 hover:bg-rose-100/80 border border-rose-200/80 text-left transition-colors cursor-pointer group"
+            className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50/70 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-left transition-colors cursor-pointer group"
           >
             <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
               <ArrowUpRight size={16} />
@@ -628,9 +628,9 @@ export default function Dashboard() {
           <button
             type="button"
             onClick={() => navigate('/ledgers?action=create')}
-            className="flex items-center gap-2.5 p-3 rounded-xl bg-indigo-50/70 hover:bg-indigo-100/80 border border-indigo-200/80 text-left transition-colors cursor-pointer group"
+            className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50/70 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-left transition-colors cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center shrink-0">
               <UserPlus size={16} />
             </div>
             <div className="min-w-0">
@@ -642,9 +642,9 @@ export default function Dashboard() {
           <button
             type="button"
             onClick={() => navigate('/inventory?action=create')}
-            className="flex items-center gap-2.5 p-3 rounded-xl bg-teal-50/70 hover:bg-teal-100/80 border border-teal-200/80 text-left transition-colors cursor-pointer group"
+            className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50/70 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-left transition-colors cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[#0f4c5c] text-amber-300 flex items-center justify-center shrink-0">
               <PackagePlus size={16} />
             </div>
             <div className="min-w-0">
@@ -657,13 +657,13 @@ export default function Dashboard() {
 
       {/* ==================== 1C. EASY SETUP GUIDE (SHOWN UNTIL FIRST VOUCHER) ==================== */}
       {vouchers.length === 0 && (
-        <div className="bg-white border border-blue-200 rounded-xl p-5 shadow-xs">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+          <div className="bg-[#0f2942] px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-bold text-[#0f2942]">Getting Started — 3 Simple Steps</h3>
-              <p className="text-xs text-slate-500">Complete these quick steps to start billing and tracking stock</p>
+              <h3 className="text-xs font-bold text-amber-300">Getting Started — 3 Simple Steps</h3>
+              <p className="text-[11px] text-sky-200">Complete these quick steps to start billing and tracking stock</p>
             </div>
-            <span className="text-xs font-semibold text-blue-700 tabular-nums">
+            <span className="text-xs font-bold text-amber-300 tabular-nums">
               {[
                 Boolean(activeCompany?.name),
                 sundryDebtors.length + sundryCreditors.length > 0 || products.length > 0,
@@ -673,7 +673,7 @@ export default function Dashboard() {
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="p-4 grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-3">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
@@ -685,7 +685,7 @@ export default function Dashboard() {
               <button
                 type="button"
                 onClick={() => navigate('/company')}
-                className="text-xs font-bold text-blue-700 hover:underline text-left cursor-pointer"
+                className="text-xs font-bold text-[#0f2942] hover:underline text-left cursor-pointer"
               >
                 Edit Company Details &rarr;
               </button>
@@ -708,14 +708,14 @@ export default function Dashboard() {
                 <button
                   type="button"
                   onClick={() => navigate('/ledgers?action=create')}
-                  className="text-xs font-bold text-indigo-700 hover:underline cursor-pointer"
+                  className="text-xs font-bold text-[#0f2942] hover:underline cursor-pointer"
                 >
                   + Add Party
                 </button>
                 <button
                   type="button"
                   onClick={() => navigate('/inventory?action=create')}
-                  className="text-xs font-bold text-teal-700 hover:underline cursor-pointer"
+                  className="text-xs font-bold text-[#0f2942] hover:underline cursor-pointer"
                 >
                   + Add Item
                 </button>
@@ -733,7 +733,7 @@ export default function Dashboard() {
               <button
                 type="button"
                 onClick={() => navigate('/vouchers', { state: { defaultType: 'Sales', viewMode: 'entry' } })}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:underline text-left cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0f2942] hover:underline text-left cursor-pointer"
               >
                 <span>+ Create First Sale Bill</span>
                 <ArrowRight size={13} />
@@ -771,19 +771,17 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div 
           onClick={() => { setActiveDetailModal('income'); setModalSearchTerm(''); }}
-          className="bg-gradient-to-br from-emerald-50 via-white to-white border border-emerald-200/90 border-t-4 border-t-emerald-600 hover:border-emerald-500 rounded-xl p-5 shadow-xs hover:shadow-md transition-all cursor-pointer group"
+          className="bg-white border border-slate-200 hover:border-[#0f2942] rounded-xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-emerald-800 tracking-wide">Total Income</span>
-            <div className="w-10 h-10 rounded-lg bg-emerald-600 text-white shadow-xs flex items-center justify-center group-hover:scale-105 transition-transform">
-              <TrendingUp size={20} />
-            </div>
+          <div className="bg-[#0f2942] px-4 py-2 flex items-center justify-between">
+            <span className="text-xs font-bold text-amber-300 tracking-wide">Total Income</span>
+            <TrendingUp size={15} className="text-emerald-400" />
           </div>
-          <div className="mt-3">
+          <div className="p-4">
             <div className="text-2xl font-extrabold text-slate-900 tracking-tight tabular-nums font-mono">
               {formatCurrency(stats.income)}
             </div>
-            <div className="mt-1.5 flex items-center gap-1.5 text-xs text-emerald-700 font-semibold">
+            <div className="mt-1.5 flex items-center gap-1 text-xs text-emerald-700 font-semibold">
               <ArrowUpRight size={14} />
               <span>Active Turnover · Audit Trail</span>
             </div>
@@ -792,19 +790,17 @@ export default function Dashboard() {
 
         <div 
           onClick={() => { setActiveDetailModal('expenses'); setModalSearchTerm(''); }}
-          className="bg-gradient-to-br from-rose-50 via-white to-white border border-rose-200/90 border-t-4 border-t-rose-600 hover:border-rose-500 rounded-xl p-5 shadow-xs hover:shadow-md transition-all cursor-pointer group"
+          className="bg-white border border-slate-200 hover:border-[#0f2942] rounded-xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-rose-800 tracking-wide">Total Expenses</span>
-            <div className="w-10 h-10 rounded-lg bg-rose-600 text-white shadow-xs flex items-center justify-center group-hover:scale-105 transition-transform">
-              <TrendingDown size={20} />
-            </div>
+          <div className="bg-[#0f2942] px-4 py-2 flex items-center justify-between">
+            <span className="text-xs font-bold text-amber-300 tracking-wide">Total Expenses</span>
+            <TrendingDown size={15} className="text-rose-400" />
           </div>
-          <div className="mt-3">
+          <div className="p-4">
             <div className="text-2xl font-extrabold text-slate-900 tracking-tight tabular-nums font-mono">
               {formatCurrency(stats.expenses)}
             </div>
-            <div className="mt-1.5 flex items-center gap-1.5 text-xs text-rose-700 font-semibold">
+            <div className="mt-1.5 flex items-center gap-1 text-xs text-rose-700 font-semibold">
               <ArrowDownRight size={14} />
               <span>Direct &amp; Indirect · Audit Trail</span>
             </div>
@@ -813,25 +809,19 @@ export default function Dashboard() {
 
         <div 
           onClick={() => { setActiveDetailModal('profit_loss'); setModalSearchTerm(''); }}
-          className={`bg-gradient-to-br ${stats.profit >= 0 ? 'from-teal-50 via-white to-white border-teal-200/90 border-t-teal-600 hover:border-teal-500' : 'from-amber-50 via-white to-white border-amber-200/90 border-t-amber-600 hover:border-amber-500'} border border-t-4 rounded-xl p-5 shadow-xs hover:shadow-md transition-all cursor-pointer group`}
+          className="bg-white border border-slate-200 hover:border-[#0f2942] rounded-xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between">
-            <span className={`text-xs font-bold tracking-wide ${stats.profit >= 0 ? 'text-teal-800' : 'text-amber-800'}`}>
-              Net Profit / Loss
-            </span>
-            <div className={`w-10 h-10 rounded-lg text-white shadow-xs flex items-center justify-center group-hover:scale-105 transition-transform ${
-              stats.profit >= 0 ? 'bg-teal-600' : 'bg-amber-600'
-            }`}>
-              <Wallet size={20} />
-            </div>
+          <div className="bg-[#0f2942] px-4 py-2 flex items-center justify-between">
+            <span className="text-xs font-bold text-amber-300 tracking-wide">Net Profit / Loss</span>
+            <Wallet size={15} className={stats.profit >= 0 ? 'text-emerald-400' : 'text-amber-300'} />
           </div>
-          <div className="mt-3">
+          <div className="p-4">
             <div className={`text-2xl font-extrabold tracking-tight tabular-nums font-mono ${
-              stats.profit >= 0 ? 'text-teal-800' : 'text-rose-700'
+              stats.profit >= 0 ? 'text-emerald-700' : 'text-rose-700'
             }`}>
               {formatBalance(stats.profit)}
             </div>
-            <div className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-600 font-semibold">
+            <div className="mt-1.5 flex items-center gap-1 text-xs text-slate-600 font-semibold">
               <span>{stats.profit >= 0 ? 'Net Profit Margin' : 'Operating Deficit'} · Audit Trail</span>
             </div>
           </div>
@@ -839,19 +829,17 @@ export default function Dashboard() {
 
         <div 
           onClick={() => { setActiveDetailModal('cash_bank'); setModalSearchTerm(''); }}
-          className="bg-gradient-to-br from-blue-50 via-white to-white border border-blue-200/90 border-t-4 border-t-blue-600 hover:border-blue-500 rounded-xl p-5 shadow-xs hover:shadow-md transition-all cursor-pointer group"
+          className="bg-white border border-slate-200 hover:border-[#0f2942] rounded-xl overflow-hidden shadow-xs hover:shadow-md transition-all cursor-pointer group"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-blue-800 tracking-wide">Cash &amp; Bank Balance</span>
-            <div className="w-10 h-10 rounded-lg bg-blue-600 text-white shadow-xs flex items-center justify-center group-hover:scale-105 transition-transform">
-              <Building2 size={20} />
-            </div>
+          <div className="bg-[#0f2942] px-4 py-2 flex items-center justify-between">
+            <span className="text-xs font-bold text-amber-300 tracking-wide">Cash &amp; Bank Balance</span>
+            <Building2 size={15} className="text-sky-300" />
           </div>
-          <div className="mt-3">
+          <div className="p-4">
             <div className="text-2xl font-extrabold text-slate-900 tracking-tight tabular-nums font-mono">
               {formatBalance(stats.cashBankBalance)}
             </div>
-            <div className="mt-1.5 flex items-center gap-1.5 text-xs text-blue-700 font-semibold">
+            <div className="mt-1.5 flex items-center gap-1 text-xs text-[#0f2942] font-semibold">
               <span>Liquid Assets · Audit Trail</span>
             </div>
           </div>
@@ -859,62 +847,62 @@ export default function Dashboard() {
       </div>
 
       {/* ==================== 3. FINANCIAL HEALTH METRIC TILE BAR ==================== */}
-      <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-xs">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
         <div className="bg-[#0f2942] border-b border-[#1c3d61] px-5 py-3 flex items-center justify-between text-white">
           <div className="flex items-center gap-2">
             <Calculator size={15} className="text-amber-300" />
-            <span className="text-xs font-bold tracking-wide">Financial Health &amp; Position Breakdown</span>
+            <span className="text-xs font-bold text-amber-300 tracking-wide">Financial Health &amp; Position Breakdown</span>
           </div>
           <span className="text-[11px] text-sky-200 font-medium hidden sm:inline">Click any tile to view detailed ledgers</span>
         </div>
         <div className="p-4 grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 bg-slate-50/50">
           <div 
             onClick={() => { setActiveDetailModal('receivables'); setModalSearchTerm(''); }}
-            className="bg-sky-50/80 p-3 rounded-lg border border-sky-200/80 border-t-2 border-t-sky-600 hover:bg-sky-100/70 cursor-pointer transition-all"
+            className="bg-white p-3 rounded-lg border border-slate-200 hover:border-[#0f2942] hover:bg-blue-50/50 cursor-pointer transition-all"
           >
-            <div className="text-[11px] text-sky-900 font-semibold mb-1">Receivables</div>
+            <div className="text-[11px] text-slate-600 font-semibold mb-1">Receivables</div>
             <div className="text-sm font-extrabold text-slate-900 tabular-nums font-mono">{formatBalance(stats.receivables)}</div>
           </div>
           <div 
             onClick={() => { setActiveDetailModal('payables'); setModalSearchTerm(''); }}
-            className="bg-rose-50/80 p-3 rounded-lg border border-rose-200/80 border-t-2 border-t-rose-600 hover:bg-rose-100/70 cursor-pointer transition-all"
+            className="bg-white p-3 rounded-lg border border-slate-200 hover:border-[#0f2942] hover:bg-blue-50/50 cursor-pointer transition-all"
           >
-            <div className="text-[11px] text-rose-900 font-semibold mb-1">Payables</div>
-            <div className="text-sm font-extrabold text-slate-900 tabular-nums font-mono">{formatBalance(stats.payables)}</div>
+            <div className="text-[11px] text-slate-600 font-semibold mb-1">Payables</div>
+            <div className="text-sm font-extrabold text-rose-700 tabular-nums font-mono">{formatBalance(stats.payables)}</div>
           </div>
           <div 
             onClick={() => { setActiveDetailModal('stock_value'); setModalSearchTerm(''); }}
-            className="bg-amber-50/80 p-3 rounded-lg border border-amber-200/80 border-t-2 border-t-amber-600 hover:bg-amber-100/70 cursor-pointer transition-all"
+            className="bg-white p-3 rounded-lg border border-slate-200 hover:border-[#0f2942] hover:bg-blue-50/50 cursor-pointer transition-all"
           >
-            <div className="text-[11px] text-amber-900 font-semibold mb-1">Closing Stock</div>
+            <div className="text-[11px] text-slate-600 font-semibold mb-1">Closing Stock</div>
             <div className="text-sm font-extrabold text-slate-900 tabular-nums font-mono">{formatCurrency(stats.stockValue)}</div>
           </div>
           <div 
             onClick={() => { setActiveDetailModal('gross_profit'); setModalSearchTerm(''); }}
-            className="bg-emerald-50/80 p-3 rounded-lg border border-emerald-200/80 border-t-2 border-t-emerald-600 hover:bg-emerald-100/70 cursor-pointer transition-all"
+            className="bg-white p-3 rounded-lg border border-slate-200 hover:border-[#0f2942] hover:bg-blue-50/50 cursor-pointer transition-all"
           >
-            <div className="text-[11px] text-emerald-900 font-semibold mb-1">Gross Profit</div>
-            <div className="text-sm font-extrabold text-emerald-800 tabular-nums font-mono">{formatCurrency(stats.grossProfit)}</div>
+            <div className="text-[11px] text-slate-600 font-semibold mb-1">Gross Profit</div>
+            <div className="text-sm font-extrabold text-emerald-700 tabular-nums font-mono">{formatCurrency(stats.grossProfit)}</div>
           </div>
           <div 
             onClick={() => { setActiveDetailModal('profit_loss'); setModalSearchTerm(''); }}
-            className="bg-teal-50/80 p-3 rounded-lg border border-teal-200/80 border-t-2 border-t-teal-600 hover:bg-teal-100/70 cursor-pointer transition-all"
+            className="bg-white p-3 rounded-lg border border-slate-200 hover:border-[#0f2942] hover:bg-blue-50/50 cursor-pointer transition-all"
           >
-            <div className="text-[11px] text-teal-900 font-semibold mb-1">Net P&amp;L</div>
-            <div className="text-sm font-extrabold text-teal-800 tabular-nums font-mono">{formatBalance(stats.profit)}</div>
+            <div className="text-[11px] text-slate-600 font-semibold mb-1">Net P&amp;L</div>
+            <div className={`text-sm font-extrabold tabular-nums font-mono ${stats.profit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{formatBalance(stats.profit)}</div>
           </div>
           <div 
             onClick={() => { setActiveDetailModal('cash_in_hand'); setModalSearchTerm(''); }}
-            className="bg-cyan-50/80 p-3 rounded-lg border border-cyan-200/80 border-t-2 border-t-cyan-600 hover:bg-cyan-100/70 cursor-pointer transition-all"
+            className="bg-white p-3 rounded-lg border border-slate-200 hover:border-[#0f2942] hover:bg-blue-50/50 cursor-pointer transition-all"
           >
-            <div className="text-[11px] text-cyan-900 font-semibold mb-1">Cash in Hand</div>
+            <div className="text-[11px] text-slate-600 font-semibold mb-1">Cash in Hand</div>
             <div className="text-sm font-extrabold text-slate-900 tabular-nums font-mono">{formatBalance(stats.cashInHand)}</div>
           </div>
           <div 
             onClick={() => { setActiveDetailModal('bank_balance'); setModalSearchTerm(''); }}
-            className="bg-indigo-50/80 p-3 rounded-lg border border-indigo-200/80 border-t-2 border-t-indigo-600 hover:bg-indigo-100/70 cursor-pointer transition-all"
+            className="bg-white p-3 rounded-lg border border-slate-200 hover:border-[#0f2942] hover:bg-blue-50/50 cursor-pointer transition-all"
           >
-            <div className="text-[11px] text-indigo-900 font-semibold mb-1">Bank Accounts</div>
+            <div className="text-[11px] text-slate-600 font-semibold mb-1">Bank Accounts</div>
             <div className="text-sm font-extrabold text-slate-900 tabular-nums font-mono">{formatBalance(stats.bankBalance)}</div>
           </div>
         </div>
@@ -923,18 +911,18 @@ export default function Dashboard() {
       {/* ==================== 4. INTERACTIVE FINANCIAL CHARTS SECTION ==================== */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Monthly Income vs Expenses Chart */}
-        <div className="bg-white rounded-xl border border-slate-200/90 overflow-hidden shadow-xs">
-          <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200/80">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="flex items-center justify-between px-5 py-3 bg-[#0f2942] text-white">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Monthly Revenue vs Expenses</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Annual comparison across accounting vouchers</p>
+              <h3 className="text-xs font-bold text-amber-300">Monthly Revenue vs Expenses</h3>
+              <p className="text-[11px] text-sky-200 mt-0.5">Annual comparison across accounting vouchers</p>
             </div>
             <div className="flex items-center gap-3 text-xs">
-              <span className="flex items-center gap-1.5 font-semibold text-emerald-700">
-                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-600"></span> Income
+              <span className="flex items-center gap-1.5 font-semibold text-emerald-300">
+                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-400"></span> Income
               </span>
-              <span className="flex items-center gap-1.5 font-semibold text-rose-600">
-                <span className="w-2.5 h-2.5 rounded-xs bg-rose-500"></span> Expenses
+              <span className="flex items-center gap-1.5 font-semibold text-rose-300">
+                <span className="w-2.5 h-2.5 rounded-xs bg-rose-400"></span> Expenses
               </span>
             </div>
           </div>
@@ -956,13 +944,13 @@ export default function Dashboard() {
         </div>
 
         {/* Cash Flow Trend Chart */}
-        <div className="bg-white rounded-xl border border-slate-200/90 overflow-hidden shadow-xs">
-          <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200/80">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="flex items-center justify-between px-5 py-3 bg-[#0f2942] text-white">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Net Cash Flow Trend</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Monthly net liquidity (Inflows minus Outflows)</p>
+              <h3 className="text-xs font-bold text-amber-300">Net Cash Flow Trend</h3>
+              <p className="text-[11px] text-sky-200 mt-0.5">Monthly net liquidity (Inflows minus Outflows)</p>
             </div>
-            <span className="text-xs font-semibold text-blue-700">
+            <span className="text-xs font-semibold text-sky-200">
               Liquidity Curve
             </span>
           </div>
@@ -986,13 +974,13 @@ export default function Dashboard() {
       {/* ==================== 5. EXPENSE BREAKDOWN & TOP PRODUCTS SECTION ==================== */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Expense Category Breakdown */}
-        <div className="bg-white rounded-xl border border-slate-200/90 overflow-hidden shadow-xs">
-          <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200/80">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="flex items-center justify-between px-5 py-3 bg-[#0f2942] text-white">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Expense Breakdown by Group</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Distribution of operational &amp; purchase costs</p>
+              <h3 className="text-xs font-bold text-amber-300">Expense Breakdown by Group</h3>
+              <p className="text-[11px] text-sky-200 mt-0.5">Distribution of operational &amp; purchase costs</p>
             </div>
-            <span className="text-xs font-semibold text-indigo-700">
+            <span className="text-xs font-semibold text-sky-200">
               Cost Split
             </span>
           </div>
@@ -1038,15 +1026,15 @@ export default function Dashboard() {
         </div>
 
         {/* Top Selling Products */}
-        <div className="bg-white rounded-xl border border-slate-200/90 overflow-hidden shadow-xs">
-          <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200/80">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="flex items-center justify-between px-5 py-3 bg-[#0f2942] text-white">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Top Selling Products</h3>
-              <p className="text-xs text-slate-500 mt-0.5">Highest grossing inventory items</p>
+              <h3 className="text-xs font-bold text-amber-300">Top Selling Products</h3>
+              <p className="text-[11px] text-sky-200 mt-0.5">Highest grossing inventory items</p>
             </div>
             <button
               onClick={() => navigate('/inventory')}
-              className="text-xs font-bold text-emerald-700 hover:text-emerald-800 cursor-pointer whitespace-nowrap shrink-0"
+              className="text-xs font-bold text-amber-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               View Inventory &rarr;
             </button>
@@ -1054,14 +1042,14 @@ export default function Dashboard() {
           <div className="p-5 pt-3.5 space-y-2.5">
             {productSalesData.length > 0 ? (
               productSalesData.map((prod, idx) => (
-                <div key={idx} className="flex items-center justify-between p-2.5 bg-emerald-50/50 hover:bg-emerald-50 rounded-lg border border-emerald-200/70 transition-colors">
+                <div key={idx} className="flex items-center justify-between p-2.5 bg-slate-50 hover:bg-blue-50/70 rounded-lg border border-slate-200 transition-colors">
                   <div className="flex items-center gap-3">
-                    <span className="w-6 h-6 rounded-md bg-emerald-600 text-white text-xs font-bold flex items-center justify-center tabular-nums font-mono">
+                    <span className="w-6 h-6 rounded-md bg-[#0f2942] text-amber-300 text-xs font-bold flex items-center justify-center tabular-nums font-mono">
                       {idx + 1}
                     </span>
                     <span className="text-xs font-bold text-slate-800">{prod.name}</span>
                   </div>
-                  <span className="text-xs font-extrabold text-emerald-800 tabular-nums font-mono">
+                  <span className="text-xs font-extrabold text-[#0f2942] tabular-nums font-mono">
                     {formatCurrency(prod.value)}
                   </span>
                 </div>
@@ -1078,20 +1066,20 @@ export default function Dashboard() {
       {/* ==================== 6. OPERATIONAL ALERTS & ACTION LISTS ==================== */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Top Pending Receivables (Sundry Debtors) */}
-        <div className="bg-white rounded-xl border border-slate-200/90 overflow-hidden shadow-xs">
-          <div className="flex items-center justify-between px-5 py-3.5 bg-amber-50/90 border-b border-amber-200/80">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="flex items-center justify-between px-5 py-3 bg-[#0f2942] text-white">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shadow-2xs">
+              <div className="w-8 h-8 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
                 <TrendingUp size={16} />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Top Pending Receivables</h3>
-                <p className="text-xs text-slate-600">Debtors with highest outstanding balances</p>
+                <h3 className="text-xs font-bold text-amber-300">Top Pending Receivables</h3>
+                <p className="text-[11px] text-sky-200">Debtors with highest outstanding balances</p>
               </div>
             </div>
             <button
               onClick={() => { setActiveDetailModal('receivables'); setModalSearchTerm(''); }}
-              className="text-xs font-bold text-amber-800 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              className="text-xs font-bold text-amber-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               Audit All
             </button>
@@ -1102,10 +1090,10 @@ export default function Dashboard() {
                 <div 
                   key={debtor.id} 
                   onClick={() => navigate('/ledgers')}
-                  className="flex items-center justify-between p-2.5 bg-amber-50/40 hover:bg-amber-50 rounded-lg border border-amber-200/70 cursor-pointer transition-colors"
+                  className="flex items-center justify-between p-2.5 bg-slate-50 hover:bg-blue-50/70 rounded-lg border border-slate-200 cursor-pointer transition-colors"
                 >
                   <span className="text-xs font-bold text-slate-800">{debtor.name}</span>
-                  <span className="text-xs font-extrabold text-amber-800 tabular-nums font-mono">{formatBalance(debtor.balance)}</span>
+                  <span className="text-xs font-extrabold text-[#0f2942] tabular-nums font-mono">{formatBalance(debtor.balance)}</span>
                 </div>
               ))
             ) : (
@@ -1117,20 +1105,20 @@ export default function Dashboard() {
         </div>
 
         {/* Low Stock & Critical Inventory Alerts */}
-        <div className="bg-white rounded-xl border border-slate-200/90 overflow-hidden shadow-xs">
-          <div className="flex items-center justify-between px-5 py-3.5 bg-rose-50/90 border-b border-rose-200/80">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="flex items-center justify-between px-5 py-3 bg-[#0f2942] text-white">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center shadow-2xs">
+              <div className="w-8 h-8 rounded-lg bg-rose-500 text-white flex items-center justify-center shrink-0">
                 <Package size={16} />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-slate-900">Critical Low Stock Alerts</h3>
-                <p className="text-xs text-slate-600">Inventory items below minimum reorder level</p>
+                <h3 className="text-xs font-bold text-amber-300">Critical Low Stock Alerts</h3>
+                <p className="text-[11px] text-sky-200">Inventory items below minimum reorder level</p>
               </div>
             </div>
             <button
               onClick={() => navigate('/inventory')}
-              className="text-xs font-bold text-rose-700 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              className="text-xs font-bold text-amber-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
             >
               Manage Stock
             </button>
@@ -1162,15 +1150,15 @@ export default function Dashboard() {
       </div>
 
       {/* ==================== 7. RECENT TRANSACTIONS ACTIVITY LOG ==================== */}
-      <div className="bg-white rounded-xl border border-slate-200/90 overflow-hidden shadow-xs">
-        <div className="flex items-center justify-between px-5 py-4 bg-slate-50 border-b border-slate-200/80">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="flex items-center justify-between px-5 py-3.5 bg-[#0f2942] text-white">
           <div>
-            <h3 className="text-base font-bold text-slate-900">Recent Transactions</h3>
-            <p className="text-xs text-slate-500 mt-0.5">Latest accounting vouchers across all registers</p>
+            <h3 className="text-sm font-bold text-amber-300">Recent Transactions</h3>
+            <p className="text-xs text-sky-200 mt-0.5">Latest accounting vouchers across all registers</p>
           </div>
           <button
             onClick={() => navigate('/vouchers')}
-            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             View All Vouchers &rarr;
           </button>
@@ -1180,13 +1168,13 @@ export default function Dashboard() {
           {vouchers.length > 0 ? (
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="bg-[#0f2942] text-white text-[11px] font-bold">
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Type</th>
-                  <th className="py-3 px-4">Voucher #</th>
-                  <th className="py-3 px-4">Party / Ledger</th>
-                  <th className="py-3 px-4 text-right">Amount</th>
-                  <th className="py-3 px-4 text-center">Action</th>
+                <tr className="bg-slate-100 text-[#0f2942] border-b border-slate-200 text-[11px] font-bold">
+                  <th className="py-2.5 px-4">Date</th>
+                  <th className="py-2.5 px-4">Type</th>
+                  <th className="py-2.5 px-4">Voucher #</th>
+                  <th className="py-2.5 px-4">Party / Ledger</th>
+                  <th className="py-2.5 px-4 text-right">Amount</th>
+                  <th className="py-2.5 px-4 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/80">
@@ -1205,7 +1193,7 @@ export default function Dashboard() {
                           voucher.type === 'Receipt' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
                           voucher.type === 'Payment' ? 'bg-rose-50 text-rose-800 border-rose-200' :
                           voucher.type === 'Contra' ? 'bg-indigo-50 text-indigo-800 border-indigo-200' :
-                          'bg-teal-50 text-teal-800 border-teal-200'
+                          'bg-slate-100 text-slate-800 border-slate-200'
                         }`}>
                           {voucher.type}
                         </span>
@@ -1216,7 +1204,7 @@ export default function Dashboard() {
                       <td className="py-3 px-4 text-center">
                         <button
                           onClick={() => setSelectedSummaryVoucher(voucher)}
-                          className="px-2.5 py-1 text-[11px] font-bold bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded-md transition-colors cursor-pointer"
+                          className="px-2.5 py-1 text-[11px] font-bold bg-blue-50 hover:bg-[#0f2942] hover:text-amber-300 text-[#0f2942] border border-blue-200 rounded-md transition-colors cursor-pointer"
                         >
                           View / Print
                         </button>
@@ -1234,7 +1222,7 @@ export default function Dashboard() {
               <button
                 type="button"
                 onClick={() => navigate('/vouchers', { state: { defaultType: 'Sales', viewMode: 'entry' } })}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus size={14} />
                 <span>Create First Sale Bill</span>
@@ -1249,10 +1237,10 @@ export default function Dashboard() {
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto no-print">
           <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col my-8 overflow-hidden">
             {/* Header */}
-            <div className="bg-gradient-to-r from-[#0f2942] to-[#0f5c63] px-6 py-4 border-b border-[#1c4b75] flex items-center justify-between text-white flex-shrink-0">
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] px-6 py-4 border-b border-white/15 flex items-center justify-between text-white flex-shrink-0">
               <div>
-                <h3 className="font-bold text-lg flex items-center gap-2">
-                  <Eye size={20} className="text-amber-300" />
+                <h3 className="font-bold text-base text-amber-300 flex items-center gap-2">
+                  <Eye size={18} className="text-amber-300" />
                   {activeDetailModal === 'income' && "Total Income Audit Trail"}
                   {activeDetailModal === 'expenses' && "Total Expenses Audit Trail"}
                   {activeDetailModal === 'profit_loss' && "Profit & Loss Account - Year to Date"}
@@ -1264,15 +1252,16 @@ export default function Dashboard() {
                   {activeDetailModal === 'cash_in_hand' && "Cash-in-Hand Petty Details"}
                   {activeDetailModal === 'bank_balance' && "Bank Account Ledger Balances"}
                 </h3>
-                <p className="text-[10px] opacity-90 tracking-wide mt-0.5 uppercase font-semibold">
+                <p className="text-[11px] text-sky-200 tracking-wide mt-0.5 font-medium">
                   {activeCompany?.name} &bull; {activeCompany?.financialYear}
                 </p>
               </div>
               <button
                 onClick={() => { setActiveDetailModal(null); setModalSearchTerm(''); }}
-                className="p-1.5 rounded-full hover:bg-white/20 transition-colors cursor-pointer text-white"
+                className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition-colors cursor-pointer text-white flex items-center gap-1 text-xs font-bold"
               >
-                <X size={22} />
+                <span className="text-[10px] text-amber-300 font-mono">Esc</span>
+                <X size={16} />
               </button>
             </div>
 
@@ -1284,13 +1273,13 @@ export default function Dashboard() {
                   placeholder="Search by name, voucher type/number, date, state or amount..."
                   value={modalSearchTerm}
                   onChange={(e) => setModalSearchTerm(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500 rounded text-sm text-slate-800"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 focus:outline-none focus:border-[#0f2942] rounded-lg text-sm text-slate-800"
                   autoFocus
                 />
                 {modalSearchTerm && (
                   <button 
                     onClick={() => setModalSearchTerm('')} 
-                    className="px-2.5 py-1.5 text-xs text-slate-500 hover:text-slate-700 border border-slate-300 bg-white rounded shadow-sm hover:bg-slate-100 cursor-pointer font-bold"
+                    className="px-3 py-2 text-xs text-slate-600 hover:text-slate-800 border border-slate-300 bg-white rounded-lg hover:bg-slate-100 cursor-pointer font-bold"
                   >
                     Clear
                   </button>
@@ -1328,42 +1317,42 @@ export default function Dashboard() {
                       </span>
                     </div>
 
-                    <div className="bg-white rounded border border-slate-200 shadow-sm overflow-hidden text-xs">
+                    <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden text-xs">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200">
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase">Date</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase">Voucher Typ/No</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase">Party Ledger</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase text-right">Amount</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase text-center">Actions</th>
+                          <tr className="bg-[#0f2942] text-amber-300 text-[11px]">
+                            <th className="py-2.5 px-3 font-bold uppercase">Date</th>
+                            <th className="py-2.5 px-3 font-bold uppercase">Voucher Typ/No</th>
+                            <th className="py-2.5 px-3 font-bold uppercase">Party Ledger</th>
+                            <th className="py-2.5 px-3 font-bold uppercase text-right">Amount</th>
+                            <th className="py-2.5 px-3 font-bold uppercase text-center">Actions</th>
                           </tr>
                         </thead>
-                        <tbody>
+                        <tbody className="divide-y divide-slate-200/80">
                           {filteredVouchers.map(v => {
                             const party = ledgers.find(l => l.id === v.ledgerId)?.name || 'Cash/Bank';
                             return (
                               <tr 
                                 key={v.id} 
                                 onClick={() => setSelectedSummaryVoucher(v)}
-                                className="border-b border-slate-100 hover:bg-teal-50/50 cursor-pointer transition-colors"
+                                className="even:bg-slate-50/70 hover:bg-blue-50/60 cursor-pointer transition-colors"
                               >
                                 <td className="py-2.5 px-3 whitespace-nowrap text-slate-700">{v.date}</td>
                                 <td className="py-2.5 px-3">
                                   <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase mr-1.5 ${
-                                    v.type === 'Sales' ? 'bg-amber-100 text-amber-500' :
-                                    v.type === 'Purchase' ? 'bg-blue-100 text-blue-500' :
-                                    v.type === 'Payment' ? 'bg-emerald-100 text-emerald-500' :
-                                    'bg-indigo-100 text-indigo-500'
+                                    v.type === 'Sales' ? 'bg-amber-100 text-amber-800' :
+                                    v.type === 'Purchase' ? 'bg-blue-100 text-blue-800' :
+                                    v.type === 'Payment' ? 'bg-rose-100 text-rose-800' :
+                                    'bg-emerald-100 text-emerald-800'
                                   }`}>
                                     {v.type}
                                   </span>
                                   <span className="font-bold text-slate-800">#{v.voucherNumber}</span>
                                 </td>
                                 <td className="py-2.5 px-3 font-semibold text-slate-700">{party}</td>
-                                <td className="py-2.5 px-3 text-right font-bold text-slate-800">{formatCurrency(v.totalAmount)}</td>
+                                <td className="py-2.5 px-3 text-right font-bold text-slate-800 font-mono tabular-nums">{formatCurrency(v.totalAmount)}</td>
                                 <td className="py-2.5 px-3 text-center">
-                                  <button onClick={(e) => { e.stopPropagation(); setSelectedSummaryVoucher(v); }} className="text-teal-600 hover:text-teal-800 font-bold text-[11px] underline">
+                                  <button onClick={(e) => { e.stopPropagation(); setSelectedSummaryVoucher(v); }} className="text-[#0f2942] hover:underline font-bold text-[11px] cursor-pointer">
                                     Print Bill
                                   </button>
                                 </td>
@@ -1393,23 +1382,23 @@ export default function Dashboard() {
 
                 return (
                   <div className="space-y-6">
-                    <div className="flex justify-between items-center bg-white p-4 border border-slate-200 rounded shadow-sm">
+                    <div className="flex justify-between items-center bg-white p-4 border border-slate-200 rounded-xl shadow-xs">
                       <div>
                         <div className="text-xs text-slate-500 font-bold uppercase">Net Profit Margin</div>
-                        <div className={`text-2xl font-extrabold mt-1 ${netProfitLoss >= 0 ? 'text-teal-700':'text-rose-600'}`}>
+                        <div className={`text-2xl font-extrabold mt-1 font-mono tabular-nums ${netProfitLoss >= 0 ? 'text-emerald-700':'text-rose-600'}`}>
                           {formatBalance(netProfitLoss)}
                         </div>
                       </div>
                       <div className="text-right">
                         <div className="text-xs text-slate-500 font-bold uppercase">Trading Gross Profit</div>
-                        <div className="text-lg font-bold text-emerald-700 mt-1">{formatCurrency(stats.grossProfit)}</div>
+                        <div className="text-lg font-bold text-emerald-700 mt-1 font-mono tabular-nums">{formatCurrency(stats.grossProfit)}</div>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* Expenses Left */}
-                      <div className="bg-white rounded border border-slate-200 overflow-hidden font-sans text-xs shadow-sm">
-                        <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 font-bold uppercase text-[#002f3c] flex justify-between">
+                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden font-sans text-xs shadow-xs">
+                        <div className="bg-[#0f2942] px-3.5 py-2 font-bold uppercase text-amber-300 flex justify-between">
                           <span>Operating &amp; Indirect Expenses</span>
                           <span>Dr Balance</span>
                         </div>
@@ -1417,39 +1406,39 @@ export default function Dashboard() {
                           {indirectExpenses.map(l => (
                             <div key={l.id} className="flex justify-between border-b border-slate-100 py-1">
                               <span className="text-slate-700 font-medium">{l.name}</span>
-                              <span className="font-bold text-slate-900">{formatCurrency(Number(ledgerBalances[l.id!]) || 0)}</span>
+                              <span className="font-bold text-slate-900 font-mono tabular-nums">{formatCurrency(Number(ledgerBalances[l.id!]) || 0)}</span>
                             </div>
                           ))}
                           {indirectExpenses.length === 0 && <div className="text-slate-400 italic py-2">No indirect expense ledger records found.</div>}
                         </div>
-                        <div className="bg-rose-50/55 p-2.5 border-t border-slate-200 flex justify-between font-extrabold text-rose-800">
+                        <div className="bg-rose-50/70 p-2.5 border-t border-slate-200 flex justify-between font-extrabold text-rose-800">
                           <span>Total Indirect Expenses</span>
-                          <span>{formatCurrency(totalIndExpenses)}</span>
+                          <span className="font-mono tabular-nums">{formatCurrency(totalIndExpenses)}</span>
                         </div>
                       </div>
 
                       {/* Incomes Right */}
-                      <div className="bg-white rounded border border-slate-200 overflow-hidden font-sans text-xs shadow-sm">
-                        <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 font-bold uppercase text-[#002f3c] flex justify-between">
+                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden font-sans text-xs shadow-xs">
+                        <div className="bg-[#0f2942] px-3.5 py-2 font-bold uppercase text-amber-300 flex justify-between">
                           <span>Operating &amp; Indirect Incomes</span>
                           <span>Cr Balance</span>
                         </div>
                         <div className="p-3 space-y-2">
-                          <div className="flex justify-between border-b border-slate-100 py-1 bg-emerald-50/40 px-1 rounded">
-                            <span className="text-teal-905 font-bold">Gross Profit (from trading)</span>
-                            <span className="font-bold text-teal-800">{formatCurrency(stats.grossProfit)}</span>
+                          <div className="flex justify-between border-b border-slate-100 py-1 bg-emerald-50/50 px-1.5 rounded">
+                            <span className="text-emerald-900 font-bold">Gross Profit (from trading)</span>
+                            <span className="font-bold text-emerald-800 font-mono tabular-nums">{formatCurrency(stats.grossProfit)}</span>
                           </div>
                           {indirectIncomes.map(l => (
                             <div key={l.id} className="flex justify-between border-b border-slate-100 py-1">
                               <span className="text-slate-700 font-medium">{l.name}</span>
-                              <span className="font-bold text-slate-900">{formatCurrency(Math.abs(Number(ledgerBalances[l.id!]) || 0))}</span>
+                              <span className="font-bold text-slate-900 font-mono tabular-nums">{formatCurrency(Math.abs(Number(ledgerBalances[l.id!]) || 0))}</span>
                             </div>
                           ))}
                           {indirectIncomes.length === 0 && <div className="text-slate-400 italic py-2">No indirect income ledger records found.</div>}
                         </div>
-                        <div className="bg-emerald-50/55 p-2.5 border-t border-slate-200 flex justify-between font-extrabold text-emerald-800">
+                        <div className="bg-emerald-50/70 p-2.5 border-t border-slate-200 flex justify-between font-extrabold text-emerald-800">
                           <span>Total Indirect Incomes</span>
-                          <span>{formatCurrency(totalIndIncomes + stats.grossProfit)}</span>
+                          <span className="font-mono tabular-nums">{formatCurrency(totalIndIncomes + stats.grossProfit)}</span>
                         </div>
                       </div>
                     </div>
@@ -1475,26 +1464,26 @@ export default function Dashboard() {
 
                 return (
                   <div className="space-y-4">
-                    <div className="bg-white p-3 border border-slate-200 rounded shadow-sm flex justify-between items-center">
+                    <div className="bg-white p-3.5 border border-slate-200 rounded-xl shadow-xs flex justify-between items-center">
                       <span className="text-xs uppercase font-bold text-slate-500">Total Ledger Cash/Bank Worth</span>
-                      <span className="text-xl font-extrabold text-[#146e85]">{formatBalance(totalAgg)}</span>
+                      <span className="text-xl font-extrabold text-[#0f2942] font-mono tabular-nums">{formatBalance(totalAgg)}</span>
                     </div>
 
-                    <div className="bg-white rounded border border-slate-200 shadow-sm overflow-hidden text-xs">
+                    <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden text-xs">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200">
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase">Ledger Name</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase">Group Category</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase text-right">Current Ledger Balance</th>
+                          <tr className="bg-[#0f2942] text-amber-300 text-[11px]">
+                            <th className="py-2.5 px-3 font-bold uppercase">Ledger Name</th>
+                            <th className="py-2.5 px-3 font-bold uppercase">Group Category</th>
+                            <th className="py-2.5 px-3 font-bold uppercase text-right">Current Ledger Balance</th>
                           </tr>
                         </thead>
-                        <tbody>
+                        <tbody className="divide-y divide-slate-200/80">
                           {accountsList.map(l => (
-                            <tr key={l.id} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
-                              <td className="py-2.5 px-3 font-bold text-[#002f3c]">{l.name}</td>
+                            <tr key={l.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
+                              <td className="py-2.5 px-3 font-bold text-[#0f2942]">{l.name}</td>
                               <td className="py-2.5 px-3 text-slate-600 font-semibold">{l.group}</td>
-                              <td className={`py-2.5 px-3 text-right font-extrabold ${l.balance >= 0 ? "text-slate-800" : "text-rose-600"}`}>
+                              <td className={`py-2.5 px-3 text-right font-extrabold font-mono tabular-nums ${l.balance >= 0 ? "text-slate-800" : "text-rose-600"}`}>
                                 {formatBalance(l.balance)}
                               </td>
                             </tr>
@@ -1523,26 +1512,26 @@ export default function Dashboard() {
 
                 return (
                   <div className="space-y-4">
-                    <div className="bg-white p-3 border border-slate-200 rounded shadow-sm flex justify-between items-center font-sans text-xs">
+                    <div className="bg-white p-3.5 border border-slate-200 rounded-xl shadow-xs flex justify-between items-center font-sans text-xs">
                       <span className="uppercase font-bold text-slate-500">Cumulative Outstanding Balance</span>
-                      <span className="text-xl font-bold text-indigo-700">{formatBalance(totalOutstanding)}</span>
+                      <span className="text-xl font-bold text-[#0f2942] font-mono tabular-nums">{formatBalance(totalOutstanding)}</span>
                     </div>
 
-                    <div className="bg-white rounded border border-slate-200 shadow-sm overflow-hidden text-xs">
+                    <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden text-xs">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200">
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase">Party Account Name</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase">State Location</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase text-right">Outstanding Amount</th>
+                          <tr className="bg-[#0f2942] text-amber-300 text-[11px]">
+                            <th className="py-2.5 px-3 font-bold uppercase">Party Account Name</th>
+                            <th className="py-2.5 px-3 font-bold uppercase">State Location</th>
+                            <th className="py-2.5 px-3 font-bold uppercase text-right">Outstanding Amount</th>
                           </tr>
                         </thead>
-                        <tbody>
+                        <tbody className="divide-y divide-slate-200/80">
                           {filteredList.map(item => (
-                            <tr key={item.id} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+                            <tr key={item.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
                               <td className="py-2.5 px-3 font-bold text-slate-800">{item.name}</td>
                               <td className="py-2.5 px-3 text-slate-500 font-semibold">{(item as any).state || 'Local Zone'}</td>
-                              <td className="py-2.5 px-3 text-right font-extrabold text-[#146e85]">
+                              <td className="py-2.5 px-3 text-right font-extrabold text-[#0f2942] font-mono tabular-nums">
                                 {formatBalance(Math.abs(item.balance))}
                               </td>
                             </tr>
@@ -1576,32 +1565,32 @@ export default function Dashboard() {
 
                 return (
                   <div className="space-y-4">
-                    <div className="bg-white p-3 border border-slate-200 rounded shadow-sm flex justify-between items-center">
+                    <div className="bg-white p-3.5 border border-slate-200 rounded-xl shadow-xs flex justify-between items-center">
                       <span className="text-xs uppercase font-bold text-slate-500">Valuation at Cost (YTD)</span>
-                      <span className="text-xl font-extrabold text-emerald-800">{formatCurrency(totalValuation)}</span>
+                      <span className="text-xl font-extrabold text-emerald-700 font-mono tabular-nums">{formatCurrency(totalValuation)}</span>
                     </div>
 
-                    <div className="bg-white shadow rounded border border-slate-200 overflow-hidden text-xs">
+                    <div className="bg-white shadow-xs rounded-xl border border-slate-200 overflow-hidden text-xs">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200">
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase">Product Details</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase text-right">Inward Rate</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase text-right">In-Stock Qty</th>
-                            <th className="py-2.5 px-3 font-bold text-slate-600 uppercase text-right">Cumulative Value</th>
+                          <tr className="bg-[#0f2942] text-amber-300 text-[11px]">
+                            <th className="py-2.5 px-3 font-bold uppercase">Product Details</th>
+                            <th className="py-2.5 px-3 font-bold uppercase text-right">Inward Rate</th>
+                            <th className="py-2.5 px-3 font-bold uppercase text-right">In-Stock Qty</th>
+                            <th className="py-2.5 px-3 font-bold uppercase text-right">Cumulative Value</th>
                           </tr>
                         </thead>
-                        <tbody>
+                        <tbody className="divide-y divide-slate-200/80">
                           {stockList.map(p => (
                             <tr 
                               key={p.id} 
                               onClick={() => setSelectedSummaryProduct(p)}
-                              className="border-b border-slate-100 hover:bg-teal-50/50 cursor-pointer transition-colors"
+                              className="even:bg-slate-50/70 hover:bg-blue-50/60 cursor-pointer transition-colors"
                             >
-                              <td className="py-2.5 px-3 font-bold text-[#002f3c]">{p.name}</td>
-                              <td className="py-2.5 px-3 text-right text-slate-600 font-semibold">{formatCurrency(p.purchasePrice)}</td>
-                              <td className="py-2.5 px-3 text-right font-bold text-indigo-600">{p.stock} <span className="text-[10px] text-slate-400 font-normal">{p.unit}</span></td>
-                              <td className="py-2.5 px-3 text-right font-extrabold text-emerald-800">{formatCurrency(p.valValue)}</td>
+                              <td className="py-2.5 px-3 font-bold text-[#0f2942]">{p.name}</td>
+                              <td className="py-2.5 px-3 text-right text-slate-600 font-semibold font-mono tabular-nums">{formatCurrency(p.purchasePrice)}</td>
+                              <td className="py-2.5 px-3 text-right font-bold text-[#0f2942] font-mono tabular-nums">{p.stock} <span className="text-[10px] text-slate-400 font-normal">{p.unit}</span></td>
+                              <td className="py-2.5 px-3 text-right font-extrabold text-emerald-700 font-mono tabular-nums">{formatCurrency(p.valValue)}</td>
                             </tr>
                           ))}
                           {stockList.length === 0 && (
@@ -1633,14 +1622,14 @@ export default function Dashboard() {
 
                 return (
                   <div className="space-y-6">
-                    <div className="bg-white p-4 border border-slate-200 rounded shadow flex justify-between items-center text-xs">
+                    <div className="bg-white p-4 border border-slate-200 rounded-xl shadow-xs flex justify-between items-center text-xs">
                       <div>
                         <div className="text-slate-500 font-bold uppercase">Calculated Gross Margin</div>
-                        <div className="text-2xl font-extrabold text-emerald-800 mt-1">{formatCurrency(stats.grossProfit)}</div>
+                        <div className="text-2xl font-extrabold text-emerald-700 mt-1 font-mono tabular-nums">{formatCurrency(stats.grossProfit)}</div>
                       </div>
                       <div className="text-right">
                         <div className="text-slate-500 font-bold uppercase">Margin Profitability %</div>
-                        <div className="text-lg font-bold text-teal-700 mt-1">
+                        <div className="text-lg font-bold text-[#0f2942] mt-1 font-mono tabular-nums">
                           {stats.totalSales > 0 ? `${((stats.grossProfit / stats.totalSales) * 100).toFixed(2)}%` : "0.00%"}
                         </div>
                       </div>
@@ -1648,65 +1637,65 @@ export default function Dashboard() {
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-sans">
                       {/* Debit Column (Trading Expenses) */}
-                      <div className="bg-white rounded border border-slate-200 overflow-hidden shadow-sm">
-                        <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 font-bold uppercase text-slate-800 flex justify-between">
+                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+                        <div className="bg-[#0f2942] px-3.5 py-2 font-bold uppercase text-amber-300 flex justify-between">
                           <span>Debit - Cost Elements</span>
                           <span>Value</span>
                         </div>
                         <div className="p-3 space-y-2.5">
-                          <div className="flex justify-between border-b pb-1">
+                          <div className="flex justify-between border-b border-slate-100 pb-1">
                             <span className="text-slate-600">Opening Inventory Value</span>
-                            <span className="font-semibold text-slate-800">{formatCurrency(openingStockValue)}</span>
+                            <span className="font-semibold text-slate-800 font-mono tabular-nums">{formatCurrency(openingStockValue)}</span>
                           </div>
-                          <div className="flex justify-between border-b pb-1">
+                          <div className="flex justify-between border-b border-slate-100 pb-1">
                             <span className="text-slate-600">Purchase Accounts</span>
-                            <span className="font-semibold text-slate-800">{formatCurrency(purchasesTotalValue)}</span>
+                            <span className="font-semibold text-slate-800 font-mono tabular-nums">{formatCurrency(purchasesTotalValue)}</span>
                           </div>
                           {directExpLedgers.map(l => (
-                            <div key={l.id} className="flex justify-between border-b pb-1">
+                            <div key={l.id} className="flex justify-between border-b border-slate-100 pb-1">
                               <span className="text-slate-600 pl-2">{l.name} (Direct Exp)</span>
-                              <span className="font-semibold text-slate-800">{formatCurrency(Number(ledgerBalances[l.id!]) || 0)}</span>
+                              <span className="font-semibold text-slate-800 font-mono tabular-nums">{formatCurrency(Number(ledgerBalances[l.id!]) || 0)}</span>
                             </div>
                           ))}
                           {directExpLedgers.length === 0 && <div className="text-slate-400 italic pl-2">No other direct expenses.</div>}
                         </div>
-                        <div className="bg-slate-50/70 p-2.5 border-t border-slate-200 flex justify-between font-bold text-slate-800">
+                        <div className="bg-slate-100 p-2.5 border-t border-slate-200 flex justify-between font-bold text-slate-800">
                           <span>Total Costs</span>
-                          <span>{formatCurrency(totalLeftDebitTrading)}</span>
+                          <span className="font-mono tabular-nums">{formatCurrency(totalLeftDebitTrading)}</span>
                         </div>
                       </div>
 
                       {/* Credit Column (Trading Incomes) */}
-                      <div className="bg-white rounded border border-slate-200 overflow-hidden shadow-sm">
-                        <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 font-bold uppercase text-slate-800 flex justify-between">
+                      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
+                        <div className="bg-[#0f2942] px-3.5 py-2 font-bold uppercase text-amber-300 flex justify-between">
                           <span>Credit - Revenue Elements</span>
                           <span>Value</span>
                         </div>
                         <div className="p-3 space-y-2.5">
-                          <div className="flex justify-between border-b pb-1">
+                          <div className="flex justify-between border-b border-slate-100 pb-1">
                             <span className="text-slate-600">Sales Accounts Turnover</span>
-                            <span className="font-extrabold text-[#146e85]">{formatCurrency(stats.totalSales)}</span>
+                            <span className="font-extrabold text-[#0f2942] font-mono tabular-nums">{formatCurrency(stats.totalSales)}</span>
                           </div>
                           {directIncLedgers.map(l => (
-                            <div key={l.id} className="flex justify-between border-b pb-1">
+                            <div key={l.id} className="flex justify-between border-b border-slate-100 pb-1">
                               <span className="text-slate-600 pl-2">{l.name} (Direct Inc)</span>
-                              <span className="font-semibold text-slate-800">{formatCurrency(Math.abs(Number(ledgerBalances[l.id!]) || 0))}</span>
+                              <span className="font-semibold text-slate-800 font-mono tabular-nums">{formatCurrency(Math.abs(Number(ledgerBalances[l.id!]) || 0))}</span>
                             </div>
                           ))}
                           {directIncLedgers.length === 0 && <div className="text-slate-400 italic pl-2">No other direct incomes.</div>}
-                          <div className="flex justify-between border-b pb-1">
+                          <div className="flex justify-between border-b border-slate-100 pb-1">
                             <span className="text-slate-600">Valued Closing Stock</span>
-                            <span className="font-extrabold text-slate-800">{formatCurrency(stats.stockValue)}</span>
+                            <span className="font-extrabold text-slate-800 font-mono tabular-nums">{formatCurrency(stats.stockValue)}</span>
                           </div>
                         </div>
-                        <div className="bg-slate-50/70 p-2.5 border-t border-slate-200 flex justify-between font-bold text-slate-800">
+                        <div className="bg-slate-100 p-2.5 border-t border-slate-200 flex justify-between font-bold text-slate-800">
                           <span>Total Revenues</span>
-                          <span>{formatCurrency(totalRightCreditTrading)}</span>
+                          <span className="font-mono tabular-nums">{formatCurrency(totalRightCreditTrading)}</span>
                         </div>
                       </div>
                     </div>
 
-                    <div className="bg-emerald-50 text-emerald-800 p-3 border border-emerald-200 rounded text-center font-bold">
+                    <div className="bg-emerald-50 text-emerald-800 p-3 border border-emerald-200 rounded-xl text-center font-bold">
                       Revenues ({formatCurrency(totalRightCreditTrading)}) - Cost Elements ({formatCurrency(totalLeftDebitTrading)}) = {formatCurrency(stats.grossProfit)} Gross Profit
                     </div>
                   </div>
@@ -1715,11 +1704,12 @@ export default function Dashboard() {
             </div>
 
             {/* Close Footer Button */}
-            <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-200 flex justify-end flex-shrink-0">
+            <div className="bg-[#0f2942] px-6 py-3 flex items-center justify-between flex-shrink-0 text-sky-200">
+              <span className="text-[11px] font-medium">Press Esc to close audit sheet</span>
               <button
                 type="button"
                 onClick={() => { setActiveDetailModal(null); setModalSearchTerm(''); }}
-                className="px-4 py-2 bg-[#146e85] hover:bg-[#105a6e] text-white rounded font-bold transition-all text-xs cursor-pointer uppercase tracking-wider"
+                className="px-4 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg font-extrabold transition-all text-xs cursor-pointer"
               >
                 Close Audit Sheet
               </button>
@@ -1731,29 +1721,30 @@ export default function Dashboard() {
       {/* ==================== VOUCHER PRINT PREVIEW OVERLAY ==================== */}
       {selectedSummaryVoucher && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[95vh] flex flex-col my-4">
-            <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
-              <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-                <FileText className="text-teal-700" size={18} />
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[95vh] flex flex-col my-4 overflow-hidden">
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] px-6 py-3.5 border-b border-white/15 flex items-center justify-between flex-shrink-0 text-white">
+              <h3 className="font-bold text-amber-300 text-sm flex items-center gap-2">
+                <FileText className="text-amber-300" size={18} />
                 Voucher Summary &amp; Bill Invoice: {selectedSummaryVoucher.type} #{selectedSummaryVoucher.voucherNumber}
               </h3>
               <div className="flex items-center space-x-2 animate-fade-in">
                 <button
                   onClick={() => window.print()}
-                  className="px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer uppercase"
+                  className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
                 >
                   <Printer size={13} /> Print
                 </button>
                 <button
                   onClick={() => setSelectedSummaryVoucher(null)}
-                  className="p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+                  className="px-2 py-1 text-white hover:bg-white/15 border border-white/20 rounded-lg transition-colors cursor-pointer flex items-center gap-1 text-xs font-bold"
                 >
-                  <X size={20} />
+                  <span className="text-[10px] text-amber-300 font-mono">Esc</span>
+                  <X size={16} />
                 </button>
               </div>
             </div>
-            <div className="p-6 overflow-y-auto bg-slate-100 flex-1">
-              <div className="bg-white shadow-md border border-slate-200 rounded-lg p-3 max-w-3xl mx-auto">
+            <div className="p-6 overflow-y-auto bg-[#e8eef5] flex-1">
+              <div className="bg-white shadow-md border border-slate-200 rounded-xl p-3 max-w-3xl mx-auto">
                 <VoucherPrint 
                   voucher={selectedSummaryVoucher}
                   ledgers={ledgers}
@@ -1763,11 +1754,11 @@ export default function Dashboard() {
                 />
               </div>
             </div>
-            <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-200 flex justify-end flex-shrink-0">
+            <div className="bg-[#0f2942] px-6 py-3 flex justify-end flex-shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedSummaryVoucher(null)}
-                className="px-4 py-2 bg-slate-800 text-white rounded-lg font-bold hover:bg-slate-900 transition-colors text-xs cursor-pointer uppercase tracking-wider"
+                className="px-4 py-1.5 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-lg font-bold transition-colors text-xs cursor-pointer"
               >
                 Close Bill Preview
               </button>

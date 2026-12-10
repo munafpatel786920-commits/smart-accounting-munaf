@@ -192,27 +192,29 @@ export default function Settings() {
 
   if (!activeCompany) {
     return (
-      <div className="max-w-2xl mx-auto my-12 border-2 border-dashed border-slate-300 p-8 text-center bg-white space-y-4 font-mono text-[#002f3c]">
-        <h2 className="text-sm font-black uppercase text-rose-700 flex items-center justify-center gap-1.5 leading-none">
-          <ShieldAlert size={18} />
-          No Company Selected
-        </h2>
-        <p className="text-xs text-slate-500 font-sans">
-          To manage features, first select or create an active company using the "Company Hub" in the side bar.
-        </p>
+      <div className="max-w-xl mx-auto my-12 rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm text-center font-sans text-slate-800">
+        <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] px-5 py-3 text-amber-300 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2">
+          <ShieldAlert size={15} />
+          <span>No Company Selected</span>
+        </div>
+        <div className="p-8 space-y-2">
+          <p className="text-xs text-slate-600">
+            To manage features, first select or create an active company using the &quot;Company&quot; bar or Classic Menu.
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto p-6 space-y-6 font-sans text-slate-800 pb-12">
+    <div className="max-w-5xl mx-auto space-y-6 font-sans text-slate-800 pb-12">
       
       {/* Executive Header Banner */}
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
+      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-md">
         <div>
           <h1 className="text-lg font-extrabold uppercase tracking-tight text-white flex items-center gap-2.5">
             <SlidersHorizontal size={20} className="text-amber-300" />
-            Company Features &amp; Architecture
+            <span>Company Features &amp; Architecture</span>
           </h1>
           <p className="text-xs text-sky-200 mt-1">
             Manage features, local backups, SQLite database, and cloud settings for <span className="font-bold text-amber-300">{activeCompany.name}</span>.
@@ -220,7 +222,7 @@ export default function Settings() {
         </div>
 
         {/* Dual Version Storage Card */}
-        <div className="flex items-center space-x-2.5 bg-white/10 backdrop-blur-xs px-3.5 py-2 rounded-lg border border-white/20">
+        <div className="flex items-center space-x-2.5 bg-white/10 px-3.5 py-2 rounded-lg border border-white/20">
           {isOfflineMode ? (
             <>
               <HardDrive size={16} className="text-emerald-300" />
@@ -231,7 +233,7 @@ export default function Settings() {
             </>
           ) : (
             <>
-              <Cloud size={16} className="text-sky-300" />
+              <Cloud size={16} className="text-amber-300" />
               <div className="flex flex-col">
                 <span className="text-[11px] font-bold uppercase text-white leading-none">Online Web Mode</span>
                 <span className="text-[10px] text-sky-200 mt-0.5">Google Firebase Firestore</span>
@@ -242,105 +244,107 @@ export default function Settings() {
       </div>
 
       {/* SECTION: Dual Architecture & Local SQLite Data Management */}
-      <div className="border border-slate-200/80 rounded-xl bg-white p-5 shadow-sm space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0f2942] flex items-center gap-2">
-            <Database size={16} className="text-blue-600" />
-            Data Storage, Backup &amp; SQLite Migration
+      <div className="border border-slate-200 rounded-xl bg-white shadow-sm overflow-hidden">
+        <div className="bg-[#0f2942] px-5 py-3 flex items-center justify-between">
+          <h2 className="text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-2">
+            <Database size={15} />
+            <span>Data Storage, Backup &amp; SQLite Migration</span>
           </h2>
-          <span className="text-[10px] bg-blue-50 text-blue-700 px-2.5 py-1 rounded-md font-bold uppercase border border-blue-200">
+          <span className="text-[10px] bg-white/15 text-sky-100 px-2.5 py-0.5 rounded font-bold uppercase border border-white/20">
             {isOfflineMode ? 'Desktop: SQLite .db' : 'Web: Cloud Firestore'}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-          {/* Card 1: Create Backup */}
-          <div className="p-3.5 bg-slate-50 border border-slate-200/80 flex flex-col justify-between space-y-3">
-            <div>
-              <div className="font-bold text-slate-800 uppercase flex items-center gap-1.5 text-[11px]">
-                <Download size={14} className="text-[#146e85]" />
-                Create Timestamped Backup
+        <div className="p-5 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            {/* Card 1: Create Backup */}
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
+              <div>
+                <div className="font-bold text-[#0f2942] uppercase flex items-center gap-1.5 text-[11px]">
+                  <Download size={14} className="text-[#0f2942]" />
+                  <span>Create Timestamped Backup</span>
+                </div>
+                <p className="text-[11px] text-slate-500 font-sans mt-1.5">
+                  Generates a snapshot (<code className="bg-slate-200 px-1 rounded text-[10px]">SmartAccounting_Backup_*.db</code>) of all accounts, vouchers, products, and ledgers.
+                </p>
               </div>
-              <p className="text-[10px] text-slate-500 font-sans mt-1">
-                Generates a secure snapshot (<code className="bg-slate-200 px-1 py-0.2 text-[9px]">SmartAccounting_Backup_*.db</code>) of all accounts, vouchers, products, and ledgers.
-              </p>
+              <button
+                type="button"
+                onClick={handleCreateBackup}
+                disabled={backupLoading}
+                className="w-full bg-[#0f2942] hover:bg-[#163d66] text-amber-300 py-2 px-3 rounded-lg font-extrabold uppercase text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                {backupLoading ? <RefreshCw size={12} className="animate-spin" /> : <Download size={12} />}
+                <span>Generate Backup File</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleCreateBackup}
-              disabled={backupLoading}
-              className="w-full bg-[#146e85] hover:bg-[#0f5466] text-white py-1.5 px-3 font-bold uppercase text-[10px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              {backupLoading ? <RefreshCw size={12} className="animate-spin" /> : <Download size={12} />}
-              <span>Generate Backup File</span>
-            </button>
+
+            {/* Card 2: Restore Backup */}
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
+              <div>
+                <div className="font-bold text-[#0f2942] uppercase flex items-center gap-1.5 text-[11px]">
+                  <Upload size={14} className="text-emerald-700" />
+                  <span>Restore Backup</span>
+                </div>
+                <p className="text-[11px] text-slate-500 font-sans mt-1.5">
+                  Restore database from an existing <code className="bg-slate-200 px-1 rounded text-[10px]">.db</code> or <code className="bg-slate-200 px-1 rounded text-[10px]">.json</code> file safely.
+                </p>
+              </div>
+              <input
+                type="file"
+                ref={backupFileInputRef}
+                onChange={handleFileRestore}
+                accept=".db,.json"
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => backupFileInputRef.current?.click()}
+                disabled={restoreLoading}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 px-3 rounded-lg font-bold uppercase text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                {restoreLoading ? <RefreshCw size={12} className="animate-spin" /> : <Upload size={12} />}
+                <span>Restore from File</span>
+              </button>
+            </div>
+
+            {/* Card 3: Import from Firebase */}
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
+              <div>
+                <div className="font-bold text-[#0f2942] uppercase flex items-center gap-1.5 text-[11px]">
+                  <ArrowDownToLine size={14} className="text-amber-600" />
+                  <span>Import from Firebase</span>
+                </div>
+                <p className="text-[11px] text-slate-500 font-sans mt-1.5">
+                  Populate local SQLite database with existing Firebase data while preserving IDs and accounts.
+                </p>
+              </div>
+              <input
+                type="file"
+                ref={firebaseImportFileInputRef}
+                onChange={handleFirebaseImportFile}
+                accept=".json"
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => firebaseImportFileInputRef.current?.click()}
+                disabled={importFirebaseLoading}
+                className="w-full bg-amber-400 hover:bg-amber-300 text-slate-950 py-2 px-3 rounded-lg font-extrabold uppercase text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                {importFirebaseLoading ? <RefreshCw size={12} className="animate-spin" /> : <ArrowDownToLine size={12} />}
+                <span>Import Firebase JSON</span>
+              </button>
+            </div>
           </div>
 
-          {/* Card 2: Restore Backup */}
-          <div className="p-3.5 bg-slate-50 border border-slate-200/80 flex flex-col justify-between space-y-3">
-            <div>
-              <div className="font-bold text-slate-800 uppercase flex items-center gap-1.5 text-[11px]">
-                <Upload size={14} className="text-emerald-700" />
-                Restore Backup
-              </div>
-              <p className="text-[10px] text-slate-500 font-sans mt-1">
-                Restore database from an existing <code className="bg-slate-200 px-1 py-0.2 text-[9px]">.db</code> or <code className="bg-slate-200 px-1 py-0.2 text-[9px]">.json</code> file safely.
-              </p>
+          {lastBackupInfo && (
+            <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs flex items-center gap-1.5">
+              <CheckCircle2 size={14} />
+              <span>{lastBackupInfo}</span>
             </div>
-            <input
-              type="file"
-              ref={backupFileInputRef}
-              onChange={handleFileRestore}
-              accept=".db,.json"
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => backupFileInputRef.current?.click()}
-              disabled={restoreLoading}
-              className="w-full bg-emerald-700 hover:bg-emerald-800 text-white py-1.5 px-3 font-bold uppercase text-[10px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              {restoreLoading ? <RefreshCw size={12} className="animate-spin" /> : <Upload size={12} />}
-              <span>Restore from File</span>
-            </button>
-          </div>
-
-          {/* Card 3: Import from Firebase */}
-          <div className="p-3.5 bg-slate-50 border border-slate-200/80 flex flex-col justify-between space-y-3">
-            <div>
-              <div className="font-bold text-slate-800 uppercase flex items-center gap-1.5 text-[11px]">
-                <ArrowDownToLine size={14} className="text-amber-700" />
-                Import from Firebase
-              </div>
-              <p className="text-[10px] text-slate-500 font-sans mt-1">
-                Populate local SQLite database with existing Firebase data. Preserves all IDs, vouchers, and accounts without deleting cloud records.
-              </p>
-            </div>
-            <input
-              type="file"
-              ref={firebaseImportFileInputRef}
-              onChange={handleFirebaseImportFile}
-              accept=".json"
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => firebaseImportFileInputRef.current?.click()}
-              disabled={importFirebaseLoading}
-              className="w-full bg-amber-600 hover:bg-amber-700 text-white py-1.5 px-3 font-bold uppercase text-[10px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-            >
-              {importFirebaseLoading ? <RefreshCw size={12} className="animate-spin" /> : <ArrowDownToLine size={12} />}
-              <span>Import Firebase JSON</span>
-            </button>
-          </div>
+          )}
         </div>
-
-        {lastBackupInfo && (
-          <div className="p-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] flex items-center gap-1.5">
-            <CheckCircle2 size={12} />
-            <span>{lastBackupInfo}</span>
-          </div>
-        )}
       </div>
 
       <form onSubmit={handleSave} className="space-y-6">
@@ -348,282 +352,290 @@ export default function Settings() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
 
           {/* Column 1: Accounting & Taxation */}
-          <div className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4 shadow-sm flex flex-col justify-between">
-            <div className="space-y-4">
-              <h2 className="text-xs font-extrabold uppercase tracking-wider border-b border-slate-100 pb-2 text-[#0f2942] flex items-center gap-2">
-                <Landmark size={15} className="text-indigo-600" />
-                Accounting &amp; Taxation
-              </h2>
-
-              {/* GST TOGGLE */}
-              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
-                <input
-                  type="checkbox"
-                  id="enableGst"
-                  checked={enableGst}
-                  onChange={(e) => setEnableGst(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
-                />
-                <div className="space-y-0.5">
-                  <label htmlFor="enableGst" className="font-bold text-xs cursor-pointer select-none text-slate-800">
-                    Enable GST / Taxation
-                  </label>
-                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
-                    Calculate CGST, SGST, IGST in sales &amp; purchase invoices.
-                  </p>
-                </div>
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col justify-between overflow-hidden">
+            <div>
+              <div className="bg-[#0f2942] px-5 py-3 flex items-center gap-2 text-amber-300">
+                <Landmark size={15} />
+                <h2 className="text-xs font-extrabold uppercase tracking-wider">Accounting &amp; Taxation</h2>
               </div>
 
-              {/* GSTIN input */}
-              {enableGst && (
-                <div className="pl-7 space-y-1 animation-all duration-200">
-                  <label className="text-[10px] font-bold uppercase text-slate-500">
-                    {activeCompany?.taxLabel || (activeCompany?.country ? getCountryTaxInfo(activeCompany.country).taxLabel : 'GSTIN / Tax Identifier')}
-                  </label>
+              <div className="p-5 space-y-3">
+                {/* GST TOGGLE */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
                   <input
-                    type="text"
-                    placeholder={activeCompany?.country ? getCountryTaxInfo(activeCompany.country).taxPlaceholder : 'e.g. 24ABCDE1234F1Z5'}
-                    value={gstNumber}
-                    onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
-                    className="w-full px-2 py-1 text-xs border border-slate-300 focus:border-[#146e85] outline-none font-bold placeholder-slate-300 uppercase font-mono"
+                    type="checkbox"
+                    id="enableGst"
+                    checked={enableGst}
+                    onChange={(e) => setEnableGst(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
                   />
+                  <div className="space-y-0.5">
+                    <label htmlFor="enableGst" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Enable GST / Taxation
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Calculate CGST, SGST, IGST in sales &amp; purchase invoices.
+                    </p>
+                  </div>
                 </div>
-              )}
 
-              {/* COST CENTERS TOGGLE */}
-              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
-                <input
-                  type="checkbox"
-                  id="enableCostCenters"
-                  checked={enableCostCenters}
-                  onChange={(e) => setEnableCostCenters(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
-                />
-                <div className="space-y-0.5">
-                  <label htmlFor="enableCostCenters" className="font-bold text-xs cursor-pointer select-none text-slate-800">
-                    Enable Cost Centres
-                  </label>
-                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
-                    Allocate expenses and incomes across business departments/cost centers.
-                  </p>
+                {/* GSTIN input */}
+                {enableGst && (
+                  <div className="pl-7 space-y-1">
+                    <label className="text-[10px] font-bold uppercase text-slate-600 block">
+                      {activeCompany?.taxLabel || (activeCompany?.country ? getCountryTaxInfo(activeCompany.country).taxLabel : 'GSTIN / Tax Identifier')}
+                    </label>
+                    <input
+                      type="text"
+                      placeholder={activeCompany?.country ? getCountryTaxInfo(activeCompany.country).taxPlaceholder : 'e.g. 24ABCDE1234F1Z5'}
+                      value={gstNumber}
+                      onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
+                      className="w-full px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none font-bold placeholder-slate-300 uppercase font-mono"
+                    />
+                  </div>
+                )}
+
+                {/* COST CENTERS TOGGLE */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    id="enableCostCenters"
+                    checked={enableCostCenters}
+                    onChange={(e) => setEnableCostCenters(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
+                  />
+                  <div className="space-y-0.5">
+                    <label htmlFor="enableCostCenters" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Enable Cost Centres
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Allocate expenses and incomes across business departments/cost centres.
+                    </p>
+                  </div>
+                </div>
+
+                {/* PAYROLL TOGGLE */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    id="enablePayroll"
+                    checked={enablePayroll}
+                    onChange={(e) => setEnablePayroll(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
+                  />
+                  <div className="space-y-0.5">
+                    <label htmlFor="enablePayroll" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Enable Payroll (Salary Management)
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Track dynamic employee records, attendance logs, pay heads &amp; generate monthly payslips.
+                    </p>
+                  </div>
+                </div>
+
+                {/* POS INVOICING TOGGLE */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    id="enablePosInvoice"
+                    checked={enablePosInvoice}
+                    onChange={(e) => setEnablePosInvoice(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
+                  />
+                  <div className="space-y-0.5">
+                    <label htmlFor="enablePosInvoice" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Enable POS Invoicing
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Activate quick POS billing with multiple payment modes and compact thermal receipt layouts.
+                    </p>
+                  </div>
+                </div>
+
+                {/* BILL OF MATERIALS (BOM) TOGGLE */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    id="enableBOM"
+                    checked={enableBOM}
+                    onChange={(e) => setEnableBOM(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
+                  />
+                  <div className="space-y-0.5">
+                    <label htmlFor="enableBOM" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Enable Bill of Materials (BOM)
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Create manufacturing recipes (BOM) for finished items for auto-consumption during production entries.
+                    </p>
+                  </div>
+                </div>
+
+                {/* BUDGETS & SCENARIOS TOGGLE */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    id="enableBudgetsAndScenarios"
+                    checked={enableBudgetsAndScenarios}
+                    onChange={(e) => setEnableBudgetsAndScenarios(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
+                  />
+                  <div className="space-y-0.5">
+                    <label htmlFor="enableBudgetsAndScenarios" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Enable Budgets &amp; Scenarios
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Plan Group/Ledger budgets with variance tracking and run What-If Scenario projections.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="text-[10px] text-slate-400 font-sans pt-1">
+                  Updates to Taxation settings will apply immediately to newly added vouchers.
                 </div>
               </div>
-
-              {/* PAYROLL TOGGLE */}
-              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
-                <input
-                  type="checkbox"
-                  id="enablePayroll"
-                  checked={enablePayroll}
-                  onChange={(e) => setEnablePayroll(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
-                />
-                <div className="space-y-0.5">
-                  <label htmlFor="enablePayroll" className="font-bold text-xs cursor-pointer select-none text-slate-800">
-                    Enable Payroll (Salary Management)
-                  </label>
-                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
-                    Track dynamic employee records, attendance logs, pay heads &amp; generate monthly payslips.
-                  </p>
-                </div>
-              </div>
-
-              {/* POS INVOICING TOGGLE */}
-              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
-                <input
-                  type="checkbox"
-                  id="enablePosInvoice"
-                  checked={enablePosInvoice}
-                  onChange={(e) => setEnablePosInvoice(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
-                />
-                <div className="space-y-0.5">
-                  <label htmlFor="enablePosInvoice" className="font-bold text-xs cursor-pointer select-none text-slate-800">
-                    Enable POS Invoicing
-                  </label>
-                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
-                    Activate quick POS billing with multiple payment modes (Cash, Card) and compact thermal receipt layouts.
-                  </p>
-                </div>
-              </div>
-
-              {/* BILL OF MATERIALS (BOM) TOGGLE */}
-              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
-                <input
-                  type="checkbox"
-                  id="enableBOM"
-                  checked={enableBOM}
-                  onChange={(e) => setEnableBOM(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
-                />
-                <div className="space-y-0.5">
-                  <label htmlFor="enableBOM" className="font-bold text-xs cursor-pointer select-none text-slate-800">
-                    Enable Bill of Materials (BOM)
-                  </label>
-                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
-                    Create manufacturing recipes (BOM) for finished items, enabling auto-consumption of materials during production journal entries.
-                  </p>
-                </div>
-              </div>
-
-              {/* BUDGETS & SCENARIOS TOGGLE */}
-              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
-                <input
-                  type="checkbox"
-                  id="enableBudgetsAndScenarios"
-                  checked={enableBudgetsAndScenarios}
-                  onChange={(e) => setEnableBudgetsAndScenarios(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
-                />
-                <div className="space-y-0.5">
-                  <label htmlFor="enableBudgetsAndScenarios" className="font-bold text-xs cursor-pointer select-none text-slate-800">
-                    Enable Budgets &amp; Scenarios
-                  </label>
-                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
-                    Plan Group/Ledger budgets with variance tracking and run What-If Scenario projections using Optional, Memorandum &amp; Reversing vouchers.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="text-[9px] text-slate-400 font-sans italic pt-2">
-              Updates to Taxation settings will apply immediately to newly added vouchers.
             </div>
           </div>
 
           {/* Column 2: Inventory & Invoicing */}
-          <div className="bg-white border border-slate-200/80 rounded-xl p-5 space-y-4 shadow-sm flex flex-col justify-between">
-            <div className="space-y-4">
-              <h2 className="text-xs font-extrabold uppercase tracking-wider border-b border-slate-100 pb-2 text-[#0f2942] flex items-center gap-2">
-                <Package size={15} className="text-teal-600" />
-                Inventory &amp; Invoicing
-              </h2>
-
-              {/* DISCOUNT TOGGLE */}
-              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
-                <input
-                  type="checkbox"
-                  id="enableDiscount"
-                  checked={enableDiscount}
-                  onChange={(e) => setEnableDiscount(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
-                />
-                <div className="space-y-0.5">
-                  <label htmlFor="enableDiscount" className="font-bold text-xs cursor-pointer select-none text-slate-800">
-                    Use Discount Column in Invoices
-                  </label>
-                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
-                    Display item-wise discount percentage input column in item list.
-                  </p>
-                </div>
+          <div className="bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col justify-between overflow-hidden">
+            <div>
+              <div className="bg-[#0f2942] px-5 py-3 flex items-center gap-2 text-amber-300">
+                <Package size={15} />
+                <h2 className="text-xs font-extrabold uppercase tracking-wider">Inventory &amp; Invoicing</h2>
               </div>
 
-              {/* GODOWNS TOGGLE */}
-              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
-                <input
-                  type="checkbox"
-                  id="enableGodowns"
-                  checked={enableGodowns}
-                  onChange={(e) => setEnableGodowns(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
-                />
-                <div className="space-y-0.5">
-                  <label htmlFor="enableGodowns" className="font-bold text-xs cursor-pointer select-none text-slate-800">
-                    Enable Multiple Godowns / Locations
-                  </label>
-                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
-                    Track item inventories across separate warehouses or godown branches.
-                  </p>
+              <div className="p-5 space-y-3">
+                {/* DISCOUNT TOGGLE */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    id="enableDiscount"
+                    checked={enableDiscount}
+                    onChange={(e) => setEnableDiscount(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
+                  />
+                  <div className="space-y-0.5">
+                    <label htmlFor="enableDiscount" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Use Discount Column in Invoices
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Display item-wise discount percentage input column in item list.
+                    </p>
+                  </div>
+                </div>
+
+                {/* GODOWNS TOGGLE */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    id="enableGodowns"
+                    checked={enableGodowns}
+                    onChange={(e) => setEnableGodowns(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
+                  />
+                  <div className="space-y-0.5">
+                    <label htmlFor="enableGodowns" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Enable Multiple Godowns / Locations
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Track item inventories across separate warehouses or godown branches.
+                    </p>
+                  </div>
+                </div>
+
+                {/* BATCHES TOGGLE */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    id="enableBatches"
+                    checked={enableBatches}
+                    onChange={(e) => setEnableBatches(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
+                  />
+                  <div className="space-y-0.5">
+                    <label htmlFor="enableBatches" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Enable Batch-wise details (Mfg/Expiry)
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Assign lot/batch numbers and manufacturing details to your inventory storage.
+                    </p>
+                  </div>
+                </div>
+
+                {/* SEPARATE BILL-ACTUAL COLUMNS */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    id="useSeparateQtyColumns"
+                    checked={useSeparateQtyColumns}
+                    onChange={(e) => setUseSeparateQtyColumns(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
+                  />
+                  <div className="space-y-0.5">
+                    <label htmlFor="useSeparateQtyColumns" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Use Separate Actual &amp; Billed Quantities
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Allows shipping distinct actual item quantities while billing a formatted subset.
+                    </p>
+                  </div>
                 </div>
               </div>
-
-              {/* BATCHES TOGGLE */}
-              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
-                <input
-                  type="checkbox"
-                  id="enableBatches"
-                  checked={enableBatches}
-                  onChange={(e) => setEnableBatches(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
-                />
-                <div className="space-y-0.5">
-                  <label htmlFor="enableBatches" className="font-bold text-xs cursor-pointer select-none text-slate-800">
-                    Enable Batch-wise details (Mfg/Expiry)
-                  </label>
-                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
-                    Assign lot/batch numbers and manufacturing details to your inventory storage.
-                  </p>
-                </div>
-              </div>
-
-              {/* SEPARATE BILL-ACTUAL COLUMNS */}
-              <div className="flex items-start space-x-3 bg-slate-50 p-2.5 border border-slate-100">
-                <input
-                  type="checkbox"
-                  id="useSeparateQtyColumns"
-                  checked={useSeparateQtyColumns}
-                  onChange={(e) => setUseSeparateQtyColumns(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 text-[#146e85] border-slate-300 focus:ring-[#146e85]"
-                />
-                <div className="space-y-0.5">
-                  <label htmlFor="useSeparateQtyColumns" className="font-bold text-xs cursor-pointer select-none text-slate-800">
-                    Use Separate Actual &amp; Billed Quantities
-                  </label>
-                  <p className="text-[10px] text-slate-500 font-sans leading-relaxed">
-                    Allows shipping distinct actual items quantities while billing a formatted subset.
-                  </p>
-                </div>
-              </div>
-
             </div>
           </div>
 
         </div>
 
         {/* Voucher Settings Box */}
-        <div className="border border-slate-200/80 rounded-xl bg-white p-5 shadow-sm space-y-4">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0f2942] border-b border-slate-100 pb-2 flex items-center gap-2">
-            <Settings2 size={15} className="text-amber-600" />
-            Voucher Automatic Numbering Prefix Settings
-          </h2>
-          <p className="text-xs text-slate-500 font-sans">
-            Define unique series formats for transaction numbers. Prefix length can be padded, e.g. padding of 3 yields 001, 002.
-          </p>
+        <div className="border border-slate-200 rounded-xl bg-white shadow-sm overflow-hidden">
+          <div className="bg-[#0f2942] px-5 py-3 flex items-center gap-2 text-amber-300">
+            <Settings2 size={15} />
+            <h2 className="text-xs font-extrabold uppercase tracking-wider">
+              Voucher Automatic Numbering Prefix Settings
+            </h2>
+          </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-            {Object.keys(voucherSettings).map((type) => (
-              <div key={type} className="p-3 bg-slate-50 rounded-lg border border-slate-200/80 space-y-2">
-                <div className="font-bold text-[#0f2942] text-[11px] uppercase truncate border-b border-slate-200/80 pb-1">{type}</div>
-                <div className="grid grid-cols-3 gap-1">
-                  <div className="col-span-2">
-                    <label className="text-[9px] uppercase font-bold text-slate-400 block mb-0.5">Prefix</label>
-                    <input
-                      type="text"
-                      value={voucherSettings[type].prefix || ''}
-                      onChange={(e) => {
-                        const next = { ...voucherSettings };
-                        next[type] = { ...next[type], prefix: e.target.value };
-                        setVoucherSettings(next);
-                      }}
-                      className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:border-blue-500 outline-none font-mono font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[9px] uppercase font-bold text-slate-400 block mb-0.5">Pad</label>
-                    <input
-                      type="number"
-                      value={voucherSettings[type].padding || 0}
-                      onChange={(e) => {
-                        const next = { ...voucherSettings };
-                        next[type] = { ...next[type], padding: Number(e.target.value) };
-                        setVoucherSettings(next);
-                      }}
-                      className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:border-blue-500 outline-none font-mono font-bold"
-                    />
+          <div className="p-5 space-y-4">
+            <p className="text-xs text-slate-500 font-sans">
+              Define unique series formats for transaction numbers. Prefix padding of 3 yields 001, 002.
+            </p>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+              {Object.keys(voucherSettings).map((type) => (
+                <div key={type} className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
+                  <div className="font-bold text-[#0f2942] text-[11px] uppercase truncate border-b border-slate-200 pb-1">{type}</div>
+                  <div className="grid grid-cols-3 gap-1">
+                    <div className="col-span-2">
+                      <label className="text-[9px] uppercase font-bold text-slate-400 block mb-0.5">Prefix</label>
+                      <input
+                        type="text"
+                        value={voucherSettings[type].prefix || ''}
+                        onChange={(e) => {
+                          const next = { ...voucherSettings };
+                          next[type] = { ...next[type], prefix: e.target.value };
+                          setVoucherSettings(next);
+                        }}
+                        className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:border-[#0f2942] outline-none font-mono font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[9px] uppercase font-bold text-slate-400 block mb-0.5">Pad</label>
+                      <input
+                        type="number"
+                        value={voucherSettings[type].padding || 0}
+                        onChange={(e) => {
+                          const next = { ...voucherSettings };
+                          next[type] = { ...next[type], padding: Number(e.target.value) };
+                          setVoucherSettings(next);
+                        }}
+                        className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:border-[#0f2942] outline-none font-mono font-bold"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
 
@@ -632,10 +644,10 @@ export default function Settings() {
           <button
             type="submit"
             disabled={saving}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white px-7 py-2.5 rounded-lg font-bold uppercase transition-colors shrink-0 shadow-sm text-xs tracking-wider flex items-center justify-center space-x-2 cursor-pointer"
+            className="bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-7 py-2.5 rounded-lg font-extrabold uppercase transition-colors shrink-0 shadow-sm text-xs tracking-wider flex items-center justify-center space-x-2 cursor-pointer"
           >
             {saving ? (
-              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+              <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-amber-300"></div>
             ) : (
               <>
                 <Save size={14} />

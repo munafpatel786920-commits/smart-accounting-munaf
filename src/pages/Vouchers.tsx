@@ -7,7 +7,7 @@ import { updateBalances, calculateLedgerBalances, calculateGodownStock, calculat
 import { Voucher, Ledger, Product, VoucherTemplate, Godown, CostCenter, CostCategory, UnitMaster } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory, getCountryCurrency, getCountryTaxInfo } from '../constants';
-import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, Layers } from 'lucide-react';
+import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, Layers, ArrowLeft, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import { toPng } from 'html-to-image';
@@ -48,6 +48,8 @@ const FLATTENED_OTHER_VOUCHERS = [
   { type: 'Sales Order', category: 'Order Vouchers', shortcut: 'Ctrl+F8', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] },
   { type: 'Purchase Order', category: 'Order Vouchers', shortcut: 'Ctrl+F9', mode: 'Invoice', items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }
 ];
+
+const NON_TAX_VOUCHER_TYPES = ['Stock Journal', 'Manufacturing Journal', 'Physical Stock', 'Payment', 'Receipt', 'Contra'];
 
 export default function Vouchers() {
   const { t } = useTranslation();
@@ -375,7 +377,7 @@ export default function Vouchers() {
       amount: 0,
       taxType: defaultTaxType,
       gstRate: defaultTaxRate,
-      withTax: !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(targetType),
+      withTax: !NON_TAX_VOUCHER_TYPES.includes(targetType),
       cgst: 0,
       sgst: 0,
       igst: 0,
@@ -490,7 +492,7 @@ export default function Vouchers() {
     const rate = Number(formData.gstRate) === 0 ? 0 : (formData.gstRate !== undefined ? Number(formData.gstRate) : defaultTaxRate);
     const taxType = formData.taxType || defaultTaxType;
 
-    if (activeCompany?.enableGst !== false && formData.withTax && formData.mode !== 'Double Entry' && !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(formData.type as string)) {
+    if (activeCompany?.enableGst !== false && formData.withTax && formData.mode !== 'Double Entry' && !NON_TAX_VOUCHER_TYPES.includes(formData.type as string)) {
       if (taxType === 'GST') {
         if (formData.isInterState) {
           igst = (subtotal * rate) / 100;
@@ -540,7 +542,7 @@ export default function Vouchers() {
         taxType
       };
     });
-  }, [formData.items, formData.withTax, formData.isInterState, formData.gstRate, formData.mode, formData.taxType]);
+  }, [formData.items, formData.withTax, formData.isInterState, formData.gstRate, formData.mode, formData.taxType, formData.type]);
 
   // Auto-generate voucher number when type changes
   useEffect(() => {
@@ -568,7 +570,11 @@ export default function Vouchers() {
       });
       setFormData({ ...voucher, items: updatedItems });
     } else {
-      setFormData(voucher);
+      setFormData(
+        NON_TAX_VOUCHER_TYPES.includes(voucher.type)
+          ? { ...voucher, withTax: false, cgst: 0, sgst: 0, igst: 0, vatAmount: 0, tdsAmount: 0, exciseAmount: 0, serviceTaxAmount: 0 }
+          : voucher
+      );
     }
     setShowExtraColumns(Boolean(
       voucher.referenceOrderNo ||
@@ -763,6 +769,7 @@ export default function Vouchers() {
       ...prev,
       type: 'Purchase',
       mode: 'Invoice',
+      withTax: true,
       voucherNumber: getNextVoucherNumber('Purchase'),
       salesPurchaseLedgerId: pLedger ? pLedger.id! : (prev.salesPurchaseLedgerId || ''),
       items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }]
@@ -780,6 +787,7 @@ export default function Vouchers() {
       ...prev,
       type: 'Sales',
       mode: 'Invoice',
+      withTax: true,
       voucherNumber: getNextVoucherNumber('Sales'),
       salesPurchaseLedgerId: sLedger ? sLedger.id! : (prev.salesPurchaseLedgerId || ''),
       items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }]
@@ -1019,7 +1027,7 @@ export default function Vouchers() {
               voucherNumber: getNextVoucherNumber(target.type),
               ledgerId: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(target.type) ? '' : prev.ledgerId,
               salesPurchaseLedgerId: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(target.type) ? '' : prev.salesPurchaseLedgerId,
-              withTax: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(target.type) ? false : prev.withTax,
+              withTax: !NON_TAX_VOUCHER_TYPES.includes(target.type) && target.mode !== 'Double Entry',
               items: target.items.map(i => ({ ...i }))
             }));
             setIsOtherVouchersOpen(false);
@@ -1221,49 +1229,49 @@ export default function Vouchers() {
         
         if (e.ctrlKey && e.key === 'F6') {
           e.preventDefault();
-          setFormData(prev => ({ ...prev, type: 'Rejection In', mode: 'Invoice', voucherNumber: getNextVoucherNumber('Rejection In'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
+          setFormData(prev => ({ ...prev, type: 'Rejection In', mode: 'Invoice', withTax: true, voucherNumber: getNextVoucherNumber('Rejection In'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
           return;
         }
 
         if (e.altKey && e.key === 'F6') {
           e.preventDefault();
-          setFormData(prev => ({ ...prev, type: 'Rejection Out', mode: 'Invoice', voucherNumber: getNextVoucherNumber('Rejection Out'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
+          setFormData(prev => ({ ...prev, type: 'Rejection Out', mode: 'Invoice', withTax: true, voucherNumber: getNextVoucherNumber('Rejection Out'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
           return;
         }
 
         if (e.ctrlKey && e.key === 'F8') {
           e.preventDefault();
-          setFormData(prev => ({ ...prev, type: 'Sales Order', mode: 'Invoice', voucherNumber: getNextVoucherNumber('Sales Order'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
+          setFormData(prev => ({ ...prev, type: 'Sales Order', mode: 'Invoice', withTax: true, voucherNumber: getNextVoucherNumber('Sales Order'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
           return;
         }
 
         if (e.ctrlKey && e.key === 'F9') {
           e.preventDefault();
-          setFormData(prev => ({ ...prev, type: 'Purchase Order', mode: 'Invoice', voucherNumber: getNextVoucherNumber('Purchase Order'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
+          setFormData(prev => ({ ...prev, type: 'Purchase Order', mode: 'Invoice', withTax: true, voucherNumber: getNextVoucherNumber('Purchase Order'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
           return;
         }
 
         if (e.altKey && e.key === 'F8') {
           e.preventDefault();
-          setFormData(prev => ({ ...prev, type: 'Delivery Note', mode: 'Invoice', voucherNumber: getNextVoucherNumber('Delivery Note'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
+          setFormData(prev => ({ ...prev, type: 'Delivery Note', mode: 'Invoice', withTax: true, voucherNumber: getNextVoucherNumber('Delivery Note'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
           return;
         }
 
         if (e.altKey && e.key === 'F9') {
           e.preventDefault();
-          setFormData(prev => ({ ...prev, type: 'Receipt Note', mode: 'Invoice', voucherNumber: getNextVoucherNumber('Receipt Note'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
+          setFormData(prev => ({ ...prev, type: 'Receipt Note', mode: 'Invoice', withTax: true, voucherNumber: getNextVoucherNumber('Receipt Note'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
           return;
         }
 
         if (e.altKey && e.key === 'F6') {
           e.preventDefault();
-          setFormData(prev => ({ ...prev, type: 'Credit Note', mode: 'Invoice', voucherNumber: getNextVoucherNumber('Credit Note'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
+          setFormData(prev => ({ ...prev, type: 'Credit Note', mode: 'Invoice', withTax: true, voucherNumber: getNextVoucherNumber('Credit Note'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
           return;
         }
 
         if (e.altKey && e.key === 'F5') {
           e.preventDefault();
-          setFormData(prev => ({ ...prev, type: 'Debit Note', mode: 'Invoice', voucherNumber: getNextVoucherNumber('Debit Note'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
+          setFormData(prev => ({ ...prev, type: 'Debit Note', mode: 'Invoice', withTax: true, voucherNumber: getNextVoucherNumber('Debit Note'), items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
           return;
         }
 
@@ -1300,9 +1308,9 @@ export default function Vouchers() {
         // Ensure that Ctrl/Alt + function keys don't fall into the regular switch
         if (!e.ctrlKey && !e.altKey) {
           switch(e.key) {
-            case 'F4': e.preventDefault(); setFormData(prev => ({ ...prev, type: 'Contra', mode: 'Normal', voucherNumber: getNextVoucherNumber('Contra'), items: [{ ledgerId: '', amount: 0 }] })); break;
-            case 'F5': e.preventDefault(); setFormData(prev => ({ ...prev, type: 'Payment', mode: 'Normal', voucherNumber: getNextVoucherNumber('Payment'), items: [{ ledgerId: '', amount: 0 }] })); break;
-            case 'F6': e.preventDefault(); setFormData(prev => ({ ...prev, type: 'Receipt', mode: 'Normal', voucherNumber: getNextVoucherNumber('Receipt'), items: [{ ledgerId: '', amount: 0 }] })); break;
+            case 'F4': e.preventDefault(); setFormData(prev => ({ ...prev, type: 'Contra', mode: 'Normal', withTax: false, cgst: 0, sgst: 0, igst: 0, vatAmount: 0, tdsAmount: 0, exciseAmount: 0, serviceTaxAmount: 0, voucherNumber: getNextVoucherNumber('Contra'), items: [{ ledgerId: '', amount: 0 }] })); break;
+            case 'F5': e.preventDefault(); setFormData(prev => ({ ...prev, type: 'Payment', mode: 'Normal', withTax: false, cgst: 0, sgst: 0, igst: 0, vatAmount: 0, tdsAmount: 0, exciseAmount: 0, serviceTaxAmount: 0, voucherNumber: getNextVoucherNumber('Payment'), items: [{ ledgerId: '', amount: 0 }] })); break;
+            case 'F6': e.preventDefault(); setFormData(prev => ({ ...prev, type: 'Receipt', mode: 'Normal', withTax: false, cgst: 0, sgst: 0, igst: 0, vatAmount: 0, tdsAmount: 0, exciseAmount: 0, serviceTaxAmount: 0, voucherNumber: getNextVoucherNumber('Receipt'), items: [{ ledgerId: '', amount: 0 }] })); break;
             case 'F7': e.preventDefault(); setFormData(prev => ({ ...prev, type: 'Journal', mode: 'Double Entry', voucherNumber: getNextVoucherNumber('Journal'), items: [{ ledgerId: '', amount: 0, type: 'Dr' }] })); break;
             case 'F8': e.preventDefault(); handleSelectSalesVoucher(); break;
             case 'F9': e.preventDefault(); handleSelectPurchaseVoucher(); break;
@@ -1482,7 +1490,7 @@ export default function Vouchers() {
       creditLedgerId: template.creditLedgerId,
       amount: template.amount,
       gstRate: template.gstRate,
-      withTax: template.withTax,
+      withTax: NON_TAX_VOUCHER_TYPES.includes(template.type) ? false : template.withTax,
       narration: template.narration,
       items: template.items,
       voucherNumber: getNextVoucherNumber(template.type)
@@ -1600,6 +1608,18 @@ export default function Vouchers() {
         voucherData.igst = 0;
       }
 
+      if (['Payment', 'Receipt', 'Contra'].includes(formData.type as string)) {
+        voucherData.withTax = false;
+        voucherData.cgst = 0;
+        voucherData.sgst = 0;
+        voucherData.igst = 0;
+        voucherData.vatAmount = 0;
+        voucherData.tdsAmount = 0;
+        voucherData.exciseAmount = 0;
+        voucherData.serviceTaxAmount = 0;
+        voucherData.totalAmount = Number(voucherData.amount) || 0;
+      }
+
       // Recursive cleaner to remove undefined values and top-level id key before saving to Firestore
       const cleanUndefined = (obj: any): any => {
         if (obj === null || obj === undefined) return undefined;
@@ -1671,7 +1691,7 @@ export default function Vouchers() {
         creditLedgerId: '',
         amount: 0,
         gstRate: defaultTaxRate,
-        withTax: !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(prev.type as string),
+        withTax: !NON_TAX_VOUCHER_TYPES.includes(prev.type as string),
         narration: '',
         items: prev.mode === 'Invoice'
           ? prev.type === 'Stock Journal'
@@ -2474,7 +2494,7 @@ export default function Vouchers() {
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-gray-50 overflow-hidden print:overflow-visible print:h-auto font-sans text-gray-900">
+    <div className="flex-1 flex flex-col h-full bg-[#e8eef5] overflow-hidden print:overflow-visible print:h-auto font-sans text-slate-900">
       <div className={showPrintPreview ? "print:hidden flex-1 flex flex-col h-full overflow-hidden" : "flex-1 flex flex-col h-full overflow-hidden"}>
         {viewMode === 'entry' ? (
           <>
@@ -2483,8 +2503,17 @@ export default function Vouchers() {
           {/* Voucher Header & Quick Mode Bar */}
           <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] min-h-12 flex flex-wrap items-center px-4 py-2 justify-between gap-3 shrink-0 text-white shadow-sm border-b border-slate-700/60">
             <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Back to Gateway (Esc)"
+              >
+                <ArrowLeft size={14} />
+                <span>Esc</span>
+              </button>
               <div className="flex items-center gap-2">
-                <span className="bg-amber-400 text-[#0f2942] font-bold px-2.5 py-1 text-xs rounded-md tracking-tight whitespace-nowrap shrink-0">
+                <span className="bg-amber-400 text-slate-950 font-extrabold px-2.5 py-1 text-xs rounded-lg tracking-tight whitespace-nowrap shrink-0">
                   {voucherGuide.title}
                 </span>
                 {isEditing && (
@@ -2650,7 +2679,7 @@ export default function Vouchers() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, type: 'Payment', mode: 'Normal', voucherNumber: getNextVoucherNumber('Payment'), items: [{ ledgerId: '', amount: 0 }] }))}
+                  onClick={() => setFormData(prev => ({ ...prev, type: 'Payment', mode: 'Normal', withTax: false, cgst: 0, sgst: 0, igst: 0, vatAmount: 0, tdsAmount: 0, exciseAmount: 0, serviceTaxAmount: 0, voucherNumber: getNextVoucherNumber('Payment'), items: [{ ledgerId: '', amount: 0 }] }))}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
                     formData.type === 'Payment'
                       ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
@@ -2663,7 +2692,7 @@ export default function Vouchers() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, type: 'Receipt', mode: 'Normal', voucherNumber: getNextVoucherNumber('Receipt'), items: [{ ledgerId: '', amount: 0 }] }))}
+                  onClick={() => setFormData(prev => ({ ...prev, type: 'Receipt', mode: 'Normal', withTax: false, cgst: 0, sgst: 0, igst: 0, vatAmount: 0, tdsAmount: 0, exciseAmount: 0, serviceTaxAmount: 0, voucherNumber: getNextVoucherNumber('Receipt'), items: [{ ledgerId: '', amount: 0 }] }))}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
                     formData.type === 'Receipt'
                       ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
@@ -2676,7 +2705,7 @@ export default function Vouchers() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFormData(prev => ({ ...prev, type: 'Contra', mode: 'Normal', voucherNumber: getNextVoucherNumber('Contra'), items: [{ ledgerId: '', amount: 0 }] }))}
+                  onClick={() => setFormData(prev => ({ ...prev, type: 'Contra', mode: 'Normal', withTax: false, cgst: 0, sgst: 0, igst: 0, vatAmount: 0, tdsAmount: 0, exciseAmount: 0, serviceTaxAmount: 0, voucherNumber: getNextVoucherNumber('Contra'), items: [{ ledgerId: '', amount: 0 }] }))}
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
                     formData.type === 'Contra'
                       ? 'bg-sky-700 text-white border-sky-700 shadow-xs'
@@ -2746,8 +2775,8 @@ export default function Vouchers() {
           )}
 
           {error && (
-            <div className="m-4 p-4 bg-red-50 border border-red-200 text-red-700 rounded-xl flex items-start gap-3 no-print font-mono text-xs">
-              <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 animate-bounce" />
+            <div className="m-4 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start gap-3 no-print font-mono text-xs">
+              <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
               <div className="flex-1">
                 <p className="font-bold mb-1 uppercase text-red-800">Database Index Error</p>
                 {error.includes('https://console.firebase.google.com') ? (
@@ -2810,176 +2839,176 @@ export default function Vouchers() {
                           .map(product => {
                             const cartCount = (formData.items || []).find(i => i.productId === product.id)?.quantity || 0;
                             return (
-                              <button
-                                key={product.id}
-                                type="button"
-                                onClick={() => handlePosAddProduct(product)}
-                                className="p-1.5 bg-white border border-slate-350 hover:border-teal-600 hover:bg-teal-50 text-left transition-all rounded shadow-sm relative group flex flex-col justify-between"
-                              >
-                                {cartCount > 0 && (
-                                  <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-600 text-[9px] font-bold text-white shadow-sm ring-1 ring-white">
-                                    {cartCount}
-                                  </span>
-                                )}
-                                <span className="text-[10px] font-bold text-slate-800 line-clamp-1 group-hover:text-teal-900 leading-tight uppercase font-mono">{product.name}</span>
-                                <span className="text-[9px] text-[#146e85] font-black font-mono mt-0.5">{formatCurrency(product.salesPrice || 0)}</span>
-                              </button>
-                            );
-                          })}
-                        {products.length === 0 && (
-                          <div className="col-span-full py-3 text-center text-xs text-gray-400 italic font-mono">No products added. Add or import them.</div>
-                        )}
+                                <button
+                                  key={product.id}
+                                  type="button"
+                                  onClick={() => handlePosAddProduct(product)}
+                                  className="p-1.5 bg-white border border-slate-200 hover:border-[#0f2942] hover:bg-blue-50/70 text-left transition-all rounded-lg shadow-2xs relative group flex flex-col justify-between cursor-pointer"
+                                >
+                                  {cartCount > 0 && (
+                                    <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-600 text-[9px] font-bold text-white shadow-sm ring-1 ring-white">
+                                      {cartCount}
+                                    </span>
+                                  )}
+                                  <span className="text-[10px] font-bold text-slate-800 line-clamp-1 group-hover:text-[#0f2942] leading-tight uppercase font-mono">{product.name}</span>
+                                  <span className="text-[9px] text-[#0f2942] font-black font-mono mt-0.5">{formatCurrency(product.salesPrice || 0)}</span>
+                                </button>
+                              );
+                            })}
+                          {products.length === 0 && (
+                            <div className="col-span-full py-3 text-center text-xs text-slate-400 italic font-mono">No products added. Add or import them.</div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Active Cart/Invoice Table Container */}
+                      <div className="flex-1 overflow-y-auto">
+                        <table className="w-full text-[11px] font-mono border-collapse select-text">
+                          <thead>
+                            <tr className="bg-[#0f2942] text-amber-300 uppercase tracking-wider border-b border-slate-700 select-none">
+                              <th className="py-2 px-3 text-left w-6">#</th>
+                              <th className="py-2 px-2 text-left">Product Name</th>
+                              <th className="py-2 px-2 text-center w-28">Qty</th>
+                              <th className="py-2 px-2 text-right w-20">Rate</th>
+                              <th className="py-2 px-2 text-right w-16">Disc %</th>
+                              <th className="py-2 px-3 text-right w-24">Amount</th>
+                              <th className="py-2 px-2 text-center w-8"></th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200">
+                            {(formData.items || []).map((item: any, index: number) => {
+                              const isPlaceholder = !item.productId;
+                              const product = products.find(p => p.id === item.productId);
+                              return (
+                                <tr key={index} className={`even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors ${isPlaceholder ? 'opacity-40' : ''}`}>
+                                  <td className="py-1.5 px-3 font-semibold text-slate-400 text-center">{index + 1}</td>
+                                  <td className="py-1.5 px-2 font-bold text-slate-800">
+                                    {isPlaceholder ? (
+                                      <span className="text-slate-400 italic font-medium">Select a product or tap above...</span>
+                                    ) : (
+                                      <div className="flex flex-col">
+                                        <span>{item.productName || product?.name}</span>
+                                        <span className="text-[9px] text-slate-400 font-normal">{product?.hsnCode ? `HSN: ${product.hsnCode}` : ''}</span>
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-1.5 px-2">
+                                    {!isPlaceholder && (
+                                      <div className="flex items-center justify-center space-x-1 select-none">
+                                        <button
+                                          type="button"
+                                          onClick={() => handlePosAdjustQuantity(index, -1)}
+                                          className="h-6 w-6 flex items-center justify-center bg-slate-200 hover:bg-slate-300 text-slate-800 rounded font-black border border-slate-300 active:scale-95 transition-all text-xs cursor-pointer"
+                                        >
+                                          -
+                                        </button>
+                                        <input
+                                          type="number"
+                                          min="1"
+                                          value={item.quantity !== undefined ? item.quantity : 1}
+                                          onChange={(e) => updateItem(index, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
+                                          className="w-10 bg-white border border-slate-300 focus:bg-blue-50/50 focus:border-[#0f2942] focus:ring-0 p-0 text-center text-[10px] font-bold h-6 rounded-md outline-none font-mono"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => handlePosAdjustQuantity(index, 1)}
+                                          className="h-6 w-6 flex items-center justify-center bg-slate-200 hover:bg-slate-300 text-slate-800 rounded font-black border border-slate-300 active:scale-95 transition-all text-xs cursor-pointer"
+                                        >
+                                          +
+                                        </button>
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-right">
+                                    {!isPlaceholder && (
+                                      <input
+                                        type="number"
+                                        value={item.rate !== undefined ? item.rate : 0}
+                                        onChange={(e) => updateItem(index, 'rate', e.target.value === '' ? '' : Number(e.target.value))}
+                                        className="w-16 bg-transparent hover:bg-white focus:bg-blue-50/50 border-0 focus:border focus:border-[#0f2942] rounded-md p-0 px-1 text-right text-[10px] font-bold outline-none font-mono focus:ring-0 h-6"
+                                      />
+                                    )}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-right">
+                                    {!isPlaceholder && (
+                                      <input
+                                        type="number"
+                                        value={item.discount !== undefined ? item.discount : ''}
+                                        placeholder="0"
+                                        onChange={(e) => updateItem(index, 'discount', e.target.value === '' ? '' : Number(e.target.value))}
+                                        className="w-12 bg-transparent hover:bg-white focus:bg-blue-50/50 border-0 focus:border focus:border-[#0f2942] rounded-md p-0 px-1 text-right text-[10px] font-bold outline-none font-mono focus:ring-0 h-6"
+                                      />
+                                    )}
+                                  </td>
+                                  <td className="py-1.5 px-3 text-right font-extrabold text-[#0f2942]">
+                                    {isPlaceholder ? '-' : formatCurrency(item.amount)}
+                                  </td>
+                                  <td className="py-1.5 px-2 text-center text-rose-500 hover:text-rose-700">
+                                    {!isPlaceholder && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const newItems = (formData.items || []).filter((_: any, i: number) => i !== index);
+                                          setFormData(prev => ({ ...prev, items: newItems.length > 0 ? newItems : [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
+                                        }}
+                                        className="p-1 hover:bg-rose-50 rounded cursor-pointer"
+                                      >
+                                        <Trash size={12} className="mx-auto" />
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
                     </div>
 
-                    {/* Active Cart/Invoice Table Container */}
-                    <div className="flex-1 overflow-y-auto">
-                      <table className="w-full text-[11px] font-mono border-collapse select-text">
-                        <thead>
-                          <tr className="bg-[#eaedf0] text-slate-700 uppercase tracking-wider border-b border-gray-300 select-none">
-                            <th className="py-2 px-3 text-left w-6">#</th>
-                            <th className="py-2 px-2 text-left">Product Name</th>
-                            <th className="py-2 px-2 text-center w-28">Qty</th>
-                            <th className="py-2 px-2 text-right w-20">Rate</th>
-                            <th className="py-2 px-2 text-right w-16">Disc %</th>
-                            <th className="py-2 px-3 text-right w-24">Amount</th>
-                            <th className="py-2 px-2 text-center w-8"></th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-200">
-                          {(formData.items || []).map((item: any, index: number) => {
-                            const isPlaceholder = !item.productId;
-                            const product = products.find(p => p.id === item.productId);
-                            return (
-                              <tr key={index} className={`hover:bg-slate-50 transition-colors ${isPlaceholder ? 'opacity-40' : ''}`}>
-                                <td className="py-1.5 px-3 font-semibold text-slate-400 text-center">{index + 1}</td>
-                                <td className="py-1.5 px-2 font-bold text-slate-800">
-                                  {isPlaceholder ? (
-                                    <span className="text-gray-400 italic font-medium">Select a product or tap above...</span>
-                                  ) : (
-                                    <div className="flex flex-col">
-                                      <span>{item.productName || product?.name}</span>
-                                      <span className="text-[9px] text-gray-450 font-normal">{product?.hsnCode ? `HSN: ${product.hsnCode}` : ''}</span>
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="py-1.5 px-2">
-                                  {!isPlaceholder && (
-                                    <div className="flex items-center justify-center space-x-1 select-none">
-                                      <button
-                                        type="button"
-                                        onClick={() => handlePosAdjustQuantity(index, -1)}
-                                        className="h-6 w-6 flex items-center justify-center bg-slate-200 hover:bg-slate-300 text-slate-800 rounded font-black border border-slate-350 active:scale-95 transition-all text-xs"
-                                      >
-                                        -
-                                      </button>
-                                      <input
-                                        type="number"
-                                        min="1"
-                                        value={item.quantity !== undefined ? item.quantity : 1}
-                                        onChange={(e) => updateItem(index, 'quantity', e.target.value === '' ? '' : Number(e.target.value))}
-                                        className="w-10 bg-white border border-gray-300 focus:bg-[#ffffcc] focus:border-teal-600 focus:ring-0 p-0 text-center text-[10px] font-bold h-6 rounded-sm outline-none font-mono"
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => handlePosAdjustQuantity(index, 1)}
-                                        className="h-6 w-6 flex items-center justify-center bg-slate-200 hover:bg-slate-300 text-slate-800 rounded font-black border border-slate-350 active:scale-95 transition-all text-xs"
-                                      >
-                                        +
-                                      </button>
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="py-1.5 px-2 text-right">
-                                  {!isPlaceholder && (
-                                    <input
-                                      type="number"
-                                      value={item.rate !== undefined ? item.rate : 0}
-                                      onChange={(e) => updateItem(index, 'rate', e.target.value === '' ? '' : Number(e.target.value))}
-                                      className="w-16 bg-transparent hover:bg-white focus:bg-[#ffffcc] border-0 focus:border focus:border-teal-400 p-0 text-right text-[10px] font-bold outline-none font-mono focus:ring-0 h-6"
-                                    />
-                                  )}
-                                </td>
-                                <td className="py-1.5 px-2 text-right">
-                                  {!isPlaceholder && (
-                                    <input
-                                      type="number"
-                                      value={item.discount !== undefined ? item.discount : ''}
-                                      placeholder="0"
-                                      onChange={(e) => updateItem(index, 'discount', e.target.value === '' ? '' : Number(e.target.value))}
-                                      className="w-12 bg-transparent hover:bg-white focus:bg-[#ffffcc] border-0 focus:border focus:border-teal-400 p-0 text-right text-[10px] font-bold outline-none font-mono focus:ring-0 h-6"
-                                    />
-                                  )}
-                                </td>
-                                <td className="py-1.5 px-3 text-right font-extrabold text-slate-850">
-                                  {isPlaceholder ? '-' : formatCurrency(item.amount)}
-                                </td>
-                                <td className="py-1.5 px-2 text-center text-rose-500 hover:text-rose-700">
-                                  {!isPlaceholder && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const newItems = (formData.items || []).filter((_: any, i: number) => i !== index);
-                                        setFormData(prev => ({ ...prev, items: newItems.length > 0 ? newItems : [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }] }));
-                                      }}
-                                      className="p-1 hover:bg-rose-50 rounded"
-                                    >
-                                      <Trash size={12} className="mx-auto" />
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-
-                  {/* Right Column: Customer & Checkout Side Panel (40%) */}
-                  <div className="w-full lg:w-[380px] shrink-0 flex flex-col bg-slate-900 text-slate-100 rounded-sm border border-slate-800 shadow-xl overflow-hidden h-full font-mono">
-                    {/* Customer Selection block */}
-                    <div className="p-4 border-b border-slate-950 space-y-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <label className="text-[10px] uppercase font-bold text-teal-400 tracking-wider">Party A/c (Customer)</label>
-                          <div className="flex items-center gap-2">
-                            {formData.ledgerId && (
+                    {/* Right Column: Customer & Checkout Panel */}
+                    <div className="w-full lg:w-[380px] shrink-0 flex flex-col bg-[#0b1c36] text-slate-100 rounded-xl border border-slate-700 shadow-lg overflow-hidden h-full font-mono">
+                      {/* Customer Selection block */}
+                      <div className="p-4 border-b border-slate-800 space-y-3">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[10px] uppercase font-bold text-sky-300 tracking-wider">Party A/c (Customer)</label>
+                            <div className="flex items-center gap-2">
+                              {formData.ledgerId && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const selectedLedger = ledgers.find(l => l.id === formData.ledgerId);
+                                    if (selectedLedger) {
+                                      setQuickLedgerTarget('ledgerId');
+                                      setQuickLedgerData(selectedLedger);
+                                      setIsQuickLedgerModalOpen(true);
+                                    }
+                                  }}
+                                  className="text-[9px] font-bold uppercase text-sky-300 flex items-center gap-1 hover:underline cursor-pointer"
+                                  title="Edit Ledger"
+                                >
+                                  <Edit2 size={12} /> Edit
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const selectedLedger = ledgers.find(l => l.id === formData.ledgerId);
-                                  if (selectedLedger) {
-                                    setQuickLedgerTarget('ledgerId');
-                                    setQuickLedgerData(selectedLedger);
-                                    setIsQuickLedgerModalOpen(true);
-                                  }
+                                  setQuickLedgerTarget('ledgerId');
+                                  setQuickLedgerData({ name: '', group: 'Current Assets', openingBalance: 0, currentBalance: 0 });
+                                  setIsQuickLedgerModalOpen(true);
                                 }}
-                                className="text-[9px] font-bold uppercase text-blue-400 flex items-center gap-1 hover:underline"
-                                title="Edit Ledger"
+                                className="text-[9px] font-bold uppercase text-amber-300 flex items-center gap-1 hover:underline cursor-pointer"
                               >
-                                <Edit2 size={12} /> Edit
+                                <Plus size={12} /> Add
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setQuickLedgerTarget('ledgerId');
-                                setQuickLedgerData({ name: '', group: 'Current Assets', openingBalance: 0, currentBalance: 0 });
-                                setIsQuickLedgerModalOpen(true);
-                              }}
-                              className="text-[9px] font-bold uppercase text-amber-400 flex items-center gap-1 hover:underline"
-                            >
-                              <Plus size={12} /> Add
-                            </button>
+                            </div>
                           </div>
-                        </div>
-                        <select
-                          required
-                          value={formData.ledgerId || ''}
-                          onChange={(e) => setFormData(prev => ({ ...prev, ledgerId: e.target.value }))}
-                          className="w-full bg-slate-800 text-white font-bold text-[#fcfbf9] text-xs p-2.5 rounded border border-slate-700 outline-none focus:border-amber-400 focus:bg-slate-850 cursor-pointer"
-                        >
+                          <select
+                            required
+                            value={formData.ledgerId || ''}
+                            onChange={(e) => setFormData(prev => ({ ...prev, ledgerId: e.target.value }))}
+                            className="w-full bg-slate-800 text-white font-bold text-xs p-2.5 rounded-lg border border-slate-700 outline-none focus:border-amber-400 focus:bg-slate-700 cursor-pointer"
+                          >
                           <option value="">Select Customer / walk-in ledger</option>
                           {ledgers
                             .filter(l => l.group === 'Cash-in-Hand' || l.group === 'Sundry Debtors')
@@ -2992,12 +3021,12 @@ export default function Vouchers() {
 
                       <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1">
-                          <label className="text-[10px] uppercase font-bold text-teal-400 tracking-wider">Sales Ledger</label>
+                          <label className="text-[10px] uppercase font-bold text-sky-300 tracking-wider">Sales Ledger</label>
                           <select
                             required
                             value={formData.salesPurchaseLedgerId || ''}
                             onChange={(e) => setFormData(prev => ({ ...prev, salesPurchaseLedgerId: e.target.value }))}
-                            className="w-full bg-slate-800 text-white font-bold text-[10px] p-2 rounded border border-slate-700 outline-none cursor-pointer"
+                            className="w-full bg-slate-800 text-white font-bold text-[10px] p-2 rounded-lg border border-slate-700 outline-none cursor-pointer"
                           >
                             <option value="">Select Sales A/c</option>
                             {ledgers
@@ -3008,19 +3037,19 @@ export default function Vouchers() {
                           </select>
                         </div>
                         <div className="space-y-1">
-                          <label className="text-[10px] uppercase font-bold text-teal-400 tracking-wider">Voucher No</label>
+                          <label className="text-[10px] uppercase font-bold text-sky-300 tracking-wider">Voucher No</label>
                           <input
                             type="text"
                             value={formData.voucherNumber}
                             onChange={(e) => setFormData(prev => ({ ...prev, voucherNumber: e.target.value }))}
-                            className="w-full bg-slate-800 text-slate-300 font-bold text-[10px] p-2 rounded border border-slate-700 outline-none"
+                            className="w-full bg-slate-800 text-slate-300 font-bold text-[10px] p-2 rounded-lg border border-slate-700 outline-none"
                           />
                         </div>
                       </div>
                     </div>
 
                     {/* Numeric Cash register total display section */}
-                    <div className="p-4 bg-slate-950/60 border-b border-slate-950 flex flex-col items-stretch space-y-2">
+                    <div className="p-4 bg-[#09182e] border-b border-slate-800 flex flex-col items-stretch space-y-2">
                       <div className="flex justify-between text-xs text-slate-400">
                         <span>SUB-TOTAL:</span>
                         <span>{formatCurrency(formData.amount || 0)}</span>
@@ -3042,9 +3071,9 @@ export default function Vouchers() {
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between bg-slate-900 border border-teal-950/50 p-2.5 rounded">
-                        <span className="text-xs font-black text-teal-400 tracking-widest">NET PAYABLE:</span>
-                        <span className="text-xl font-black text-[#ffcb2b] tracking-wider">
+                      <div className="flex items-center justify-between bg-[#0f2942] border border-slate-700 p-2.5 rounded-lg">
+                        <span className="text-xs font-black text-sky-300 tracking-widest">NET PAYABLE:</span>
+                        <span className="text-xl font-black text-amber-300 tracking-wider">
                           {formatCurrency(formData.totalAmount || 0)}
                         </span>
                       </div>
@@ -3053,7 +3082,7 @@ export default function Vouchers() {
                     {/* Checkout & Payment Modes section */}
                     <div className="p-4 flex-1 space-y-3.5 overflow-y-auto font-mono">
                       <div className="space-y-1.5">
-                        <label className="text-[10px] uppercase font-bold text-teal-400 tracking-wider">Payment Mode</label>
+                        <label className="text-[10px] uppercase font-bold text-sky-300 tracking-wider">Payment Mode</label>
                         <div className="grid grid-cols-3 gap-1">
                           {['Cash', 'Card', 'Multi-Mode'].map((mode) => (
                             <button
@@ -3068,10 +3097,10 @@ export default function Vouchers() {
                                   posCashAmount: Math.floor((prev.totalAmount || 0) / 2),
                                   posCardAmountMulti: Math.ceil((prev.totalAmount || 0) / 2)
                               }))}
-                              className={`p-2 font-bold text-[10px] uppercase transition-all rounded text-center border ${
+                              className={`p-2 font-bold text-[10px] uppercase transition-all rounded-lg text-center border cursor-pointer ${
                                 formData.posPaymentMode === mode
-                                  ? 'bg-[#ffcb2b] text-[#002f3c] border-[#ffcb2b] shadow font-black'
-                                  : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-750'
+                                  ? 'bg-amber-400 text-[#0f2942] border-amber-400 shadow font-extrabold'
+                                  : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
                               }`}
                             >
                               {mode}
@@ -3082,7 +3111,7 @@ export default function Vouchers() {
 
                       {/* Payment Inputs conditional on mode */}
                       {formData.posPaymentMode === 'Cash' && (
-                        <div className="p-3 bg-[#0a141a]/60 rounded border border-slate-800 space-y-2">
+                        <div className="p-3 bg-[#09182e] rounded-lg border border-slate-700 space-y-2">
                           <label className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Cash Received ({currencySymbol})</label>
                           <div className="relative">
                             <input
@@ -3097,7 +3126,7 @@ export default function Vouchers() {
                                   posCashReturned: Math.max(0, val - (prev.totalAmount || 0))
                                 }));
                               }}
-                              className="w-full bg-slate-800 text-white font-black text-sm p-2 rounded border border-slate-700 outline-none focus:border-amber-400 focus:ring-0"
+                              className="w-full bg-slate-800 text-white font-black text-sm p-2 rounded-lg border border-slate-700 outline-none focus:border-amber-400 focus:ring-0"
                               placeholder="Enter Cash Received"
                             />
                             <button
@@ -3110,7 +3139,7 @@ export default function Vouchers() {
                                   posCashReturned: Math.max(0, roundedVal - (prev.totalAmount || 0))
                                 }));
                               }}
-                              className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-bold bg-slate-700 hover:bg-slate-600 text-[#ffcb2b] px-1.5 py-0.5 rounded transition-all"
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] font-bold bg-slate-700 hover:bg-slate-600 text-amber-300 px-1.5 py-0.5 rounded transition-all cursor-pointer"
                             >
                               EXACT
                             </button>
@@ -3131,7 +3160,7 @@ export default function Vouchers() {
                                     posCashReturned: Math.max(0, newVal - currentTotal)
                                   }));
                                 }}
-                                className="flex-1 bg-slate-800 hover:bg-[#1c2930] active:scale-95 transition-all py-1 text-[9px] font-bold text-slate-300 rounded border border-slate-750 font-mono"
+                                className="flex-1 bg-slate-800 hover:bg-slate-700 active:scale-95 transition-all py-1 text-[9px] font-bold text-slate-300 rounded border border-slate-700 font-mono cursor-pointer"
                               >
                                 {currencySymbol}{demon}
                               </button>
@@ -3236,7 +3265,7 @@ export default function Vouchers() {
               ) : (
                 <>
                   {/* Voucher Sheet paper card */}
-                  <div className="flex-1 bg-white shadow-sm border border-slate-200 border-t-4 border-t-[#0f2942] rounded-xl p-5 overflow-y-auto text-slate-800 select-text">
+                  <div className="flex-1 bg-white shadow-xs border border-slate-200 rounded-xl p-5 overflow-y-auto text-slate-800 select-text">
                     {/* Contextual Plain-English Guidance */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-100">
                       <div>
@@ -3324,7 +3353,7 @@ export default function Vouchers() {
                               });
                               setIsQuickLedgerModalOpen(true);
                             }}
-                            className="px-2.5 py-2 bg-emerald-600 text-white hover:bg-emerald-700 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+                            className="px-2.5 py-2 bg-[#0f2942] text-amber-300 hover:bg-[#163d66] rounded-lg text-xs font-bold transition-colors flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
                             title="Create new party or account (Alt+C)"
                           >
                             <Plus size={14} /> New
@@ -3429,7 +3458,7 @@ export default function Vouchers() {
                               <button
                                 type="button"
                                 onClick={handleCreateDefaultPurchaseLedger}
-                                className="px-2.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+                                className="px-2.5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
                               >
                                 <Plus size={13} /> Auto Purchase A/c
                               </button>
@@ -3438,7 +3467,7 @@ export default function Vouchers() {
                               <button
                                 type="button"
                                 onClick={handleCreateDefaultSalesLedger}
-                                className="px-2.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+                                className="px-2.5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-bold flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
                               >
                                 <Plus size={13} /> Auto Sales A/c
                               </button>
@@ -3596,12 +3625,15 @@ export default function Vouchers() {
 
                 {/* Manufacturing Journal custom inputs */}
                 {formData.type === 'Manufacturing Journal' && (
-                  <div className="space-y-4 mb-6 max-w-4xl border border-dashed border-[#004d5a]/30 bg-[#004d5a]/5 p-4 rounded-sm pb-5 font-mono text-slate-800">
-                    <p className="text-xs uppercase font-bold text-[#004d5a] border-b border-[#004d5a]/20 pb-2 mb-3">🛠️ Manufacturing details (Assembling Finished Item)</p>
+                  <div className="space-y-4 mb-6 max-w-4xl border border-blue-200 bg-blue-50/40 p-4 rounded-xl pb-5 font-mono text-slate-800">
+                    <p className="text-xs uppercase font-bold text-[#0f2942] border-b border-blue-200 pb-2 mb-3 flex items-center gap-1.5">
+                      <Wrench size={14} />
+                      <span>Manufacturing details (Assembling Finished Item)</span>
+                    </p>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* Product to Manufacture */}
                       <div className="space-y-1">
-                        <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider">
+                        <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                           Finished Good Item
                         </label>
                         <select
@@ -3635,7 +3667,7 @@ export default function Vouchers() {
                               items: initialItems
                             });
                           }}
-                          className="w-full bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] p-2 text-xs font-bold font-mono outline-none rounded-sm transition-all"
+                          className="w-full bg-white border border-slate-300 focus:border-[#0f2942] focus:bg-blue-50/40 p-2 text-xs font-bold font-mono outline-none rounded-lg transition-all"
                           required
                         >
                           <option value="">-- Choose Finished Item with BOM predefined --</option>
@@ -3667,7 +3699,7 @@ export default function Vouchers() {
                                 items: updatedItems
                               });
                             }}
-                            className="w-full bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] p-2 text-xs font-bold font-mono outline-none rounded-sm transition-all"
+                            className="w-full bg-white border border-slate-300 focus:border-[#0f2942] focus:bg-blue-50/40 p-2 text-xs font-bold font-mono outline-none rounded-lg transition-all"
                             required
                           >
                             <option value="">-- Select Destination Godown --</option>
@@ -3680,7 +3712,7 @@ export default function Vouchers() {
 
                       {/* Quantity */}
                       <div className="space-y-1 md:col-span-2">
-                        <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wider">
+                        <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                           Quantity of Finished Item to Produce
                         </label>
                         <div className="flex gap-2">
@@ -3713,11 +3745,11 @@ export default function Vouchers() {
                                 items: updatedItems
                               });
                             }}
-                            className="w-full bg-white border border-gray-300 focus:border-teal-600 focus:bg-[#ffffcc] p-2 text-xs font-bold font-mono outline-none rounded-sm transition-all"
+                            className="w-full bg-white border border-slate-300 focus:border-[#0f2942] focus:bg-blue-50/40 p-2 text-xs font-bold font-mono outline-none rounded-lg transition-all"
                             placeholder="Specify manufacture batch quantity"
                             required
                           />
-                          <span className="self-center font-bold text-xs text-slate-600 bg-slate-100 border border-slate-300 px-4 py-2 text-center shrink-0">
+                          <span className="self-center font-bold text-xs text-[#0f2942] bg-slate-100 border border-slate-300 rounded-lg px-4 py-2 text-center shrink-0">
                             {products.find(p => p.id === formData.manufacturedProductId)?.unit || 'Units'}
                           </span>
                         </div>
@@ -3725,28 +3757,28 @@ export default function Vouchers() {
 
                       {/* Live Cost Calculation Card */}
                       {formData.manufacturedProductId && (
-                        <div className="md:col-span-2 mt-2 bg-teal-50 border border-teal-200/50 p-3 rounded-none flex flex-col md:flex-row md:items-center md:justify-between gap-3 text-slate-800">
+                        <div className="md:col-span-2 mt-2 bg-white border border-slate-200 p-3.5 rounded-xl flex flex-col md:flex-row md:items-center md:justify-between gap-3 text-slate-800 shadow-2xs">
                           <div>
-                            <p className="text-[10px] text-teal-700 uppercase font-bold tracking-wider">Estimated Production Cost Summary</p>
+                            <p className="text-[10px] text-[#0f2942] uppercase font-bold tracking-wider">Estimated Production Cost Summary</p>
                             <h4 className="text-xs font-bold mt-0.5">
-                              Producing {formData.manufacturedQuantity || 0} {products.find(p => p.id === formData.manufacturedProductId)?.unit || 'unit(s)'} of <span className="text-[#004d5a] font-extrabold font-mono">{products.find(p => p.id === formData.manufacturedProductId)?.name}</span>
+                              Producing {formData.manufacturedQuantity || 0} {products.find(p => p.id === formData.manufacturedProductId)?.unit || 'unit(s)'} of <span className="text-[#0f2942] font-extrabold font-mono">{products.find(p => p.id === formData.manufacturedProductId)?.name}</span>
                             </h4>
                           </div>
                           <div className="flex gap-4 md:text-right text-xs">
-                            <div className="border-l md:border-l-0 md:border-r border-teal-200 px-3 md:pl-0 md:pr-4">
+                            <div className="border-r border-slate-200 pr-4">
                               <p className="text-[10px] text-slate-500 uppercase">Total Material Cost</p>
-                              <p className="font-extrabold text-[#004d5a] font-mono">
+                              <p className="font-extrabold text-[#0f2942] font-mono">
                                 {formatCurrency((formData.items || []).reduce((s, i) => s + (Number(i.amount) || 0), 0))}
                               </p>
                             </div>
-                            <div className="border-r border-teal-200 pr-4">
+                            <div className="border-r border-slate-200 pr-4">
                               <p className="text-[10px] text-slate-500 uppercase">Additional Costs</p>
-                              <p className="font-extrabold text-orange-600 font-mono">
+                              <p className="font-extrabold text-amber-600 font-mono">
                                 + {formatCurrency((formData.additionalCharges || []).reduce((s, c) => s + (Number(c.amount) || 0), 0))}
                               </p>
                             </div>
                             <div>
-                              <p className="text-[10px] text-teal-700 uppercase font-black tracking-wider">Effective Cost Per 1 {products.find(p => p.id === formData.manufacturedProductId)?.unit || 'Pc'}</p>
+                              <p className="text-[10px] text-[#0f2942] uppercase font-extrabold tracking-wider">Effective Cost Per 1 {products.find(p => p.id === formData.manufacturedProductId)?.unit || 'Pc'}</p>
                               <p className="text-sm font-black text-rose-600 font-mono">
                                 {formatCurrency((formData.manufacturedQuantity || 0) > 0 ? (((formData.items || []).reduce((s, i) => s + (Number(i.amount) || 0), 0) + (formData.additionalCharges || []).reduce((s, c) => s + (Number(c.amount) || 0), 0)) / (Number(formData.manufacturedQuantity) || 1)) : 0)} / {products.find(p => p.id === formData.manufacturedProductId)?.unit || 'Pc'}
                               </p>
@@ -3799,24 +3831,24 @@ export default function Vouchers() {
                   <div className="overflow-x-auto">
                   <table className="w-full text-xs border-collapse">
                     <thead>
-                      <tr className="bg-[#0f2942] text-white border-b border-slate-700">
+                      <tr className="bg-[#0f2942] text-amber-300 border-b border-slate-700">
                         {formData.mode === 'Double Entry' && (
                           <th className="text-left py-2.5 px-3 font-semibold w-20 text-amber-300 border-r border-slate-700">Dr / Cr</th>
                         )}
                         {formData.mode === 'Invoice' ? (
                           <>
-                            <th className="text-left py-2.5 px-3 font-semibold min-w-[210px] text-slate-100">{voucherGuide.particularsLabel}</th>
+                            <th className="text-left py-2.5 px-3 font-semibold min-w-[210px] text-amber-300">{voucherGuide.particularsLabel}</th>
                             {effectiveShowGodown && (
-                              <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-slate-100">{formData.type === 'Stock Journal' ? 'Src Godown' : 'Godown'}</th>
+                              <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-amber-300">{formData.type === 'Stock Journal' ? 'Src Godown' : 'Godown'}</th>
                             )}
                             {effectiveShowGodown && formData.type === 'Stock Journal' && (
-                              <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-slate-100">Dst Godown</th>
+                              <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-amber-300">Dst Godown</th>
                             )}
                             {effectiveShowBatch && (
                               <>
-                                <th className="text-left py-2.5 px-3 font-semibold min-w-[90px] border-l border-slate-700 text-slate-100">Batch</th>
-                                <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-slate-100">Mfg Date</th>
-                                <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-slate-100">Exp Date</th>
+                                <th className="text-left py-2.5 px-3 font-semibold min-w-[90px] border-l border-slate-700 text-amber-300">Batch</th>
+                                <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-amber-300">Mfg Date</th>
+                                <th className="text-left py-2.5 px-3 font-semibold min-w-[110px] border-l border-slate-700 text-amber-300">Exp Date</th>
                               </>
                             )}
                             {isPhysicalStock ? (
@@ -3831,18 +3863,18 @@ export default function Vouchers() {
                                 <th className="text-right py-2.5 px-3 font-semibold min-w-[85px] border-l border-slate-700 text-sky-300">Billed Qty</th>
                               </>
                             ) : (
-                              <th className="text-right py-2.5 px-3 font-semibold min-w-[85px] border-l border-slate-700 text-slate-100">Qty</th>
+                              <th className="text-right py-2.5 px-3 font-semibold min-w-[85px] border-l border-slate-700 text-amber-300">Qty</th>
                             )}
-                            <th className="text-right py-2.5 px-3 font-semibold min-w-[100px] border-l border-slate-700 text-slate-100">Rate</th>
+                            <th className="text-right py-2.5 px-3 font-semibold min-w-[100px] border-l border-slate-700 text-amber-300">Rate</th>
                             {effectiveShowDiscount && (
-                              <th className="text-right py-2.5 px-3 font-semibold min-w-[80px] border-l border-slate-700 text-slate-100">Disc %</th>
+                              <th className="text-right py-2.5 px-3 font-semibold min-w-[80px] border-l border-slate-700 text-amber-300">Disc %</th>
                             )}
-                            <th className="text-right py-2.5 px-3 font-semibold min-w-[120px] border-l border-slate-700 text-slate-100">{isPhysicalStock ? 'Stock Value' : 'Amount'}</th>
+                            <th className="text-right py-2.5 px-3 font-semibold min-w-[120px] border-l border-slate-700 text-amber-300">{isPhysicalStock ? 'Stock Value' : 'Amount'}</th>
                           </>
                         ) : (
                           <>
-                            <th className="text-left py-2.5 px-4 font-semibold w-[62%] text-slate-100">{voucherGuide.particularsLabel}</th>
-                            <th className="text-right py-2.5 px-4 border-l border-slate-700 font-semibold w-[38%] text-slate-100">Amount</th>
+                            <th className="text-left py-2.5 px-4 font-semibold w-[62%] text-amber-300">{voucherGuide.particularsLabel}</th>
+                            <th className="text-right py-2.5 px-4 border-l border-slate-700 font-semibold w-[38%] text-amber-300">Amount</th>
                           </>
                         )}
                       </tr>
@@ -4277,101 +4309,105 @@ export default function Vouchers() {
                             </td>
                           </tr>
 
-                          {formData.withTax && (formData.taxType === 'GST' || !formData.taxType) && !formData.isInterState && (
+                          {!NON_TAX_VOUCHER_TYPES.includes(formData.type as string) && (
                             <>
-                              <tr className="border-t border-slate-100 text-xs bg-white">
-                                <td className="py-1.5 px-4 text-left text-slate-600">
-                                  CGST ({(Number(formData.gstRate) || 18) / 2}%)
-                                </td>
-                                {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
-                                  <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
-                                )}
-                                <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
-                                  {formatCurrency(formData.cgst || 0)}
-                                </td>
-                              </tr>
-                              <tr className="border-t border-slate-100 text-xs bg-white">
-                                <td className="py-1.5 px-4 text-left text-slate-600">
-                                  SGST ({(Number(formData.gstRate) || 18) / 2}%)
-                                </td>
-                                {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
-                                  <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
-                                )}
-                                <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
-                                  {formatCurrency(formData.sgst || 0)}
-                                </td>
-                              </tr>
+                              {formData.withTax && (formData.taxType === 'GST' || !formData.taxType) && !formData.isInterState && (
+                                <>
+                                  <tr className="border-t border-slate-100 text-xs bg-white">
+                                    <td className="py-1.5 px-4 text-left text-slate-600">
+                                      CGST ({(Number(formData.gstRate) || 18) / 2}%)
+                                    </td>
+                                    {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                      <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                    )}
+                                    <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                      {formatCurrency(formData.cgst || 0)}
+                                    </td>
+                                  </tr>
+                                  <tr className="border-t border-slate-100 text-xs bg-white">
+                                    <td className="py-1.5 px-4 text-left text-slate-600">
+                                      SGST ({(Number(formData.gstRate) || 18) / 2}%)
+                                    </td>
+                                    {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                      <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                    )}
+                                    <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                      {formatCurrency(formData.sgst || 0)}
+                                    </td>
+                                  </tr>
+                                </>
+                              )}
+
+                              {formData.withTax && (formData.taxType === 'GST' || !formData.taxType) && formData.isInterState && (
+                                <tr className="border-t border-slate-100 text-xs bg-white">
+                                  <td className="py-1.5 px-4 text-left text-slate-600">
+                                    IGST ({formData.gstRate || 18}%)
+                                  </td>
+                                  {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                    <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                  )}
+                                  <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                    {formatCurrency(formData.igst || 0)}
+                                  </td>
+                                </tr>
+                              )}
+
+                              {formData.withTax && (formData.taxType === 'VAT' || formData.taxType === 'Sales Tax' || formData.taxType === 'Tax') && (
+                                <tr className="border-t border-slate-100 text-xs bg-white">
+                                  <td className="py-1.5 px-4 text-left text-slate-600">
+                                    {(formData.taxType === 'Sales Tax' ? 'Sales Tax' : formData.taxType === 'Tax' ? 'Tax' : 'VAT')} ({formData.gstRate !== undefined ? formData.gstRate : defaultTaxRate}%)
+                                  </td>
+                                  {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                    <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                  )}
+                                  <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                    {formatCurrency(formData.vatAmount || 0)}
+                                  </td>
+                                </tr>
+                              )}
+
+                              {formData.withTax && formData.taxType === 'TDS' && (
+                                <tr className="border-t border-slate-100 text-xs bg-rose-50/50">
+                                  <td className="py-1.5 px-4 text-left text-rose-700 font-semibold">
+                                    TDS Deduction (-{formData.gstRate || 18}%)
+                                  </td>
+                                  {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                    <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                  )}
+                                  <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-rose-700 font-bold">
+                                    -{formatCurrency(formData.tdsAmount || 0)}
+                                  </td>
+                                </tr>
+                              )}
+
+                              {formData.withTax && formData.taxType === 'Excise' && (
+                                <tr className="border-t border-slate-100 text-xs bg-white">
+                                  <td className="py-1.5 px-4 text-left text-slate-600">
+                                    Excise Duty ({formData.gstRate || 18}%)
+                                  </td>
+                                  {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                    <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                  )}
+                                  <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                    {formatCurrency(formData.exciseAmount || 0)}
+                                  </td>
+                                </tr>
+                              )}
+
+                              {formData.withTax && formData.taxType === 'Service Tax' && (
+                                <tr className="border-t border-slate-100 text-xs bg-white">
+                                  <td className="py-1.5 px-4 text-left text-slate-600">
+                                    Service Tax ({formData.gstRate || 18}%)
+                                  </td>
+                                  {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                    <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                  )}
+                                  <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                    {formatCurrency(formData.serviceTaxAmount || 0)}
+                                  </td>
+                                </tr>
+                              )}
                             </>
-                          )}
-
-                          {formData.withTax && (formData.taxType === 'GST' || !formData.taxType) && formData.isInterState && (
-                            <tr className="border-t border-slate-100 text-xs bg-white">
-                              <td className="py-1.5 px-4 text-left text-slate-600">
-                                IGST ({formData.gstRate || 18}%)
-                              </td>
-                              {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
-                                <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
-                              )}
-                              <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
-                                {formatCurrency(formData.igst || 0)}
-                              </td>
-                            </tr>
-                          )}
-
-                          {formData.withTax && (formData.taxType === 'VAT' || formData.taxType === 'Sales Tax' || formData.taxType === 'Tax') && (
-                            <tr className="border-t border-slate-100 text-xs bg-white">
-                              <td className="py-1.5 px-4 text-left text-slate-600">
-                                {(formData.taxType === 'Sales Tax' ? 'Sales Tax' : formData.taxType === 'Tax' ? 'Tax' : 'VAT')} ({formData.gstRate !== undefined ? formData.gstRate : defaultTaxRate}%)
-                              </td>
-                              {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
-                                <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
-                              )}
-                              <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
-                                {formatCurrency(formData.vatAmount || 0)}
-                              </td>
-                            </tr>
-                          )}
-
-                          {formData.withTax && formData.taxType === 'TDS' && (
-                            <tr className="border-t border-slate-100 text-xs bg-rose-50/50">
-                              <td className="py-1.5 px-4 text-left text-rose-700 font-semibold">
-                                TDS Deduction (-{formData.gstRate || 18}%)
-                              </td>
-                              {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
-                                <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
-                              )}
-                              <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-rose-700 font-bold">
-                                -{formatCurrency(formData.tdsAmount || 0)}
-                              </td>
-                            </tr>
-                          )}
-
-                          {formData.withTax && formData.taxType === 'Excise' && (
-                            <tr className="border-t border-slate-100 text-xs bg-white">
-                              <td className="py-1.5 px-4 text-left text-slate-600">
-                                Excise Duty ({formData.gstRate || 18}%)
-                              </td>
-                              {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
-                                <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
-                              )}
-                              <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
-                                {formatCurrency(formData.exciseAmount || 0)}
-                              </td>
-                            </tr>
-                          )}
-
-                          {formData.withTax && formData.taxType === 'Service Tax' && (
-                            <tr className="border-t border-slate-100 text-xs bg-white">
-                              <td className="py-1.5 px-4 text-left text-slate-600">
-                                Service Tax ({formData.gstRate || 18}%)
-                              </td>
-                              {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
-                                <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
-                              )}
-                              <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
-                                {formatCurrency(formData.serviceTaxAmount || 0)}
-                              </td>
-                            </tr>
                           )}
                         </>
                       )}
@@ -4398,26 +4434,26 @@ export default function Vouchers() {
 
                 {/* Additional Costs for Manufacturing Journal */}
                 {formData.type === 'Manufacturing Journal' && (
-                  <div className="mt-4 border border-teal-200 bg-white rounded-sm overflow-hidden mb-4">
-                     <p className="bg-teal-50 px-4 py-2 text-[11px] font-bold text-teal-800 uppercase tracking-wide border-b border-teal-200 flex items-center justify-between">
+                  <div className="mt-4 border border-slate-200 bg-white rounded-xl overflow-hidden mb-4 shadow-2xs">
+                     <p className="bg-slate-100 px-4 py-2 text-[11px] font-bold text-[#0f2942] uppercase tracking-wide border-b border-slate-200 flex items-center justify-between">
                        <span>Additional Costs (Power, Labour, Packing, etc.)</span>
-                       <span className="text-orange-600 font-mono">
+                       <span className="text-amber-600 font-mono">
                          {formatCurrency((formData.additionalCharges || []).reduce((s, c) => s + (c.amount || 0), 0))}
                        </span>
                      </p>
                      <table className="w-full text-xs font-mono border-collapse">
                         <thead>
-                          <tr className="bg-slate-100 text-slate-700">
-                            <th className="py-2 px-4 text-left font-bold border-r border-slate-200 uppercase tracking-wider">Ledger Account</th>
-                            <th className="py-2 px-4 text-right font-bold uppercase tracking-wider w-40 border-l border-slate-200">Amount</th>
+                          <tr className="bg-[#0f2942] text-amber-300 border-b border-slate-700">
+                            <th className="py-2 px-4 text-left font-bold border-r border-slate-700 uppercase tracking-wider">Ledger Account</th>
+                            <th className="py-2 px-4 text-right font-bold uppercase tracking-wider w-40 border-l border-slate-700">Amount</th>
                             <th className="w-10"></th>
                           </tr>
                         </thead>
                         <tbody>
                           {(formData.additionalCharges || []).map((charge, idx) => (
-                            <tr key={idx} className="border-t border-slate-200 hover:bg-slate-50 transition-colors">
+                            <tr key={idx} className="border-t border-slate-200 even:bg-slate-50/70 hover:bg-blue-50/50 transition-colors">
                               <td className="p-0 flex items-center border-r border-slate-200 relative group h-full">
-                                <Search size={12} className="absolute left-2.5 top-2.5 text-slate-400 group-focus-within:text-teal-600" />
+                                <Search size={12} className="absolute left-2.5 top-2.5 text-slate-400 group-focus-within:text-[#0f2942]" />
                                 <select
                                   value={charge.ledgerId}
                                   onChange={(e) => {
@@ -4432,7 +4468,7 @@ export default function Vouchers() {
                                     newCharges[idx].ledgerId = val;
                                     setFormData({ ...formData, additionalCharges: newCharges });
                                   }}
-                                  className="w-full h-full p-2 pl-7 outline-none bg-transparent hover:bg-slate-100 focus:bg-[#ffffcc] transition-colors"
+                                  className="w-full h-full p-2 pl-7 outline-none bg-transparent hover:bg-slate-100 focus:bg-blue-50/40 transition-colors"
                                 >
                                   <option value="">-- Select Expense Ledger --</option>
                                   <option value="create_new_ledger" className="font-bold text-blue-600 bg-blue-50">+ Create New Ledger (Alt+C)</option>
@@ -4469,7 +4505,7 @@ export default function Vouchers() {
                                     setQuickLedgerData({ name: '', group: 'Current Assets', openingBalance: 0, currentBalance: 0 });
                                     setIsQuickLedgerModalOpen(true);
                                   }}
-                                  className="ml-1 mr-1 p-1 bg-teal-50 text-teal-700 hover:bg-teal-100 rounded opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
+                                  className="ml-1 mr-1 p-1 bg-blue-50 text-[#0f2942] hover:bg-blue-100 rounded opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
                                   title="Quick create"
                                 >
                                   <Plus size={10} />
@@ -4495,7 +4531,7 @@ export default function Vouchers() {
                                     
                                     setFormData(newFormData);
                                   }}
-                                  className="w-full h-full p-2 bg-transparent text-right outline-none hover:bg-slate-100 focus:bg-[#ffffcc] transition-colors font-bold text-teal-900"
+                                  className="w-full h-full p-2 bg-transparent text-right outline-none hover:bg-slate-100 focus:bg-blue-50/40 transition-colors font-bold text-[#0f2942]"
                                 />
                               </td>
                               <td className="p-0 w-10 text-center">
@@ -4541,7 +4577,7 @@ export default function Vouchers() {
                 {/* Bottom Tax Controls & 1-Click Narration Section */}
                 <div className="mt-5 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                   {/* Narration + Quick Chips */}
-                  <div className={`${showGst && formData.mode !== 'Double Entry' && !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(formData.type as string) ? 'xl:col-span-7' : 'xl:col-span-12'} bg-slate-50/70 border border-slate-200 rounded-xl p-4 relative`}>
+                  <div className={`${showGst && formData.mode !== 'Double Entry' && !NON_TAX_VOUCHER_TYPES.includes(formData.type as string) ? 'xl:col-span-7' : 'xl:col-span-12'} bg-slate-50/70 border border-slate-200 rounded-xl p-4 relative`}>
                     <div className="flex items-center justify-between mb-2">
                       <label className="text-xs font-bold text-slate-700">
                         Narration / Note (Optional)
@@ -4607,7 +4643,7 @@ export default function Vouchers() {
                   </div>
 
                   {/* Easy Tax & GST Presets Panel */}
-                  {showGst && formData.mode !== 'Double Entry' && !['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(formData.type as string) && (
+                  {showGst && formData.mode !== 'Double Entry' && !NON_TAX_VOUCHER_TYPES.includes(formData.type as string) && (
                     <div className="xl:col-span-5 bg-slate-50/70 border border-slate-200 rounded-xl p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <label className="flex items-center gap-2 cursor-pointer">
@@ -4615,7 +4651,7 @@ export default function Vouchers() {
                             type="checkbox"
                             checked={formData.withTax}
                             onChange={(e) => setFormData({ ...formData, withTax: e.target.checked })}
-                            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                            className="w-4 h-4 rounded border-slate-300 accent-[#0f2942] focus:ring-0 cursor-pointer"
                           />
                           <span className="text-xs font-bold text-slate-800">Apply GST / Tax</span>
                         </label>
@@ -4625,7 +4661,7 @@ export default function Vouchers() {
                               type="checkbox"
                               checked={!!(formData.useSeparateQtyColumns !== undefined ? formData.useSeparateQtyColumns : activeCompany?.useSeparateQtyColumns)}
                               onChange={(e) => handleSeparateQtyToggle(e.target.checked)}
-                              className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-0 cursor-pointer"
+                              className="w-3.5 h-3.5 rounded border-slate-300 accent-[#0f2942] focus:ring-0 cursor-pointer"
                             />
                             <span>Actual &amp; Billed Qty</span>
                           </label>
@@ -4642,7 +4678,7 @@ export default function Vouchers() {
                                 onClick={() => setFormData({ ...formData, gstRate: pct })}
                                 className={`px-2.5 py-1 rounded-md text-xs font-mono font-bold transition-all border cursor-pointer ${
                                   (formData.gstRate ?? 18) === pct
-                                    ? 'bg-[#0f2942] text-white border-[#0f2942]'
+                                    ? 'bg-[#0f2942] text-amber-300 border-[#0f2942]'
                                     : 'bg-white text-slate-700 border-slate-200 hover:border-blue-400'
                                 }`}
                               >
@@ -4669,7 +4705,7 @@ export default function Vouchers() {
                             <select
                               value={formData.taxType || defaultTaxType}
                               onChange={(e) => setFormData({ ...formData, taxType: e.target.value as any })}
-                              className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                              className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-[#0f2942] cursor-pointer"
                             >
                               <option value="GST">GST (CGST + SGST / IGST)</option>
                               <option value="VAT">VAT</option>
@@ -4686,7 +4722,7 @@ export default function Vouchers() {
                                   type="checkbox"
                                   checked={formData.isInterState}
                                   onChange={(e) => setFormData({ ...formData, isInterState: e.target.checked })}
-                                  className="w-3.5 h-3.5 rounded border-slate-300 text-blue-600 focus:ring-0 cursor-pointer"
+                                  className="w-3.5 h-3.5 rounded border-slate-300 accent-[#0f2942] focus:ring-0 cursor-pointer"
                                 />
                                 <span>Outside State (IGST)</span>
                               </label>
@@ -4773,14 +4809,15 @@ export default function Vouchers() {
               )}
             </form>
 
-            {/* Right Smart Entry Assistant Sidebar */}
+            {/* Right Smart Entry Assistant Panel */}
             <aside className="w-72 hidden lg:flex bg-white border-l border-slate-200 flex-col p-4 shrink-0 text-slate-800 overflow-y-auto space-y-4">
               {/* Live Account Balance Impact Card */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
-                <h3 className="text-xs font-bold text-[#0f2942] flex items-center justify-between">
-                  <span>Account Impact</span>
-                  <span className="text-[11px] font-medium text-slate-500">{formData.type}</span>
-                </h3>
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+                <div className="bg-[#0f2942] px-3.5 py-2 flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-amber-300 uppercase tracking-wider">Account Impact</h3>
+                  <span className="text-[11px] font-medium text-sky-200">{formData.type}</span>
+                </div>
+                <div className="p-3.5 space-y-2.5">
                 {formData.ledgerId ? (
                   (() => {
                     const selectedLedger = ledgers.find(l => l.id === formData.ledgerId);
@@ -4811,20 +4848,22 @@ export default function Vouchers() {
                     Select a party, cash, or bank account to preview its live closing balance impact.
                   </p>
                 )}
+                </div>
               </div>
 
               {/* Quick Templates Section */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-[#0f2942]">Quick Templates</h3>
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+                <div className="bg-[#0f2942] px-3.5 py-2 flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-amber-300 uppercase tracking-wider">Quick Templates</h3>
                   <button
                     type="button"
                     onClick={handleSaveTemplate}
-                    className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                    className="text-[11px] font-bold text-sky-200 hover:text-amber-300 cursor-pointer"
                   >
                     + Save
                   </button>
                 </div>
+                <div className="p-3.5">
                 {templates.filter(t => t.type === formData.type).length > 0 ? (
                   <div className="space-y-1.5 max-h-40 overflow-y-auto">
                     {templates.filter(t => t.type === formData.type).map((tpl) => (
@@ -4832,7 +4871,7 @@ export default function Vouchers() {
                         key={tpl.id}
                         type="button"
                         onClick={() => handleLoadTemplate(tpl)}
-                        className="w-full text-left p-2 bg-white hover:bg-blue-50 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+                        className="w-full text-left p-2 bg-slate-50 hover:bg-blue-50 border border-slate-200 rounded-lg transition-colors cursor-pointer"
                       >
                         <div className="text-xs font-semibold text-slate-800 truncate">{tpl.name}</div>
                         <div className="text-[11px] text-slate-500 font-mono tabular-nums">{formatCurrency(tpl.amount)}</div>
@@ -4844,14 +4883,15 @@ export default function Vouchers() {
                     Save recurring {formData.type} bills here for 1-click entry next time.
                   </p>
                 )}
+                </div>
               </div>
 
               {/* Collapsible Keyboard Shortcuts Cheatsheet */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
                 <button
                   type="button"
                   onClick={() => setShowShortcutsGuide(!showShortcutsGuide)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-xs font-bold text-[#0f2942] transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-2.5 bg-[#0f2942] hover:bg-[#163d66] flex items-center justify-between text-xs font-bold text-amber-300 transition-colors cursor-pointer uppercase tracking-wider"
                 >
                   <span>Keyboard Shortcuts</span>
                   {showShortcutsGuide ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -4880,7 +4920,7 @@ export default function Vouchers() {
       ) : (
         /* Day Book View (Master-Detail) */
         <div className="flex-1 flex overflow-hidden font-mono">
-          {/* Left Sidebar: Voucher List */}
+          {/* Left Voucher List Panel */}
           <div className="w-96 bg-[#0b1c36] text-white flex flex-col border-r border-slate-800 shadow-lg z-10 font-mono">
             <div className="p-4 bg-gradient-to-r from-[#0f2942] to-[#163d66] border-b border-slate-700">
               <div className="flex items-center justify-between mb-4">
@@ -4936,10 +4976,10 @@ export default function Vouchers() {
                         <div className="flex items-center gap-1.5">
                           <span className={`text-[10px] font-mono ${selectedIndex === index ? 'text-[#0f2942]' : 'text-amber-300'}`}>#{voucher.voucherNumber}</span>
                           {voucher.status && voucher.status !== 'Regular' && (
-                            <span className={`text-[8px] font-mono font-bold px-1 rounded-sm ${
+                            <span className={`text-[8px] font-mono font-bold px-1 rounded ${
                               voucher.status === 'Cancelled' ? 'bg-rose-950 text-rose-300 border border-rose-800' :
-                              voucher.status === 'Optional' ? 'bg-orange-950 text-orange-300 border border-orange-850' :
-                              'bg-indigo-950 text-indigo-300 border border-indigo-850'
+                              voucher.status === 'Optional' ? 'bg-orange-950 text-orange-300 border border-orange-800' :
+                              'bg-indigo-950 text-indigo-300 border border-indigo-800'
                             }`}>
                               [{voucher.status}]
                             </span>
@@ -5076,10 +5116,11 @@ export default function Vouchers() {
       {isQuickLedgerModalOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
           <div className="bg-white w-full max-w-md rounded-xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="font-bold text-slate-800">{quickLedgerData.id ? 'Edit Ledger Details' : t('quick_create_ledger')}</h3>
-              <button onClick={() => setIsQuickLedgerModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <X size={20} />
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="font-extrabold text-amber-300 uppercase tracking-wider text-xs">{quickLedgerData.id ? 'Edit Ledger Details' : t('quick_create_ledger')}</h3>
+              <button type="button" onClick={() => setIsQuickLedgerModalOpen(false)} className="flex items-center gap-1 px-2 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded text-[10px] font-bold cursor-pointer">
+                <span>Esc</span>
+                <X size={13} />
               </button>
             </div>
             <form onSubmit={handleQuickLedgerSubmit} className="p-6 space-y-4">
@@ -5153,17 +5194,17 @@ export default function Vouchers() {
                   </div>
                 </div>
               )}
-              <div className="pt-4 flex space-x-3">
+              <div className="pt-4 flex space-x-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setIsQuickLedgerModalOpen(false)}
-                  className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-lg font-bold hover:bg-slate-50 transition-colors"
+                  className="flex-1 px-4 py-2 border border-slate-300 text-slate-700 rounded-lg font-bold text-xs hover:bg-slate-100 transition-colors cursor-pointer"
                 >
                   {t('cancel')}
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg font-bold hover:bg-blue-700 transition-colors"
+                  className="flex-1 px-4 py-2 bg-[#0f2942] text-amber-300 rounded-lg font-extrabold text-xs hover:bg-[#163d66] transition-colors cursor-pointer"
                 >
                   {quickLedgerData.id ? 'Save Changes' : t('create_ledger')}
                 </button>
@@ -5176,10 +5217,11 @@ export default function Vouchers() {
       {isQuickProductModalOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
           <div className="bg-white w-full max-w-md rounded-xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="font-bold text-slate-800">{t('quick_create_product')}</h3>
-              <button onClick={() => setIsQuickProductModalOpen(false)} className="text-slate-400 hover:text-slate-600">
-                <X size={20} />
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="font-extrabold text-amber-300 uppercase tracking-wider text-xs">{t('quick_create_product')}</h3>
+              <button type="button" onClick={() => setIsQuickProductModalOpen(false)} className="flex items-center gap-1 px-2 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded text-[10px] font-bold cursor-pointer">
+                <span>Esc</span>
+                <X size={13} />
               </button>
             </div>
             <form onSubmit={handleQuickProductSubmit} className="p-6 space-y-4">
@@ -5215,7 +5257,7 @@ export default function Vouchers() {
                         setIsCreatingUnitInline(prev => !prev);
                         setTimeout(() => newUnitSymbolRef.current?.focus(), 60);
                       }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded transition-colors cursor-pointer"
                     >
                       <Plus size={12} />
                       <span>{isCreatingUnitInline ? 'Close' : 'New Unit'}</span>
@@ -5232,7 +5274,7 @@ export default function Vouchers() {
                         decimalPlaces: matchedUnit ? matchedUnit.decimalPlaces : ((newUnit === 'Kg' || newUnit === 'Ltr') ? (quickProductData.decimalPlaces || 2) : 0)
                       });
                     }}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none"
                   >
                     {mergedUnitOptions.map((u) => (
                       <option key={u.symbol} value={u.symbol}>
@@ -5247,14 +5289,14 @@ export default function Vouchers() {
                     type="number"
                     value={quickProductData.gstRate}
                     onChange={(e) => setQuickProductData({ ...quickProductData, gstRate: Number(e.target.value) })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none"
                   />
                 </div>
               </div>
               {isCreatingUnitInline && (
-                <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-3 space-y-2.5">
+                <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-emerald-900">Create New Unit (Direct Add)</span>
+                    <span className="text-xs font-bold text-[#0f2942]">Create New Unit (Direct Add)</span>
                     <button
                       type="button"
                       onClick={() => setIsCreatingUnitInline(false)}
@@ -5279,7 +5321,7 @@ export default function Vouchers() {
                             handleCreateQuickInlineUnit();
                           }
                         }}
-                        className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold outline-none focus:border-emerald-600"
+                        className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-[#0f2942]"
                       />
                     </div>
                     <div>
@@ -5296,7 +5338,7 @@ export default function Vouchers() {
                             handleCreateQuickInlineUnit();
                           }
                         }}
-                        className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold outline-none focus:border-emerald-600"
+                        className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-[#0f2942]"
                       />
                     </div>
                     <div>
@@ -5304,7 +5346,7 @@ export default function Vouchers() {
                       <select
                         value={newUnitData.decimalPlaces}
                         onChange={(e) => setNewUnitData(prev => ({ ...prev, decimalPlaces: Number(e.target.value) }))}
-                        className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold outline-none focus:border-emerald-600"
+                        className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-[#0f2942]"
                       >
                         <option value={0}>0</option>
                         <option value={1}>1</option>
@@ -5317,7 +5359,7 @@ export default function Vouchers() {
                     <button
                       type="button"
                       onClick={() => setIsCreatingUnitInline(false)}
-                      className="px-3 py-1 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded hover:bg-slate-50 cursor-pointer"
+                      className="px-3 py-1 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -5325,7 +5367,7 @@ export default function Vouchers() {
                       type="button"
                       disabled={savingNewUnit}
                       onClick={handleCreateQuickInlineUnit}
-                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-extrabold text-amber-300 bg-[#0f2942] hover:bg-[#163d66] rounded-lg disabled:opacity-50 cursor-pointer"
                     >
                       <Check size={13} />
                       <span>{savingNewUnit ? 'Saving...' : 'Save & Select'}</span>
@@ -5340,7 +5382,7 @@ export default function Vouchers() {
                     <select
                       value={quickProductData.decimalPlaces}
                       onChange={(e) => setQuickProductData({ ...quickProductData, decimalPlaces: Number(e.target.value) })}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none"
                     >
                       <option value={0}>0</option>
                       <option value={1}>1</option>
@@ -5357,7 +5399,7 @@ export default function Vouchers() {
                     type="number"
                     value={quickProductData.purchasePrice}
                     onChange={(e) => setQuickProductData({ ...quickProductData, purchasePrice: Number(e.target.value) })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none"
                   />
                 </div>
                 <div>
@@ -5366,21 +5408,21 @@ export default function Vouchers() {
                     type="number"
                     value={quickProductData.salesPrice}
                     onChange={(e) => setQuickProductData({ ...quickProductData, salesPrice: Number(e.target.value) })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none"
                   />
                 </div>
               </div>
-              <div className="pt-4 flex space-x-3">
+              <div className="pt-4 flex space-x-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => setIsQuickProductModalOpen(false)}
-                  className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-lg font-bold hover:bg-slate-50 transition-colors"
+                  className="flex-1 px-4 py-2 border border-slate-300 text-slate-700 rounded-lg font-bold text-xs hover:bg-slate-100 transition-colors cursor-pointer"
                 >
                   {t('cancel')}
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg font-bold hover:bg-blue-700 transition-colors"
+                  className="flex-1 px-4 py-2 bg-[#0f2942] text-amber-300 rounded-lg font-extrabold text-xs hover:bg-[#163d66] transition-colors cursor-pointer"
                 >
                   {t('create_product')}
                 </button>
@@ -5391,37 +5433,38 @@ export default function Vouchers() {
       )}
 
       {showPrintPreview && printingVoucher && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto print:p-0 print:bg-white print:block print:overflow-visible print:static">
-          <div className="bg-white w-full max-w-4xl rounded-2xl shadow-2xl overflow-hidden print:shadow-none print:rounded-none">
-            <div className="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50 print:hidden">
-              <h2 className="text-lg font-bold text-gray-900 flex items-center space-x-2">
-                <Printer size={20} className="text-blue-600" />
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto print:p-0 print:bg-white print:block print:overflow-visible print:static">
+          <div className="bg-white w-full max-w-4xl rounded-xl shadow-2xl border border-slate-200 overflow-hidden print:shadow-none print:border-none print:rounded-none">
+            <div className="px-5 py-3.5 border-b border-slate-700 flex items-center justify-between bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white print:hidden">
+              <h2 className="text-sm font-extrabold uppercase tracking-wider text-amber-300 flex items-center space-x-2">
+                <Printer size={16} />
                 <span>{t('print_preview')}</span>
               </h2>
-              <div className="flex items-center space-x-3">
+              <div className="flex items-center space-x-2.5">
                 <button
                   onClick={handleDownloadPDF}
-                  className="bg-green-600 text-white px-6 py-2 rounded-lg font-bold hover:bg-green-700 flex items-center space-x-2 shadow-lg"
+                  className="bg-emerald-600 text-white px-4 py-1.5 rounded-lg text-xs font-bold hover:bg-emerald-700 flex items-center space-x-1.5 shadow-sm cursor-pointer"
                 >
-                  <Download size={18} />
+                  <Download size={14} />
                   <span>{t('download_pdf')}</span>
                 </button>
                 <button
                   onClick={handlePrint}
-                  className="bg-blue-600 text-white px-6 py-2 rounded-lg font-bold hover:bg-blue-700 flex items-center space-x-2 shadow-lg"
+                  className="bg-amber-400 text-slate-950 px-4 py-1.5 rounded-lg text-xs font-extrabold hover:bg-amber-300 flex items-center space-x-1.5 shadow-sm cursor-pointer"
                 >
-                  <Printer size={18} />
+                  <Printer size={14} />
                   <span>{t('print_now')}</span>
                 </button>
                 <button
                   onClick={() => setShowPrintPreview(false)}
-                  className="p-2 hover:bg-gray-200 rounded-lg text-gray-500"
+                  className="flex items-center gap-1 px-2.5 py-1.5 bg-white/15 hover:bg-white/25 border border-white/20 rounded-lg text-xs font-bold cursor-pointer"
                 >
-                  <X size={24} />
+                  <span>Esc</span>
+                  <X size={14} />
                 </button>
               </div>
             </div>
-            <div className="p-8 bg-[#f3f4f6] print:p-0 print:bg-[#ffffff] overflow-y-auto max-h-[80vh] print:max-h-none">
+            <div className="p-8 bg-[#e8eef5] print:p-0 print:bg-[#ffffff] overflow-y-auto max-h-[80vh] print:max-h-none">
               <div id="voucher-print-area" style={{ backgroundColor: '#ffffff' }}>
                 <VoucherPrint 
                   voucher={printingVoucher} 
@@ -5635,7 +5678,7 @@ export default function Vouchers() {
                                 voucherNumber: getNextVoucherNumber(item.type),
                                 ledgerId: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(item.type) ? '' : prev.ledgerId,
                                 salesPurchaseLedgerId: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(item.type) ? '' : prev.salesPurchaseLedgerId,
-                                withTax: ['Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(item.type) ? false : prev.withTax,
+                                withTax: !NON_TAX_VOUCHER_TYPES.includes(item.type) && item.mode !== 'Double Entry',
                                 items: item.items.map(i => ({ ...i }))
                               }));
                               setIsOtherVouchersOpen(false);
@@ -5671,7 +5714,7 @@ export default function Vouchers() {
             </div>
 
             {/* Visual Hints Footer */}
-            <div className="bg-[#0f2127] border-t border-[#294c58] px-3 py-1 text-[9px] text-gray-400 flex justify-between select-none">
+            <div className="bg-[#0f2942] border-t border-slate-700 px-3 py-1.5 text-[9px] text-sky-200 flex justify-between select-none">
               <span>↑↓: Move</span>
               <span>Enter / Click: Select</span>
               <span>Esc: Quit</span>
@@ -5683,28 +5726,43 @@ export default function Vouchers() {
       {isDeleteModalOpen && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
           <div className="bg-white w-full max-w-md rounded-xl shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="p-6 text-center">
-              <div className="w-16 h-16 bg-rose-100 text-rose-600 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Trash2 size={32} />
-              </div>
-              <h3 className="text-xl font-bold text-slate-800 mb-2">{t('confirm_delete')}</h3>
-              <p className="text-slate-600 mb-6">
-                {t('confirm_delete_voucher_msg')} <span className="font-bold text-slate-900">{voucherToDelete?.voucherNumber}</span>? 
+            <div className="bg-gradient-to-r from-rose-700 to-rose-800 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="font-extrabold uppercase tracking-wider text-xs flex items-center gap-2">
+                <Trash2 size={15} />
+                <span>{t('confirm_delete')}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDeleteModalOpen(false);
+                  setVoucherToDelete(null);
+                }}
+                className="flex items-center gap-1 px-2 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded text-[10px] font-bold cursor-pointer"
+              >
+                <span>Esc</span>
+                <X size={13} />
+              </button>
+            </div>
+            <div className="p-6">
+              <p className="text-sm text-slate-600 mb-6 leading-relaxed">
+                {t('confirm_delete_voucher_msg')} <span className="font-bold text-[#0f2942]">{voucherToDelete?.voucherNumber}</span>?{' '}
                 {t('reverse_impact_msg')}
               </p>
-              <div className="flex space-x-3">
+              <div className="flex space-x-3 pt-3 border-t border-slate-200">
                 <button
+                  type="button"
                   onClick={() => {
                     setIsDeleteModalOpen(false);
                     setVoucherToDelete(null);
                   }}
-                  className="flex-1 px-4 py-2 border border-slate-200 text-slate-600 rounded-lg font-bold hover:bg-slate-50 transition-colors"
+                  className="flex-1 px-4 py-2 border border-slate-300 text-slate-700 rounded-lg font-bold text-xs hover:bg-slate-100 transition-colors cursor-pointer"
                 >
                   {t('cancel')}
                 </button>
                 <button
+                  type="button"
                   onClick={confirmDelete}
-                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 transition-colors shadow-lg shadow-red-200"
+                  className="flex-1 px-4 py-2 bg-rose-600 text-white rounded-lg font-extrabold text-xs hover:bg-rose-700 transition-colors shadow-xs cursor-pointer"
                 >
                   {t('delete_voucher')}
                 </button>

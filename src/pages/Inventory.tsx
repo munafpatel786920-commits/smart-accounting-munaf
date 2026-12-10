@@ -6,7 +6,7 @@ import { db, auth } from '../firebase';
 import { Product, Voucher, Godown, UnitMaster } from '../types';
 import { formatCurrency } from '../lib/utils';
 import { calculateProductStocks } from '../lib/voucherUtils';
-import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye, Check } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye, Check, ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { useCompany } from '../contexts/CompanyContext';
@@ -617,10 +617,19 @@ export default function Inventory() {
                 className="pl-8 pr-3 py-1.5 bg-white/10 text-white placeholder-sky-200/70 border border-white/20 rounded-lg text-xs font-medium outline-none w-48 focus:border-amber-300 focus:bg-white/15"
               />
             </div>
+
+            <button 
+              onClick={() => navigate(-1)}
+              className="bg-white/15 hover:bg-white/25 text-white px-2.5 py-1.5 border border-white/20 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+              title="Back (Esc)"
+            >
+              <ArrowLeft size={13} />
+              <span>Esc</span>
+            </button>
             
             <button 
               onClick={downloadTemplate}
-              className="bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
+              className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
               title={t('download_excel_template')}
             >
               <FileText size={13} />
@@ -638,7 +647,7 @@ export default function Inventory() {
               <button 
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing}
-                className="bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {importing ? (
                   <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white"></div>
@@ -666,7 +675,7 @@ export default function Inventory() {
         <div className="flex-1 overflow-y-auto pt-4">
           <div className="bg-white border border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
             <table className="w-full text-xs text-left">
-              <thead className="bg-[#0f2942] text-white font-bold border-b border-slate-300">
+              <thead className="bg-[#0f2942] text-amber-300 font-bold uppercase tracking-wider border-b border-slate-300">
                 <tr>
                   <th className="py-3 px-4">{t('product')}</th>
                   <th className="py-3 px-4">{t('opening')}</th>
@@ -715,7 +724,7 @@ export default function Inventory() {
                       {formatCurrency(product.salesPrice, activeCompany?.currencySymbol)}
                     </td>
                     <td className="py-2.5 px-4 text-right space-x-1.5 text-xs whitespace-nowrap">
-                      <button onClick={(e) => { e.stopPropagation(); setSelectedSummaryProduct(product); }} className="px-2 py-1 text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md font-bold inline-flex items-center gap-1 cursor-pointer">
+                      <button onClick={(e) => { e.stopPropagation(); setSelectedSummaryProduct(product); }} className="px-2 py-1 text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold inline-flex items-center gap-1 cursor-pointer">
                         <Eye size={12} /> Summary
                       </button>
                       <button onClick={(e) => { e.stopPropagation(); handleEdit(product); }} className="px-2 py-1 text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer">
@@ -740,7 +749,7 @@ export default function Inventory() {
                               setFormData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18 });
                               setIsModalOpen(true);
                             }}
-                            className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            className="px-4 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
                           >
                             <Plus size={14} />
                             <span>Add First Stock Item</span>
@@ -752,49 +761,56 @@ export default function Inventory() {
                 )}
               </tbody>
             </table>
+            <div className="bg-[#0f2942] text-sky-200 px-4 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 font-medium">
+              <span className="tabular-nums">{filteredProducts.length} stock items displayed</span>
+              <span>↑↓ Select · Enter Edit · C Create · Esc Back</span>
+            </div>
           </div>
         </div>
       </div>
 
       {/* Delete Confirmation Modal */}
       {deletingProduct && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
-            <div className="flex items-center space-x-3 text-red-600 mb-4">
-              <div className="p-2 bg-red-50 rounded-lg">
-                <AlertTriangle size={24} />
-              </div>
-              <h3 className="text-xl font-bold">{t('delete_product')}</h3>
+        <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-200">
+            <div className="bg-gradient-to-r from-rose-700 to-rose-800 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-xs font-extrabold uppercase tracking-widest flex items-center gap-2">
+                <AlertTriangle size={16} className="text-amber-300" />
+                <span>{t('delete_product')}</span>
+              </h3>
+              <button onClick={() => setDeletingProduct(null)} className="text-white/80 hover:text-white cursor-pointer">
+                <X size={16} />
+              </button>
             </div>
             
-            <div className="space-y-4">
-              <p className="text-gray-600">
+            <div className="p-5">
+              <p className="text-slate-600 text-sm">
                 {t('confirm_delete_product', { name: deletingProduct.name })}
               </p>
-            </div>
 
-            <div className="flex space-x-3 mt-8">
-              <button
-                onClick={() => setDeletingProduct(null)}
-                disabled={saving}
-                className="flex-1 px-4 py-2.5 border border-gray-200 rounded-lg font-semibold text-gray-600 hover:bg-gray-50 transition-all disabled:opacity-50"
-              >
-                {t('cancel')}
-              </button>
-              <button
-                onClick={() => handleDelete(deletingProduct)}
-                disabled={saving}
-                className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold flex items-center justify-center space-x-2 transition-all shadow-sm disabled:opacity-50"
-              >
-                {saving ? (
-                  <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
-                ) : (
-                  <>
-                    <Trash2 size={18} />
-                    <span>{t('delete_product')}</span>
-                  </>
-                )}
-              </button>
+              <div className="flex justify-end gap-3 mt-6">
+                <button
+                  onClick={() => setDeletingProduct(null)}
+                  disabled={saving}
+                  className="px-4 py-2 border border-slate-300 bg-slate-100 rounded-lg font-bold text-slate-700 hover:bg-slate-200 text-xs cursor-pointer disabled:opacity-50"
+                >
+                  {t('cancel')}
+                </button>
+                <button
+                  onClick={() => handleDelete(deletingProduct)}
+                  disabled={saving}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? (
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                  ) : (
+                    <>
+                      <Trash2 size={15} />
+                      <span>{t('delete_product')}</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -803,10 +819,11 @@ export default function Inventory() {
       {isModalOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
           <div className="bg-white border border-slate-200 w-full max-w-2xl overflow-hidden shadow-2xl rounded-xl font-sans">
-            <div className="px-6 py-4 bg-gradient-to-r from-[#0f2942] to-[#0f4c5c] text-white border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold tracking-wide">{editingId ? t('edit') : t('add_product')}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="p-1.5 rounded-lg hover:bg-white/15 text-white cursor-pointer">
-                <X size={18} />
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white flex items-center justify-between">
+              <h2 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">{editingId ? t('edit') : t('add_product')}</h2>
+              <button onClick={() => setIsModalOpen(false)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer">
+                <span>Esc</span>
+                <X size={14} />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-800">
@@ -871,7 +888,7 @@ export default function Inventory() {
                       type="button"
                       disabled={savingNewStockGroup}
                       onClick={handleCreateInlineStockGroup}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-extrabold text-amber-300 bg-[#0f2942] hover:bg-[#163d66] rounded-lg disabled:opacity-50 cursor-pointer whitespace-nowrap"
                     >
                       <Check size={13} />
                       <span>{savingNewStockGroup ? 'Saving...' : 'Save & Select Group'}</span>
@@ -1013,7 +1030,7 @@ export default function Inventory() {
                       type="button"
                       disabled={savingNewUnit}
                       onClick={handleCreateInlineUnit}
-                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-extrabold text-amber-300 bg-[#0f2942] hover:bg-[#163d66] rounded-lg disabled:opacity-50 cursor-pointer"
                     >
                       <Check size={13} />
                       <span>{savingNewUnit ? 'Saving...' : 'Save & Select Unit'}</span>
@@ -1085,7 +1102,7 @@ export default function Inventory() {
               )}
 
               {activeCompany?.enableBOM && (
-                <div className="md:col-span-2 border-t border-[#003c46]/25 pt-4 mt-2 space-y-4">
+                <div className="md:col-span-2 border-t border-slate-200 pt-4 mt-2 space-y-3">
                   <label className="flex items-center space-x-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -1099,7 +1116,7 @@ export default function Inventory() {
                           bom: checked ? (formData.bom?.length ? formData.bom : [{ productId: '', quantity: 1 }]) : []
                         });
                       }}
-                      className="h-4 w-4 text-[#004d5a] border-[#003c46]/30 focus:ring-[#003c46]"
+                      className="h-4 w-4 accent-[#0f2942] border-slate-300 rounded"
                     />
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
                       Define Bill of Materials (BOM) Recipe?
@@ -1107,9 +1124,9 @@ export default function Inventory() {
                   </label>
 
                   {formData.enableBom && (
-                    <div className="bg-[#004d5a]/5 p-4 border border-[#003c46]/10 space-y-3">
-                      <p className="text-[10px] text-[#004d5a] uppercase font-black tracking-wider leading-relaxed">
-                        🛠️ Components needed to manufacture standard 1 unit of "{formData.name || 'Finished Product'}"
+                    <div className="bg-blue-50/70 p-4 border border-blue-200 rounded-xl space-y-3">
+                      <p className="text-[11px] text-[#0f2942] uppercase font-extrabold tracking-wider leading-relaxed">
+                        Components needed to manufacture standard 1 unit of &quot;{formData.name || 'Finished Product'}&quot;
                       </p>
                       <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                         {(formData.bom || []).map((bItem, idx) => (
@@ -1121,7 +1138,7 @@ export default function Inventory() {
                                 newBom[idx].productId = e.target.value;
                                 setFormData({ ...formData, bom: newBom });
                               }}
-                              className="flex-1 px-3 py-1 bg-white border border-[#003c46]/30 text-xs font-bold outline-none focus:border-[#004d5a]"
+                              className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
                               required
                             >
                               <option value="">-- Select Material / Component --</option>
@@ -1131,7 +1148,7 @@ export default function Inventory() {
                                   <option key={p.id} value={p.id}>{p.name} ({p.unit})</option>
                                 ))}
                             </select>
-                            <div className="w-28 flex items-center bg-white border border-[#003c46]/30 px-2 py-0.5">
+                            <div className="w-28 flex items-center bg-white border border-slate-300 rounded-lg px-2 py-1">
                               <input
                                 type="number"
                                 placeholder="Qty"
@@ -1153,7 +1170,7 @@ export default function Inventory() {
                                 const newBom = (formData.bom || []).filter((_, i) => i !== idx);
                                 setFormData({ ...formData, bom: newBom });
                               }}
-                              className="text-red-600 hover:bg-red-50 p-1 border border-red-200 cursor-pointer"
+                              className="text-rose-600 hover:bg-rose-50 p-1.5 border border-rose-200 rounded-lg cursor-pointer"
                             >
                               <X size={14} />
                             </button>
@@ -1168,7 +1185,7 @@ export default function Inventory() {
                             bom: [...(formData.bom || []), { productId: '', quantity: 1 }]
                           });
                         }}
-                        className="px-3 py-1 bg-[#004d5a] hover:bg-[#003c46] text-[#ffcb2b] text-[10px] uppercase font-bold font-mono transition-all"
+                        className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 text-[11px] uppercase font-extrabold rounded-lg transition-all cursor-pointer"
                       >
                         + Add Component Item
                       </button>
@@ -1187,7 +1204,7 @@ export default function Inventory() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-sm cursor-pointer"
+                  className="px-5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 font-extrabold rounded-lg text-xs shadow-sm cursor-pointer"
                 >
                   {t('save')}
                 </button>

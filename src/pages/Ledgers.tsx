@@ -6,7 +6,7 @@ import { db, auth } from '../firebase';
 import { Ledger, Voucher } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory } from '../constants';
-import { Plus, Search, Edit2, Trash2, X, Upload, AlertTriangle, FileText, MessageCircle, Printer } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, X, Upload, AlertTriangle, FileText, MessageCircle, Printer, ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -521,10 +521,19 @@ export default function Ledgers() {
                 className="pl-8 pr-3 py-1.5 bg-white/10 text-white placeholder-sky-200/70 border border-white/20 rounded-lg text-xs font-medium outline-none w-48 focus:border-amber-300 focus:bg-white/15"
               />
             </div>
+
+            <button 
+              onClick={() => navigate(-1)}
+              className="bg-white/15 hover:bg-white/25 text-white px-2.5 py-1.5 border border-white/20 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+              title="Back (Esc)"
+            >
+              <ArrowLeft size={13} />
+              <span>Esc</span>
+            </button>
             
             <button 
               onClick={downloadTemplate}
-              className="bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
+              className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
               title="Download Excel Template"
             >
               <FileText size={13} />
@@ -542,7 +551,7 @@ export default function Ledgers() {
               <button 
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing}
-                className="bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {importing ? (
                   <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white"></div>
@@ -555,7 +564,7 @@ export default function Ledgers() {
             
             <button 
               onClick={handlePrint}
-              className="p-1.5 px-2.5 bg-white/10 text-white border border-white/20 rounded-lg hover:bg-white/20 cursor-pointer"
+              className="p-1.5 px-2.5 bg-white/15 text-white border border-white/20 rounded-lg hover:bg-white/25 cursor-pointer"
               title="Print List"
             >
               <Printer size={14} />
@@ -567,7 +576,7 @@ export default function Ledgers() {
                 setFormData(getDefaultLedgerForm());
                 setIsModalOpen(true);
               }}
-              className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
               <Plus size={14} />
               {t('add_ledger')}
@@ -578,7 +587,7 @@ export default function Ledgers() {
         <div className="flex-1 overflow-y-auto pt-4">
           <div className="bg-white border border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
             <table className="w-full text-xs text-left">
-              <thead className="bg-[#0f2942] text-white font-bold border-b border-slate-300">
+              <thead className="bg-[#0f2942] text-amber-300 font-bold uppercase tracking-wider border-b border-slate-300">
                 <tr>
                   <th className="py-3 px-4">Ledger Account</th>
                   <th className="py-3 px-4">Account Group</th>
@@ -637,7 +646,7 @@ export default function Ledgers() {
                     <td className="py-2.5 px-4 text-right space-x-1.5 text-xs whitespace-nowrap">
                       <button 
                         onClick={(e) => { e.stopPropagation(); navigate(`/reports?type=LEDGER&ledgerId=${ledger.id}`); }} 
-                        className="px-2 py-1 text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md font-bold cursor-pointer"
+                        className="px-2 py-1 text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer"
                         title="View Statement"
                       >
                         Stmt
@@ -676,50 +685,57 @@ export default function Ledgers() {
                 )}
               </tbody>
             </table>
+            <div className="bg-[#0f2942] text-sky-200 px-4 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 font-medium">
+              <span className="tabular-nums">{filteredLedgers.length} ledgers displayed</span>
+              <span>↑↓ Select · Enter Edit · C Create · Esc Back</span>
+            </div>
           </div>
         </div>
       </div>
 
       {/* Delete Confirmation Modal */}
       {deletingLedger && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl animate-in fade-in zoom-in duration-200">
-            <div className="flex items-center space-x-3 text-red-600 mb-4">
-              <div className="p-2 bg-red-50 rounded-lg">
-                <AlertTriangle size={24} />
-              </div>
-              <h3 className="text-xl font-bold">Delete Ledger?</h3>
+        <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-200">
+            <div className="bg-gradient-to-r from-rose-700 to-rose-800 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-xs font-extrabold uppercase tracking-widest flex items-center gap-2">
+                <AlertTriangle size={16} className="text-amber-300" />
+                <span>Delete Ledger?</span>
+              </h3>
+              <button onClick={() => setDeletingLedger(null)} className="text-white/80 hover:text-white cursor-pointer">
+                <X size={16} />
+              </button>
             </div>
             
-            <div className="space-y-4">
-              <p className="text-gray-600">
-                Are you sure you want to delete <span className="font-bold text-gray-900">"{deletingLedger.name}"</span>? 
+            <div className="p-5">
+              <p className="text-slate-600 text-sm">
+                Are you sure you want to delete <span className="font-bold text-slate-900">&quot;{deletingLedger.name}&quot;</span>? 
                 This action cannot be undone.
               </p>
-            </div>
 
-            <div className="flex space-x-3 mt-8">
-              <button
-                onClick={() => setDeletingLedger(null)}
-                disabled={saving}
-                className="flex-1 px-4 py-2.5 border border-gray-200 rounded-lg font-semibold text-gray-600 hover:bg-gray-50 transition-all disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDelete(deletingLedger)}
-                disabled={saving}
-                className="flex-1 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold flex items-center justify-center space-x-2 transition-all shadow-sm disabled:opacity-50"
-              >
-                {saving ? (
-                  <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
-                ) : (
-                  <>
-                    <Trash2 size={18} />
-                    <span>{t('delete_ledger')}</span>
-                  </>
-                )}
-              </button>
+              <div className="flex justify-end gap-3 mt-6">
+                <button
+                  onClick={() => setDeletingLedger(null)}
+                  disabled={saving}
+                  className="px-4 py-2 border border-slate-300 bg-slate-100 rounded-lg font-bold text-slate-700 hover:bg-slate-200 text-xs cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => handleDelete(deletingLedger)}
+                  disabled={saving}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  {saving ? (
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                  ) : (
+                    <>
+                      <Trash2 size={15} />
+                      <span>{t('delete_ledger')}</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -728,10 +744,11 @@ export default function Ledgers() {
       {isModalOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
           <div className="bg-white border border-slate-200 w-full max-w-2xl overflow-hidden shadow-2xl rounded-xl font-sans">
-            <div className="px-6 py-4 bg-gradient-to-r from-[#0f2942] to-[#0f4c5c] text-white border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold tracking-wide">{editingId ? t('edit') : t('add_ledger')}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="p-1.5 rounded-lg hover:bg-white/15 text-white cursor-pointer">
-                <X size={18} />
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white flex items-center justify-between">
+              <h2 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">{editingId ? t('edit') : t('add_ledger')}</h2>
+              <button onClick={() => setIsModalOpen(false)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer">
+                <span>Esc</span>
+                <X size={14} />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 max-h-[82vh] overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-800 modal-content">
@@ -947,7 +964,7 @@ export default function Ledgers() {
                     type="checkbox"
                     checked={formData.costCentersEnabled || false}
                     onChange={(e) => setFormData({ ...formData, costCentersEnabled: e.target.checked })}
-                    className="w-4 h-4 text-teal-600 border-slate-300 rounded focus:ring-teal-500"
+                    className="w-4 h-4 accent-[#0f2942] border-slate-300 rounded"
                   />
                   <span className="text-xs font-bold text-slate-700">Cost Centres are applicable</span>
                 </label>
@@ -957,7 +974,7 @@ export default function Ledgers() {
                 <textarea
                   value={formData.address || ''}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium outline-none h-20 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium outline-none h-20 focus:border-[#0f2942] focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
               <div className="md:col-span-2 flex justify-end space-x-3 mt-2">
@@ -970,7 +987,7 @@ export default function Ledgers() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-sm cursor-pointer"
+                  className="px-5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 font-extrabold rounded-lg text-xs shadow-sm cursor-pointer"
                 >
                   {t('save')}
                 </button>

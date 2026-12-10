@@ -196,12 +196,12 @@ export default function StockGroups() {
     <div 
       ref={containerRef}
       tabIndex={0}
-      className="h-full flex flex-col bg-[#e8eef5] overflow-hidden outline-none font-sans text-slate-800 select-none"
+      className="flex flex-col space-y-4 outline-none font-sans text-slate-800 select-none"
     >
       {/* Top Executive Header */}
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white h-10 flex items-center px-4 text-xs font-medium shrink-0 justify-between shadow-sm">
+      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white h-11 rounded-xl flex items-center px-4 text-xs font-medium shrink-0 justify-between shadow-sm">
         <div className="flex items-center space-x-4">
-          <span className="font-bold text-amber-300 uppercase tracking-wider">
+          <span className="font-extrabold text-amber-300 uppercase tracking-wider">
             Stock Group Master
           </span>
         </div>
@@ -213,7 +213,7 @@ export default function StockGroups() {
         </div>
       </div>
 
-      <div className="flex-1 p-6 overflow-y-auto flex flex-col items-center">
+      <div className="flex flex-col items-center">
         <div className="w-full max-w-3xl bg-white border border-slate-200 rounded-xl shadow-md overflow-hidden flex flex-col">
           <div className="bg-[#0f2942] text-white px-6 py-3.5 flex items-center justify-between text-xs font-bold uppercase tracking-wider">
             <span className="text-amber-300">List of Stock Groups ({stockGroups.length})</span>
@@ -225,14 +225,14 @@ export default function StockGroups() {
                   setFormData({ name: '', alias: '', parentGroup: 'Primary' });
                   setIsModalOpen(true);
                 }}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
               >
                 <Plus size={14} />
-                <span>+ Create Stock Group</span>
+                <span>Create Stock Group</span>
               </button>
               <button 
                 onClick={() => navigate(-1)} 
-                className="hover:bg-white/15 px-2.5 py-1.5 rounded-md text-white text-xs flex items-center gap-1 border border-white/20 cursor-pointer"
+                className="bg-white/15 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-white text-xs font-bold flex items-center gap-1 border border-white/20 cursor-pointer"
                 title="Back (Esc)"
               >
                 <ArrowLeft size={13} />
@@ -241,15 +241,15 @@ export default function StockGroups() {
             </div>
           </div>
 
-          <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs text-slate-500">
-            <span>Use <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold font-mono">↑</kbd> <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold font-mono">↓</kbd> to navigate, <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold font-mono">Enter</kbd> to edit, <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold font-mono">C</kbd> to create</span>
-            <span className="font-semibold text-slate-700">Primary Stock Group Category</span>
+          <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
+            <span>Use <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold font-mono text-[#0f2942]">↑</kbd> <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold font-mono text-[#0f2942]">↓</kbd> to navigate, <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold font-mono text-[#0f2942]">Enter</kbd> to edit, <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold font-mono text-[#0f2942]">C</kbd> to create</span>
+            <span className="font-bold text-[#0f2942]">Primary Stock Group Category</span>
           </div>
 
-          <div className="overflow-x-auto flex-1 min-h-[300px]">
+          <div className="overflow-x-auto flex-1 min-h-[280px]">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
+                <tr className="bg-[#0f2942] text-amber-300 font-bold uppercase tracking-wider border-b border-slate-200">
                   <th className="py-3 px-4">#</th>
                   <th className="py-3 px-4">Stock Group Name</th>
                   <th className="py-3 px-4">Alias</th>
@@ -270,7 +270,7 @@ export default function StockGroups() {
                             setFormData({ name: '', alias: '', parentGroup: 'Primary' });
                             setIsModalOpen(true);
                           }}
-                          className="px-4 py-2 bg-emerald-600 text-white rounded-lg font-bold text-xs"
+                          className="px-4 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg font-extrabold text-xs cursor-pointer"
                         >
                           + Create First Stock Group
                         </button>
@@ -319,6 +319,11 @@ export default function StockGroups() {
               </tbody>
             </table>
           </div>
+
+          <div className="bg-[#0f2942] text-sky-200 px-4 py-2 text-[11px] flex items-center justify-between font-medium">
+            <span className="tabular-nums">{stockGroups.length} stock groups registered</span>
+            <span>Esc · Back</span>
+          </div>
         </div>
       </div>
 
@@ -326,10 +331,11 @@ export default function StockGroups() {
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
           <div className="bg-white border border-slate-200 w-full max-w-md overflow-hidden shadow-2xl rounded-xl font-sans">
-            <div className="px-6 py-4 bg-gradient-to-r from-[#0f2942] to-[#0f4c5c] text-white border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold tracking-wide">{editingId ? 'Edit Stock Group' : 'Create Stock Group'}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="p-1.5 rounded-lg hover:bg-white/15 text-white cursor-pointer">
-                <X size={18} />
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white flex items-center justify-between">
+              <h2 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">{editingId ? 'Edit Stock Group' : 'Create Stock Group'}</h2>
+              <button onClick={() => setIsModalOpen(false)} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer">
+                <span>Esc</span>
+                <X size={14} />
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
@@ -382,7 +388,7 @@ export default function StockGroups() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-sm cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 font-extrabold rounded-lg text-xs shadow-sm cursor-pointer disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save Stock Group'}
                 </button>
@@ -394,33 +400,38 @@ export default function StockGroups() {
 
       {/* Delete Confirmation Modal */}
       {deletingGroup && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl">
-            <div className="flex items-center space-x-3 text-red-600 mb-4">
-              <div className="p-2 bg-red-50 rounded-lg">
-                <AlertTriangle size={24} />
-              </div>
-              <h3 className="text-xl font-bold">Delete Stock Group</h3>
+        <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full overflow-hidden shadow-2xl">
+            <div className="bg-gradient-to-r from-rose-700 to-rose-800 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-xs font-extrabold uppercase tracking-widest flex items-center gap-2">
+                <AlertTriangle size={16} className="text-amber-300" />
+                <span>Delete Stock Group</span>
+              </h3>
+              <button onClick={() => setDeletingGroup(null)} className="text-white/80 hover:text-white cursor-pointer">
+                <X size={16} />
+              </button>
             </div>
-            <p className="text-gray-600 text-xs mb-6">
-              Are you sure you want to delete stock group &quot;{deletingGroup.name}&quot;?
-            </p>
-            <div className="flex space-x-3">
-              <button
-                onClick={() => setDeletingGroup(null)}
-                disabled={saving}
-                className="flex-1 px-4 py-2 border border-gray-200 rounded-lg font-semibold text-gray-600 hover:bg-gray-50 text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => handleDelete(deletingGroup)}
-                disabled={saving}
-                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Trash2 size={15} />
-                <span>Delete</span>
-              </button>
+            <div className="p-5">
+              <p className="text-slate-600 text-sm mb-6">
+                Are you sure you want to delete stock group &quot;{deletingGroup.name}&quot;?
+              </p>
+              <div className="flex gap-3 justify-end">
+                <button
+                  onClick={() => setDeletingGroup(null)}
+                  disabled={saving}
+                  className="px-4 py-2 border border-slate-300 bg-slate-100 rounded-lg font-bold text-slate-700 hover:bg-slate-200 text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => handleDelete(deletingGroup)}
+                  disabled={saving}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 size={14} />
+                  <span>Delete</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -12,7 +12,8 @@ import {
   Check,
   AlertTriangle,
   ArrowRight,
-  Search
+  Search,
+  ArrowLeft
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { toast } from 'sonner';
@@ -549,7 +550,7 @@ export default function BudgetsScenarios() {
   );
 
   return (
-    <div className="p-6 space-y-5 bg-[#e8eef5] min-h-full font-sans text-slate-800">
+    <div className="space-y-5 font-sans text-slate-800">
       {/* Header Banner */}
       <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-3.5">
@@ -557,14 +558,24 @@ export default function BudgetsScenarios() {
             {activeTab === 'budgets' ? <Target size={22} /> : <GitBranch size={22} />}
           </div>
           <div>
-            <h1 className="text-lg font-bold tracking-tight text-white">Budgets &amp; Scenarios</h1>
+            <h1 className="text-lg font-extrabold tracking-tight text-white">Budgets &amp; Scenarios</h1>
             <p className="text-xs text-sky-200 mt-0.5">
               Plan group or ledger spending targets and simulate what-if financial scenarios
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="inline-flex items-center gap-1 px-3 py-2 bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
+            title="Back (Esc)"
+          >
+            <ArrowLeft size={14} />
+            <span>Esc</span>
+          </button>
+
           {/* Segmented Tab Switcher */}
           <div className="flex items-center gap-1 p-1 bg-slate-900/40 border border-white/15 rounded-lg">
             <button
@@ -573,7 +584,7 @@ export default function BudgetsScenarios() {
                 setActiveTab('budgets');
                 setSearchParams({ tab: 'budgets' }, { replace: true });
               }}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'budgets'
                   ? 'bg-white text-[#0f2942] shadow-xs'
                   : 'text-sky-100 hover:text-white hover:bg-white/10'
@@ -587,7 +598,7 @@ export default function BudgetsScenarios() {
                 setActiveTab('scenarios');
                 setSearchParams({ tab: 'scenarios' }, { replace: true });
               }}
-              className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3.5 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'scenarios'
                   ? 'bg-white text-[#0f2942] shadow-xs'
                   : 'text-sky-100 hover:text-white hover:bg-white/10'
@@ -600,7 +611,7 @@ export default function BudgetsScenarios() {
           <button
             type="button"
             onClick={activeTab === 'budgets' ? openCreateBudgetModal : openCreateScenarioModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus size={15} />
             <span>{activeTab === 'budgets' ? 'Create Budget' : 'Create Scenario'}</span>
@@ -613,6 +624,10 @@ export default function BudgetsScenarios() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Panel: Budgets List */}
           <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+            <div className="bg-[#0f2942] px-4 py-2.5 flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300">Budgets Directory</span>
+              <span className="text-[11px] text-sky-200 font-mono">{filteredBudgets.length}</span>
+            </div>
             <div className="p-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
               <div className="relative flex-1">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -621,7 +636,7 @@ export default function BudgetsScenarios() {
                   placeholder="Search budgets..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-blue-600"
+                  className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs outline-none focus:border-[#0f2942]"
                 />
               </div>
             </div>
@@ -630,7 +645,7 @@ export default function BudgetsScenarios() {
               <div className="p-6 text-center text-xs text-slate-500">Loading budgets...</div>
             ) : filteredBudgets.length === 0 ? (
               <div className="p-8 text-center space-y-3">
-                <div className="w-11 h-11 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 text-[#0f2942] flex items-center justify-center mx-auto">
                   <Target size={20} />
                 </div>
                 <div>
@@ -642,7 +657,7 @@ export default function BudgetsScenarios() {
                 <button
                   type="button"
                   onClick={openCreateBudgetModal}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-white text-xs font-bold rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 text-xs font-extrabold rounded-lg cursor-pointer"
                 >
                   <Plus size={14} />
                   <span>Create First Budget</span>
@@ -776,7 +791,7 @@ export default function BudgetsScenarios() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                      <tr className="bg-[#0f2942] text-amber-300 font-bold uppercase tracking-wider">
                         <th className="py-2.5 px-4">Particulars</th>
                         <th className="py-2.5 px-3">Scope</th>
                         <th className="py-2.5 px-3">Basis</th>
@@ -844,6 +859,10 @@ export default function BudgetsScenarios() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Panel: Scenarios List */}
           <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+            <div className="bg-[#0f2942] px-4 py-2.5 flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300">Scenarios Directory</span>
+              <span className="text-[11px] text-sky-200 font-mono">{filteredScenarios.length}</span>
+            </div>
             <div className="p-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
               <div className="relative flex-1">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -852,7 +871,7 @@ export default function BudgetsScenarios() {
                   placeholder="Search scenarios..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-blue-600"
+                  className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs outline-none focus:border-[#0f2942]"
                 />
               </div>
             </div>
@@ -861,7 +880,7 @@ export default function BudgetsScenarios() {
               <div className="p-6 text-center text-xs text-slate-500">Loading scenarios...</div>
             ) : filteredScenarios.length === 0 ? (
               <div className="p-8 text-center space-y-3">
-                <div className="w-11 h-11 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 text-[#0f2942] flex items-center justify-center mx-auto">
                   <GitBranch size={20} />
                 </div>
                 <div>
@@ -873,7 +892,7 @@ export default function BudgetsScenarios() {
                 <button
                   type="button"
                   onClick={openCreateScenarioModal}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-white text-xs font-bold rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 text-xs font-extrabold rounded-lg cursor-pointer"
                 >
                   <Plus size={14} />
                   <span>Create First Scenario</span>
@@ -1013,7 +1032,7 @@ export default function BudgetsScenarios() {
                 <div className="overflow-x-auto max-h-[420px]">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold sticky top-0">
+                      <tr className="bg-[#0f2942] text-amber-300 font-bold uppercase tracking-wider sticky top-0">
                         <th className="py-2.5 px-4">Ledger</th>
                         <th className="py-2.5 px-3">Group</th>
                         <th className="py-2.5 px-3 text-right">Actual Balance</th>
@@ -1068,14 +1087,15 @@ export default function BudgetsScenarios() {
       {isBudgetModalOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs">
           <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 bg-gradient-to-r from-[#0f2942] to-[#0f4c5c] text-white flex items-center justify-between shrink-0">
-              <h3 className="text-sm font-bold">{editingBudgetId ? 'Alter Budget' : 'Create Budget'}</h3>
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">{editingBudgetId ? 'Alter Budget' : 'Create Budget'}</h3>
               <button
                 type="button"
                 onClick={() => setIsBudgetModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-white/15 text-white cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer"
               >
-                <X size={18} />
+                <span>Esc</span>
+                <X size={14} />
               </button>
             </div>
 
@@ -1385,7 +1405,7 @@ export default function BudgetsScenarios() {
                 <button
                   type="submit"
                   disabled={savingBudget}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold disabled:opacity-50 cursor-pointer"
+                  className="px-5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg font-extrabold disabled:opacity-50 cursor-pointer"
                 >
                   {savingBudget ? 'Saving...' : editingBudgetId ? 'Update Budget' : 'Save Budget'}
                 </button>
@@ -1399,14 +1419,15 @@ export default function BudgetsScenarios() {
       {isScenarioModalOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs">
           <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 bg-gradient-to-r from-[#0f2942] to-[#0f4c5c] text-white flex items-center justify-between shrink-0">
-              <h3 className="text-sm font-bold">{editingScenarioId ? 'Alter Scenario' : 'Create Scenario'}</h3>
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white flex items-center justify-between shrink-0">
+              <h3 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">{editingScenarioId ? 'Alter Scenario' : 'Create Scenario'}</h3>
               <button
                 type="button"
                 onClick={() => setIsScenarioModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-white/15 text-white cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer"
               >
-                <X size={18} />
+                <span>Esc</span>
+                <X size={14} />
               </button>
             </div>
 
@@ -1520,7 +1541,7 @@ export default function BudgetsScenarios() {
                 <button
                   type="submit"
                   disabled={savingScenario}
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold disabled:opacity-50 cursor-pointer"
+                  className="px-5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg font-extrabold disabled:opacity-50 cursor-pointer"
                 >
                   {savingScenario ? 'Saving...' : editingScenarioId ? 'Update Scenario' : 'Save Scenario'}
                 </button>
@@ -1533,28 +1554,36 @@ export default function BudgetsScenarios() {
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs">
-          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-sm p-6 space-y-4">
-            <h3 className="text-base font-bold text-slate-900">
-              Delete {deleteTarget.kind === 'budget' ? 'Budget' : 'Scenario'}?
-            </h3>
-            <p className="text-xs text-slate-600">
-              Are you sure you want to delete <span className="font-bold text-slate-900">{deleteTarget.name}</span>? This cannot be undone.
-            </p>
-            <div className="flex gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="flex-1 px-4 py-2 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                Cancel
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-sm overflow-hidden">
+            <div className="bg-gradient-to-r from-rose-700 to-rose-800 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-xs font-extrabold uppercase tracking-widest flex items-center gap-2">
+                <AlertTriangle size={15} className="text-amber-300" />
+                <span>Delete {deleteTarget.kind === 'budget' ? 'Budget' : 'Scenario'}?</span>
+              </h3>
+              <button type="button" onClick={() => setDeleteTarget(null)} className="text-white/80 hover:text-white cursor-pointer">
+                <X size={16} />
               </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                className="flex-1 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold cursor-pointer"
-              >
-                Delete
-              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-600">
+                Are you sure you want to delete <span className="font-bold text-slate-900">{deleteTarget.name}</span>? This cannot be undone.
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 border border-slate-300 bg-slate-100 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDelete}
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-extrabold cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
             </div>
           </div>
         </div>

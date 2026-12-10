@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { collection, onSnapshot, query, orderBy, where, doc, updateDoc, increment, deleteDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { Voucher, Ledger, Product, Company, Budget, Scenario, GroupMaster } from '../types';
@@ -17,7 +17,7 @@ import {
   calculateScenarioLedgerBalances,
   getScenarioEffectiveVouchers
 } from '../lib/voucherUtils';
-import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity } from 'lucide-react';
+import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity, ArrowLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -38,6 +38,7 @@ const getLocalDateString = () => {
 export default function Reports() {
   const { t } = useTranslation();
   const { activeCompany } = useCompany();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
@@ -314,10 +315,6 @@ export default function Reports() {
   }, [searchParams]);
 
   const reportTypes: ('DAYBOOK' | 'LEDGER' | 'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS')[] = ['DAYBOOK', 'LEDGER', 'PL', 'BS', 'GST', 'STOCK', 'GODOWN_SUMMARY', 'OUTSTANDING', 'TRIAL_BALANCE', 'CASH_FLOW', 'BRS', 'COST_CENTER', 'POS_REGISTER', 'BUDGET_VARIANCE', 'SCENARIO_REPORT', 'RATIO_ANALYSIS'];
-  const navigate = React.useMemo(() => {
-    const n = (path: string) => window.location.hash = path;
-    return n;
-  }, []);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -2158,7 +2155,7 @@ export default function Reports() {
   };
 
   return (
-    <div className="p-6 space-y-5 bg-[#e8eef5] min-h-full print:bg-white print:p-0" id="report-print-area">
+    <div className="space-y-5 min-h-full print:bg-white print:p-0" id="report-print-area">
       {error && (
         <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start gap-3 no-print">
           <X className="w-5 h-5 flex-shrink-0 mt-0.5" />
@@ -2184,29 +2181,40 @@ export default function Reports() {
       )}
 
       <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print shadow-sm">
-        <div>
-          <h1 className="text-lg font-extrabold uppercase tracking-tight text-white">{t('reports')}</h1>
-          <p className="text-xs text-sky-200 mt-0.5">Statutory Statements, Registers &amp; Financial Insights</p>
+        <div className="flex items-center gap-3.5">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
+            title="Back to Gateway (Esc)"
+          >
+            <ArrowLeft size={14} />
+            <span>Esc</span>
+          </button>
+          <div>
+            <h1 className="text-lg font-extrabold uppercase tracking-tight text-amber-300">{t('reports')}</h1>
+            <p className="text-xs text-sky-200 mt-0.5">Statutory Statements, Registers &amp; Financial Insights</p>
+          </div>
         </div>
         <div className="flex items-center flex-wrap gap-2.5">
           <button
             onClick={handleAiInsights}
             disabled={isAiLoading}
-            className="flex items-center space-x-2 px-4 py-2 bg-gradient-to-r from-violet-600 to-blue-600 text-white rounded-lg text-xs font-bold uppercase tracking-wider transition-all hover:opacity-95 disabled:opacity-70 disabled:cursor-wait shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-2 px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all disabled:opacity-70 disabled:cursor-wait shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isAiLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
             <span>{t('AI Insights')}</span>
           </button>
           <button
             onClick={handlePrint}
-            className="flex items-center space-x-2 px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-2 px-3.5 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Printer size={16} />
             <span>{t('print')}</span>
           </button>
           <button
             onClick={exportToPDF}
-            className="flex items-center space-x-2 px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-2 px-3.5 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download size={16} />
             <span>{t('export_pdf')}</span>
@@ -2225,7 +2233,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('DAYBOOK'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'DAYBOOK' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'DAYBOOK' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('daybook')}
@@ -2233,7 +2241,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('LEDGER'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'LEDGER' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'LEDGER' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('account_book')}
@@ -2241,7 +2249,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('PL'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'PL' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'PL' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('profit_and_loss')}
@@ -2249,7 +2257,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('BS'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'BS' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'BS' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('balance_sheet')}
@@ -2257,7 +2265,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('GST'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'GST' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'GST' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('gst_report')}
@@ -2265,7 +2273,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('STOCK'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'STOCK' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'STOCK' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('stock_summary')}
@@ -2274,7 +2282,7 @@ export default function Reports() {
           <button
             onClick={() => { setReportType('GODOWN_SUMMARY'); setSelectedIndex(0); }}
             className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-              reportType === 'GODOWN_SUMMARY' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+              reportType === 'GODOWN_SUMMARY' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
             }`}
           >
             Godown Summary
@@ -2283,7 +2291,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('TRIAL_BALANCE'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'TRIAL_BALANCE' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'TRIAL_BALANCE' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('trial_balance')}
@@ -2291,7 +2299,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('CASH_FLOW'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'CASH_FLOW' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'CASH_FLOW' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           Cash Flow
@@ -2299,7 +2307,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('OUTSTANDING'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'OUTSTANDING' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'OUTSTANDING' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           Outstanding
@@ -2307,7 +2315,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('BRS'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'BRS' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'BRS' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           {t('BRS') || 'Bank reconciliation'}
@@ -2315,7 +2323,7 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('POS_REGISTER'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'POS_REGISTER' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'POS_REGISTER' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           POS Register
@@ -2324,7 +2332,7 @@ export default function Reports() {
           <button
             onClick={() => { setReportType('COST_CENTER'); setSelectedIndex(0); }}
             className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-              reportType === 'COST_CENTER' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+              reportType === 'COST_CENTER' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
             }`}
           >
             Cost Centre
@@ -2335,7 +2343,7 @@ export default function Reports() {
             <button
               onClick={() => { setReportType('BUDGET_VARIANCE'); setSelectedIndex(0); }}
               className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-                reportType === 'BUDGET_VARIANCE' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+                reportType === 'BUDGET_VARIANCE' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
               }`}
             >
               Budget Variance
@@ -2343,7 +2351,7 @@ export default function Reports() {
             <button
               onClick={() => { setReportType('SCENARIO_REPORT'); setSelectedIndex(0); }}
               className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-                reportType === 'SCENARIO_REPORT' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+                reportType === 'SCENARIO_REPORT' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
               }`}
             >
               Scenario Projection
@@ -2353,14 +2361,14 @@ export default function Reports() {
         <button
           onClick={() => { setReportType('RATIO_ANALYSIS'); setSelectedIndex(0); }}
           className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'RATIO_ANALYSIS' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            reportType === 'RATIO_ANALYSIS' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
           }`}
         >
           Ratio Analysis
         </button>
       </div>
 
-      <div className="bg-white shadow-sm border border-slate-200/80 rounded-xl overflow-hidden print:overflow-visible p-6 border-t-4 border-t-[#0f2942] font-sans text-slate-800">
+      <div className="bg-white shadow-xs border border-slate-200 rounded-xl overflow-hidden print:overflow-visible p-5 font-sans text-slate-800">
         <div className="flex flex-wrap items-end gap-3.5 mb-6 p-3.5 bg-slate-50 border border-slate-200 rounded-xl no-print text-xs">
           <div className="space-y-0.5">
             <label className="text-[10px] font-bold text-[#0f2942] uppercase">{t('from')}</label>
@@ -2368,16 +2376,16 @@ export default function Reports() {
               type="date"
               value={dateRange.from}
               onChange={(e) => setDateRange(prev => ({ ...prev, from: e.target.value }))}
-              className="block w-full px-3 py-1 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+              className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
             />
           </div>
           <div className="space-y-0.5">
-            <label className="text-[10px] font-bold text-[#004d5a] uppercase">{t('to')}</label>
+            <label className="text-[10px] font-bold text-[#0f2942] uppercase">{t('to')}</label>
             <input
               type="date"
               value={dateRange.to}
               onChange={(e) => setDateRange(prev => ({ ...prev, to: e.target.value }))}
-              className="block w-full px-3 py-1 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+              className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
             />
           </div>
           <div className="flex flex-wrap items-center gap-1 self-end pb-0.5">
@@ -2394,7 +2402,7 @@ export default function Reports() {
                 key={preset.id}
                 type="button"
                 onClick={() => applyDatePreset(preset.id)}
-                className="px-2.5 py-1.5 bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-300 rounded text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="px-2.5 py-1.5 bg-white hover:bg-blue-50 text-slate-700 hover:text-[#0f2942] border border-slate-300 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
                 {preset.label}
               </button>
@@ -2403,11 +2411,11 @@ export default function Reports() {
           {reportType === 'GODOWN_SUMMARY' && (
             <div className="space-y-0.5 flex-1 min-w-[200px] flex items-end gap-2">
               <div className="flex-1">
-                <label className="text-[10px] font-bold text-[#004d5a] uppercase">Select Godown</label>
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Select Godown</label>
                 <select
                   value={selectedGodownId}
                   onChange={(e) => setSelectedGodownId(e.target.value)}
-                  className="block w-full px-3 py-1.5 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
                 >
                   <option value="all">All Godowns</option>
                   <option value="Main Location">Main Location</option>
@@ -2421,11 +2429,11 @@ export default function Reports() {
           {reportType === 'LEDGER' && (
             <div className="space-y-0.5 flex-1 min-w-[200px] flex items-end gap-2">
               <div className="flex-1">
-                <label className="text-[10px] font-bold text-[#004d5a] uppercase">{t('select_ledger')}</label>
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">{t('select_ledger')}</label>
                 <select
                   value={selectedLedgerId}
                   onChange={(e) => setSelectedLedgerId(e.target.value)}
-                  className="block w-full px-3 py-1 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
                 >
                   <option value="">{t('choose_ledger')}</option>
                   {ledgers.sort((a, b) => a.name.localeCompare(b.name)).map(l => (
@@ -2446,7 +2454,7 @@ export default function Reports() {
                       window.open(url, '_blank');
                     }
                   }}
-                  className="px-3 bg-emerald-700 hover:bg-emerald-850 text-white rounded-none border border-emerald-800 text-[11px] font-bold font-mono tracking-wider transition-all flex items-center gap-1.5 h-[26px]"
+                  className="px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg border border-emerald-700 text-[11px] font-bold tracking-wider transition-all flex items-center gap-1.5 h-[30px] cursor-pointer"
                   title="Send WhatsApp Reminder"
                 >
                   <MessageCircle size={12} />
@@ -2457,10 +2465,10 @@ export default function Reports() {
                 <div className="flex items-center gap-1.5 shrink-0 select-none">
                   <button
                     onClick={() => setShowInterestCalc(!showInterestCalc)}
-                    className={`px-3 text-[11px] font-bold font-mono tracking-wider transition-all flex items-center gap-1 h-[26.5px] border ${
+                    className={`px-3 text-[11px] font-extrabold tracking-wider transition-all flex items-center gap-1 h-[30px] border rounded-lg cursor-pointer ${
                       showInterestCalc 
-                        ? 'bg-[#ffcb2b] text-[#002f3c] border-[#ffcb2b]' 
-                        : 'bg-[#003c46] hover:bg-[#002f3c] text-[#ffcb2b] border-[#003c46]'
+                        ? 'bg-amber-400 text-slate-950 border-amber-400' 
+                        : 'bg-[#0f2942] hover:bg-[#163d66] text-amber-300 border-[#0f2942]'
                     }`}
                     title="Toggle automatic Interest Calculation statement"
                   >
@@ -2468,20 +2476,20 @@ export default function Reports() {
                   </button>
                   {showInterestCalc && (
                     <div className="flex items-center gap-2">
-                      <div className="flex items-center gap-1 bg-white border border-[#003c46]/30 px-2 h-[26.5px] rounded-sm">
-                        <span className="text-[10px] font-extrabold text-[#004d5a] uppercase">Rate:</span>
+                      <div className="flex items-center gap-1 bg-white border border-slate-300 px-2 h-[30px] rounded-lg">
+                        <span className="text-[10px] font-extrabold text-[#0f2942] uppercase">Rate:</span>
                         <input
                           type="number"
                           min="0"
                           max="100"
                           value={interestRate}
                           onChange={(e) => setInterestRate(Number(e.target.value) || 0)}
-                          className="w-10 text-xs font-bold font-mono text-[#002f3c] bg-transparent border-none focus:ring-0 p-0 text-center outline-none"
+                          className="w-10 text-xs font-bold font-mono text-slate-800 bg-transparent border-none focus:ring-0 p-0 text-center outline-none"
                           title="Annual Interest Rate Percentage"
                         />
-                        <span className="text-[10px] font-extrabold text-[#004d5a]">% p.a.</span>
+                        <span className="text-[10px] font-extrabold text-[#0f2942]">% p.a.</span>
                       </div>
-                      <div className="flex items-center gap-1 bg-white border border-[#003c46]/30 px-2 h-[26.5px] rounded-sm">
+                      <div className="flex items-center gap-1 bg-white border border-slate-300 px-2 h-[30px] rounded-lg">
                         <span className="text-[10px] font-extrabold text-amber-700 uppercase">Grace Days:</span>
                         <input
                           type="number"
@@ -2502,11 +2510,11 @@ export default function Reports() {
           )}
           {reportType === 'OUTSTANDING' && (
             <div className="space-y-0.5 flex-1 min-w-[200px]">
-              <label className="text-[10px] font-bold text-[#004d5a] uppercase">{t('type')}</label>
+              <label className="text-[10px] font-bold text-[#0f2942] uppercase">{t('type')}</label>
               <select
                 value={outstandingType}
                 onChange={(e) => setOutstandingType(e.target.value as any)}
-                className="block w-full px-3 py-1 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
               >
                 <option value="RECEIVABLES">{t('bills_receivable')}</option>
                 <option value="PAYABLES">{t('bills_payable')}</option>
@@ -2516,7 +2524,7 @@ export default function Reports() {
           {reportType === 'COST_CENTER' && (
             <div className="space-y-0.5 flex-1 min-w-[200px] flex items-end gap-2">
               <div className="flex-1">
-                <label className="text-[10px] font-bold text-[#004d5a] uppercase">Select Cost Category</label>
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Select Cost Category</label>
                 <select
                   value={selectedCostCategoryId}
                   onChange={(e) => {
@@ -2525,7 +2533,7 @@ export default function Reports() {
                       setSelectedCostCenterId('all');
                     }
                   }}
-                  className="block w-full px-3 py-1.5 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
                 >
                   <option value="all">All Categories</option>
                   <option value="primary">Primary Cost Category</option>
@@ -2535,11 +2543,11 @@ export default function Reports() {
                 </select>
               </div>
               <div className="flex-1">
-                <label className="text-[10px] font-bold text-[#004d5a] uppercase">Select Cost Centre</label>
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Select Cost Centre</label>
                 <select
                   value={selectedCostCenterId}
                   onChange={(e) => setSelectedCostCenterId(e.target.value)}
-                  className="block w-full px-3 py-1.5 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
                 >
                   <option value="all">All Cost Centres</option>
                   {costCategories.length > 0 ? (
@@ -2582,11 +2590,11 @@ export default function Reports() {
           {reportType === 'BUDGET_VARIANCE' && (
             <div className="space-y-0.5 flex-1 min-w-[220px] flex items-end gap-2">
               <div className="flex-1">
-                <label className="text-[10px] font-bold text-[#004d5a] uppercase">Select Budget</label>
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Select Budget</label>
                 <select
                   value={activeBudget?.id || ''}
                   onChange={(e) => setSelectedBudgetId(e.target.value)}
-                  className="block w-full px-3 py-1.5 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
                 >
                   {budgets.length === 0 ? (
                     <option value="">No Budgets Defined</option>
@@ -2601,7 +2609,7 @@ export default function Reports() {
               </div>
               <Link
                 to="/budgets?tab=budgets"
-                className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#1a3a5c] text-white text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap h-[30px]"
+                className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap h-[30px]"
               >
                 <Target size={12} />
                 <span>Manage Budgets</span>
@@ -2611,11 +2619,11 @@ export default function Reports() {
           {reportType === 'SCENARIO_REPORT' && (
             <div className="space-y-0.5 flex-1 min-w-[220px] flex items-end gap-2">
               <div className="flex-1">
-                <label className="text-[10px] font-bold text-[#004d5a] uppercase">Select Scenario</label>
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Select Scenario</label>
                 <select
                   value={activeScenario?.id || ''}
                   onChange={(e) => setSelectedScenarioId(e.target.value)}
-                  className="block w-full px-3 py-1.5 bg-white border border-[#003c46]/30 text-[#002f3c] rounded-none text-xs font-bold outline-none focus:border-[#004d5a]"
+                  className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
                 >
                   {scenarios.length === 0 ? (
                     <option value="">No Scenarios Defined</option>
@@ -2630,7 +2638,7 @@ export default function Reports() {
               </div>
               <Link
                 to="/budgets?tab=scenarios"
-                className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#1a3a5c] text-white text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap h-[30px]"
+                className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-[11px] font-extrabold uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap h-[30px]"
               >
                 <GitBranch size={12} />
                 <span>Manage Scenarios</span>
@@ -2641,10 +2649,10 @@ export default function Reports() {
 
         <div className="overflow-x-auto print:overflow-visible">
           {reportType === 'PL' ? (
-            <div className="bg-white border border-slate-200 rounded-xl font-mono text-xs pb-8 text-[#002f3c]">
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs pb-8 text-slate-800">
               {/* Header */}
-              <div className="grid grid-cols-2 border-b-2 border-[#003c46] bg-[#0f2942] font-bold text-white uppercase text-[11px] tracking-wider">
-                <div className="flex justify-between p-3.5 border-r border-[#003c46]">
+              <div className="grid grid-cols-2 border-b border-slate-700 bg-[#0f2942] font-bold text-amber-300 uppercase text-[11px] tracking-wider rounded-t-xl">
+                <div className="flex justify-between p-3.5 border-r border-slate-700">
                   <span>Particulars</span>
                   <span>Amount</span>
                 </div>
@@ -2765,8 +2773,8 @@ export default function Reports() {
                     </div>
 
                     {/* TRADING TOTALS */}
-                    <div className="grid grid-cols-2 border-t border-b-4 border-double border-[#003c46] font-bold text-[#002f3c] bg-[#eef3ee] font-mono">
-                      <div className="flex justify-between p-2.5 border-r border-gray-300">
+                    <div className="grid grid-cols-2 border-t-2 border-slate-300 border-b border-slate-200 font-bold text-[#0f2942] bg-slate-100 font-mono">
+                      <div className="flex justify-between p-2.5 border-r border-slate-200">
                         <span>Total</span>
                         <span>{formatBalance(totalTradingDr)}</span>
                       </div>
@@ -2848,8 +2856,8 @@ export default function Reports() {
                     </div>
 
                     {/* PL TOTALS */}
-                    <div className="grid grid-cols-2 border-t border-b-4 border-double border-[#003c46] font-bold text-[#002f3c] bg-[#eef3ee] font-mono">
-                      <div className="flex justify-between p-2.5 border-r border-gray-300">
+                    <div className="grid grid-cols-2 border-t-2 border-slate-300 border-b border-slate-200 font-bold text-[#0f2942] bg-slate-100 font-mono">
+                      <div className="flex justify-between p-2.5 border-r border-slate-200">
                         <span>Total</span>
                         <span>{formatBalance(totalPlDr)}</span>
                       </div>
@@ -2863,10 +2871,10 @@ export default function Reports() {
               })()}
             </div>
           ) : reportType === 'BS' ? (
-            <div className="bg-white border border-slate-200 rounded-xl font-mono text-xs pb-8 text-[#002f3c]">
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs pb-8 text-slate-800">
               {/* Header */}
-              <div className="grid grid-cols-2 border-b-2 border-[#003c46] bg-[#0f2942] font-bold text-white uppercase text-[11px] tracking-wider">
-                <div className="flex justify-between p-3.5 border-r border-[#003c46]">
+              <div className="grid grid-cols-2 border-b border-slate-700 bg-[#0f2942] font-bold text-amber-300 uppercase text-[11px] tracking-wider rounded-t-xl">
+                <div className="flex justify-between p-3.5 border-r border-slate-700">
                   <span>{t('liabilities')}</span>
                   <span>{t('amount')}</span>
                 </div>
@@ -3302,8 +3310,8 @@ export default function Reports() {
                     </div>
 
                     {/* BS TOTALS */}
-                    <div className="grid grid-cols-2 border-t border-b-4 border-double border-[#003c46] font-bold text-[#002f3c] bg-[#eef3ee] font-mono">
-                      <div className="flex justify-between p-2.5 border-r border-gray-300">
+                    <div className="grid grid-cols-2 border-t-2 border-slate-300 border-b border-slate-200 font-bold text-[#0f2942] bg-slate-100 font-mono">
+                      <div className="flex justify-between p-2.5 border-r border-slate-200">
                         <span>Total</span>
                         <span>{formatCurrency(grandTotal)}</span>
                       </div>
@@ -3319,53 +3327,53 @@ export default function Reports() {
           ) : reportType === 'GST' ? (
             <div className="space-y-6">
               {/* GST Returns Sub-Tabs */}
-              <div className="flex space-x-1 bg-gray-100 p-1 rounded-lg w-fit no-print">
+              <div className="flex flex-wrap gap-1 bg-[#0f2942] p-1 rounded-xl w-fit no-print">
                 <button
                   onClick={() => setGstSubTab('OVERVIEW')}
-                  className={`px-4 py-2 text-xs font-semibold rounded-md transition-all ${
+                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     gstSubTab === 'OVERVIEW'
-                      ? 'bg-white text-gray-900 shadow-sm'
-                      : 'text-gray-500 hover:text-gray-900'
+                      ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs'
+                      : 'text-sky-100 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   Overview Summary
                 </button>
                 <button
                   onClick={() => setGstSubTab('GSTR1')}
-                  className={`px-4 py-2 text-xs font-semibold rounded-md transition-all ${
+                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     gstSubTab === 'GSTR1'
-                      ? 'bg-white text-gray-900 shadow-sm'
-                      : 'text-gray-500 hover:text-gray-900'
+                      ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs'
+                      : 'text-sky-100 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   GSTR-1 (Outward Supplies)
                 </button>
                 <button
                   onClick={() => setGstSubTab('GSTR3B')}
-                  className={`px-4 py-2 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     gstSubTab === 'GSTR3B'
-                      ? 'bg-white text-gray-900 shadow-sm'
-                      : 'text-gray-500 hover:text-gray-900'
+                      ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs'
+                      : 'text-sky-100 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   GSTR-3B (Returns)
                 </button>
                 <button
                   onClick={() => setGstSubTab('HSN_SUMMARY')}
-                  className={`px-4 py-2 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     gstSubTab === 'HSN_SUMMARY'
-                      ? 'bg-white text-gray-900 shadow-sm'
-                      : 'text-gray-500 hover:text-gray-900'
+                      ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs'
+                      : 'text-sky-100 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   HSN / SAC Summary
                 </button>
                 <button
                   onClick={() => setGstSubTab('OTHER_TAXES')}
-                  className={`px-4 py-2 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     gstSubTab === 'OTHER_TAXES'
-                      ? 'bg-white text-gray-900 shadow-sm'
-                      : 'text-gray-500 hover:text-gray-900'
+                      ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs'
+                      : 'text-sky-100 hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   Other Taxes (VAT, TDS, etc)
@@ -3411,36 +3419,36 @@ export default function Reports() {
                     })()}
                   </div>
 
-                  <div className="bg-white border border-gray-100 rounded-xl overflow-hidden print:overflow-visible">
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden print:overflow-visible">
                     <table className="w-full text-left">
-                      <thead className="bg-gray-50 text-gray-500 text-xs uppercase tracking-wider">
+                      <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase tracking-wider font-bold">
                         <tr>
-                          <th className="px-6 py-4 font-semibold">{t('voucher')}</th>
-                          <th className="px-6 py-4 font-semibold">{t('party_name')}</th>
-                          <th className="px-6 py-4 font-semibold">{t('gstin')}</th>
-                          <th className="px-6 py-4 font-semibold text-right">{t('taxable_value')}</th>
-                          <th className="px-6 py-4 font-semibold text-right">{t('cgst')}</th>
-                          <th className="px-6 py-4 font-semibold text-right">{t('sgst')}</th>
-                          <th className="px-6 py-4 font-semibold text-right">{t('igst')}</th>
-                          <th className="px-6 py-4 font-semibold text-right">{t('total_tax')}</th>
+                          <th className="px-5 py-3 font-bold">{t('voucher')}</th>
+                          <th className="px-5 py-3 font-bold">{t('party_name')}</th>
+                          <th className="px-5 py-3 font-bold">{t('gstin')}</th>
+                          <th className="px-5 py-3 font-bold text-right">{t('taxable_value')}</th>
+                          <th className="px-5 py-3 font-bold text-right">{t('cgst')}</th>
+                          <th className="px-5 py-3 font-bold text-right">{t('sgst')}</th>
+                          <th className="px-5 py-3 font-bold text-right">{t('igst')}</th>
+                          <th className="px-5 py-3 font-bold text-right">{t('total_tax')}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-gray-100">
+                      <tbody className="divide-y divide-slate-200/80">
                         {vouchers
                           .filter(v => v.date >= dateRange.from && v.date <= dateRange.to && ['Sales', 'Purchase', 'Credit Note', 'Debit Note'].includes(v.type) && (!v.taxType || v.taxType === 'GST'))
                           .map(v => {
                             const party = ledgers.find(l => l.id === v.ledgerId);
                             const totalTax = (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0);
                             return (
-                              <tr key={v.id} className="hover:bg-gray-50 transition-colors">
-                                <td className="px-6 py-4 text-sm font-medium text-gray-900">{v.type} #{v.voucherNumber}</td>
-                                <td className="px-6 py-4 text-sm text-gray-600">{party?.name || 'Unknown'}</td>
-                                <td className="px-6 py-4 text-xs font-mono text-gray-500">{party?.gstNumber || '-'}</td>
-                                <td className="px-6 py-4 text-sm text-gray-900 text-right font-medium">{formatCurrency(v.amount || 0)}</td>
-                                <td className="px-6 py-4 text-sm text-gray-600 text-right">{formatCurrency(v.cgst || 0)}</td>
-                                <td className="px-6 py-4 text-sm text-gray-600 text-right">{formatCurrency(v.sgst || 0)}</td>
-                                <td className="px-6 py-4 text-sm text-gray-600 text-right">{formatCurrency(v.igst || 0)}</td>
-                                <td className="px-6 py-4 text-sm font-bold text-gray-900 text-right">{formatCurrency(totalTax)}</td>
+                              <tr key={v.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
+                                <td className="px-5 py-3 text-sm font-bold text-[#0f2942]">{v.type} #{v.voucherNumber}</td>
+                                <td className="px-5 py-3 text-sm text-slate-700">{party?.name || 'Unknown'}</td>
+                                <td className="px-5 py-3 text-xs font-mono text-slate-500">{party?.gstNumber || '-'}</td>
+                                <td className="px-5 py-3 text-sm text-slate-900 text-right font-medium">{formatCurrency(v.amount || 0)}</td>
+                                <td className="px-5 py-3 text-sm text-slate-600 text-right">{formatCurrency(v.cgst || 0)}</td>
+                                <td className="px-5 py-3 text-sm text-slate-600 text-right">{formatCurrency(v.sgst || 0)}</td>
+                                <td className="px-5 py-3 text-sm text-slate-600 text-right">{formatCurrency(v.igst || 0)}</td>
+                                <td className="px-5 py-3 text-sm font-bold text-[#0f2942] text-right">{formatCurrency(totalTax)}</td>
                               </tr>
                             );
                           })}
@@ -3460,26 +3468,26 @@ export default function Reports() {
                   </div>
 
                   {/* B2B Invoices Section */}
-                  <div className="bg-white border border-gray-100 rounded-xl overflow-hidden">
-                    <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex justify-between items-center">
-                      <h4 className="text-sm font-bold text-gray-800">4A, 4B, 4C, 6B, 6C - B2B Taxable Invoices</h4>
-                      <span className="text-xs font-semibold bg-blue-100 text-blue-800 px-2 py-1 rounded">Registered Party Sales</span>
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex justify-between items-center">
+                      <h4 className="text-sm font-bold text-[#0f2942]">4A, 4B, 4C, 6B, 6C - B2B Taxable Invoices</h4>
+                      <span className="text-xs font-bold bg-blue-50 text-[#0f2942] border border-blue-200 px-2.5 py-1 rounded-lg">Registered Party Sales</span>
                     </div>
                     <table className="w-full text-left text-sm">
-                      <thead className="bg-gray-50/50 text-gray-500 text-xs uppercase">
+                      <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase tracking-wider font-bold">
                         <tr>
-                          <th className="px-6 py-3 font-semibold">Party Name</th>
-                          <th className="px-6 py-3 font-semibold">GSTIN</th>
-                          <th className="px-6 py-3 font-semibold">Invoice No</th>
-                          <th className="px-6 py-3 font-semibold">Date</th>
-                          <th className="px-6 py-3 font-semibold text-right">Taxable Value</th>
-                          <th className="px-6 py-3 font-semibold text-right">CGST</th>
-                          <th className="px-6 py-3 font-semibold text-right">SGST</th>
-                          <th className="px-6 py-3 font-semibold text-right">IGST</th>
-                          <th className="px-6 py-3 font-semibold text-right">Total Invoice</th>
+                          <th className="px-5 py-3 font-bold">Party Name</th>
+                          <th className="px-5 py-3 font-bold">GSTIN</th>
+                          <th className="px-5 py-3 font-bold">Invoice No</th>
+                          <th className="px-5 py-3 font-bold">Date</th>
+                          <th className="px-5 py-3 font-bold text-right">Taxable Value</th>
+                          <th className="px-5 py-3 font-bold text-right">CGST</th>
+                          <th className="px-5 py-3 font-bold text-right">SGST</th>
+                          <th className="px-5 py-3 font-bold text-right">IGST</th>
+                          <th className="px-5 py-3 font-bold text-right">Total Invoice</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-gray-100">
+                      <tbody className="divide-y divide-slate-200/80">
                         {(() => {
                           const b2bVouchers = vouchers.filter(v => 
                             v.date >= dateRange.from && 
@@ -3490,22 +3498,22 @@ export default function Reports() {
                           );
 
                           if (b2bVouchers.length === 0) {
-                            return <tr><td colSpan={9} className="px-6 py-4 text-center text-gray-400">No B2B Invoices Found</td></tr>;
+                            return <tr><td colSpan={9} className="px-5 py-4 text-center text-slate-400">No B2B Invoices Found</td></tr>;
                           }
 
                           return b2bVouchers.map(v => {
                             const party = ledgers.find(l => l.id === v.ledgerId);
                             return (
-                              <tr key={v.id} className="hover:bg-gray-50">
-                                <td className="px-6 py-3 font-bold text-gray-800">{party?.name}</td>
-                                <td className="px-6 py-3 font-mono text-xs">{party?.gstNumber}</td>
-                                <td className="px-6 py-3 font-medium">#{v.voucherNumber}</td>
-                                <td className="px-6 py-3">{v.date}</td>
-                                <td className="px-6 py-3 text-right font-medium text-gray-900">{formatCurrency(v.amount || 0)}</td>
-                                <td className="px-6 py-3 text-right text-gray-600">{formatCurrency(v.cgst || 0)}</td>
-                                <td className="px-6 py-3 text-right text-gray-600">{formatCurrency(v.sgst || 0)}</td>
-                                <td className="px-6 py-3 text-right text-gray-600">{formatCurrency(v.igst || 0)}</td>
-                                <td className="px-6 py-3 text-right font-bold text-gray-900">{formatCurrency(v.totalAmount)}</td>
+                              <tr key={v.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
+                                <td className="px-5 py-3 font-bold text-[#0f2942]">{party?.name}</td>
+                                <td className="px-5 py-3 font-mono text-xs text-slate-600">{party?.gstNumber}</td>
+                                <td className="px-5 py-3 font-medium">#{v.voucherNumber}</td>
+                                <td className="px-5 py-3">{v.date}</td>
+                                <td className="px-5 py-3 text-right font-medium text-slate-900">{formatCurrency(v.amount || 0)}</td>
+                                <td className="px-5 py-3 text-right text-slate-600">{formatCurrency(v.cgst || 0)}</td>
+                                <td className="px-5 py-3 text-right text-slate-600">{formatCurrency(v.sgst || 0)}</td>
+                                <td className="px-5 py-3 text-right text-slate-600">{formatCurrency(v.igst || 0)}</td>
+                                <td className="px-5 py-3 text-right font-bold text-[#0f2942]">{formatCurrency(v.totalAmount)}</td>
                               </tr>
                             );
                           });
@@ -3515,25 +3523,25 @@ export default function Reports() {
                   </div>
 
                   {/* B2C Invoices Section */}
-                  <div className="bg-white border border-gray-100 rounded-xl overflow-hidden">
-                    <div className="bg-gray-50 px-6 py-4 border-b border-gray-100 flex justify-between items-center">
-                      <h4 className="text-sm font-bold text-gray-800">7 - B2C (Others) Outward Supplies</h4>
-                      <span className="text-xs font-semibold bg-emerald-100 text-emerald-800 px-2 py-1 rounded">Unregistered Sales</span>
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                    <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-200 flex justify-between items-center">
+                      <h4 className="text-sm font-bold text-[#0f2942]">7 - B2C (Others) Outward Supplies</h4>
+                      <span className="text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg">Unregistered Sales</span>
                     </div>
                     <table className="w-full text-left text-sm">
-                      <thead className="bg-gray-50/50 text-gray-500 text-xs uppercase">
+                      <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase tracking-wider font-bold">
                         <tr>
-                          <th className="px-6 py-3 font-semibold">Party Name / Category</th>
-                          <th className="px-6 py-3 font-semibold">Invoice No</th>
-                          <th className="px-6 py-3 font-semibold">Date</th>
-                          <th className="px-6 py-3 font-semibold text-right">Taxable Value</th>
-                          <th className="px-6 py-3 font-semibold text-right">CGST</th>
-                          <th className="px-6 py-3 font-semibold text-right">SGST</th>
-                          <th className="px-6 py-3 font-semibold text-right">IGST</th>
-                          <th className="px-6 py-3 font-semibold text-right">Total Invoice</th>
+                          <th className="px-5 py-3 font-bold">Party Name / Category</th>
+                          <th className="px-5 py-3 font-bold">Invoice No</th>
+                          <th className="px-5 py-3 font-bold">Date</th>
+                          <th className="px-5 py-3 font-bold text-right">Taxable Value</th>
+                          <th className="px-5 py-3 font-bold text-right">CGST</th>
+                          <th className="px-5 py-3 font-bold text-right">SGST</th>
+                          <th className="px-5 py-3 font-bold text-right">IGST</th>
+                          <th className="px-5 py-3 font-bold text-right">Total Invoice</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-gray-100">
+                      <tbody className="divide-y divide-slate-200/80">
                         {(() => {
                           const b2cVouchers = vouchers.filter(v => 
                             v.date >= dateRange.from && 
@@ -3544,21 +3552,21 @@ export default function Reports() {
                           );
 
                           if (b2cVouchers.length === 0) {
-                            return <tr><td colSpan={8} className="px-6 py-4 text-center text-gray-400">No B2C Invoices Found</td></tr>;
+                            return <tr><td colSpan={8} className="px-5 py-4 text-center text-slate-400">No B2C Invoices Found</td></tr>;
                           }
 
                           return b2cVouchers.map(v => {
                             const party = ledgers.find(l => l.id === v.ledgerId);
                             return (
-                              <tr key={v.id} className="hover:bg-gray-50">
-                                <td className="px-6 py-3 font-bold text-gray-800">{party?.name || 'Cash Customer'}</td>
-                                <td className="px-6 py-3 font-medium">#{v.voucherNumber}</td>
-                                <td className="px-6 py-3">{v.date}</td>
-                                <td className="px-6 py-3 text-right font-medium text-gray-900">{formatCurrency(v.amount || 0)}</td>
-                                <td className="px-6 py-3 text-right text-gray-600">{formatCurrency(v.cgst || 0)}</td>
-                                <td className="px-6 py-3 text-right text-gray-600">{formatCurrency(v.sgst || 0)}</td>
-                                <td className="px-6 py-3 text-right text-gray-600">{formatCurrency(v.igst || 0)}</td>
-                                <td className="px-6 py-3 text-right font-bold text-gray-900">{formatCurrency(v.totalAmount)}</td>
+                              <tr key={v.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
+                                <td className="px-5 py-3 font-bold text-[#0f2942]">{party?.name || 'Cash Customer'}</td>
+                                <td className="px-5 py-3 font-medium">#{v.voucherNumber}</td>
+                                <td className="px-5 py-3">{v.date}</td>
+                                <td className="px-5 py-3 text-right font-medium text-slate-900">{formatCurrency(v.amount || 0)}</td>
+                                <td className="px-5 py-3 text-right text-slate-600">{formatCurrency(v.cgst || 0)}</td>
+                                <td className="px-5 py-3 text-right text-slate-600">{formatCurrency(v.sgst || 0)}</td>
+                                <td className="px-5 py-3 text-right text-slate-600">{formatCurrency(v.igst || 0)}</td>
+                                <td className="px-5 py-3 text-right font-bold text-[#0f2942]">{formatCurrency(v.totalAmount)}</td>
                               </tr>
                             );
                           });
@@ -3597,59 +3605,59 @@ export default function Reports() {
                     return (
                       <div className="space-y-6">
                         {/* Table 3.1: Details of Outward and Inward Reverse Charge Supplies */}
-                        <div className="bg-white border border-gray-100 rounded-xl overflow-hidden shadow-sm">
-                          <div className="bg-gray-50 px-6 py-4 border-b border-gray-100">
-                            <h4 className="text-sm font-bold text-gray-800">3.1 Details of Outward Supplies and Inward Supplies Liable to Reverse Charge</h4>
+                        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                          <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-200">
+                            <h4 className="text-sm font-bold text-[#0f2942]">3.1 Details of Outward Supplies and Inward Supplies Liable to Reverse Charge</h4>
                           </div>
                           <table className="w-full text-left text-sm">
-                            <thead className="bg-gray-50/50 text-gray-500 text-xs uppercase">
+                            <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase tracking-wider font-bold">
                               <tr>
-                                <th className="px-6 py-3 font-semibold">Nature of Supplies</th>
-                                <th className="px-6 py-3 font-semibold text-right">Total Taxable Value</th>
-                                <th className="px-6 py-3 font-semibold text-right">Integrated Tax (IGST)</th>
-                                <th className="px-6 py-3 font-semibold text-right">Central Tax (CGST)</th>
-                                <th className="px-6 py-3 font-semibold text-right">State/UT Tax (SGST)</th>
+                                <th className="px-5 py-3 font-bold">Nature of Supplies</th>
+                                <th className="px-5 py-3 font-bold text-right">Total Taxable Value</th>
+                                <th className="px-5 py-3 font-bold text-right">Integrated Tax (IGST)</th>
+                                <th className="px-5 py-3 font-bold text-right">Central Tax (CGST)</th>
+                                <th className="px-5 py-3 font-bold text-right">State/UT Tax (SGST)</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-gray-100">
+                            <tbody className="divide-y divide-slate-200/80">
                               <tr>
-                                <td className="px-6 py-3.5 font-bold text-gray-800">(a) Outward Taxable Supplies (other than zero rated, nil rated, deemed export)</td>
-                                <td className="px-6 py-3.5 text-right font-medium">{formatCurrency(totalSalesTaxable)}</td>
-                                <td className="px-6 py-3.5 text-right text-gray-700">{formatCurrency(totalSalesIGST)}</td>
-                                <td className="px-6 py-3.5 text-right text-gray-700">{formatCurrency(totalSalesCGST)}</td>
-                                <td className="px-6 py-3.5 text-right text-gray-700">{formatCurrency(totalSalesSGST)}</td>
+                                <td className="px-5 py-3.5 font-bold text-[#0f2942]">(a) Outward Taxable Supplies (other than zero rated, nil rated, deemed export)</td>
+                                <td className="px-5 py-3.5 text-right font-medium">{formatCurrency(totalSalesTaxable)}</td>
+                                <td className="px-5 py-3.5 text-right text-slate-700">{formatCurrency(totalSalesIGST)}</td>
+                                <td className="px-5 py-3.5 text-right text-slate-700">{formatCurrency(totalSalesCGST)}</td>
+                                <td className="px-5 py-3.5 text-right text-slate-700">{formatCurrency(totalSalesSGST)}</td>
                               </tr>
-                              <tr className="bg-gray-50/30 text-gray-400">
-                                <td className="px-6 py-3.5">(b) Outward Taxable Supplies (zero rated)</td>
-                                <td className="px-6 py-3.5 text-right">{formatCurrency(0)}</td>
-                                <td className="px-6 py-3.5 text-right">{formatCurrency(0)}</td>
-                                <td className="px-6 py-3.5 text-right">-</td>
-                                <td className="px-6 py-3.5 text-right">-</td>
+                              <tr className="bg-slate-50/60 text-slate-400">
+                                <td className="px-5 py-3.5">(b) Outward Taxable Supplies (zero rated)</td>
+                                <td className="px-5 py-3.5 text-right">{formatCurrency(0)}</td>
+                                <td className="px-5 py-3.5 text-right">{formatCurrency(0)}</td>
+                                <td className="px-5 py-3.5 text-right">-</td>
+                                <td className="px-5 py-3.5 text-right">-</td>
                               </tr>
-                              <tr className="bg-gray-50/30 text-gray-400">
-                                <td className="px-6 py-3.5">(c) Other Outward Supplies (nil rated, exempted)</td>
-                                <td className="px-6 py-3.5 text-right">{formatCurrency(0)}</td>
-                                <td className="px-6 py-3.5 text-right">-</td>
-                                <td className="px-6 py-3.5 text-right">-</td>
-                                <td className="px-6 py-3.5 text-right">-</td>
+                              <tr className="bg-slate-50/60 text-slate-400">
+                                <td className="px-5 py-3.5">(c) Other Outward Supplies (nil rated, exempted)</td>
+                                <td className="px-5 py-3.5 text-right">{formatCurrency(0)}</td>
+                                <td className="px-5 py-3.5 text-right">-</td>
+                                <td className="px-5 py-3.5 text-right">-</td>
+                                <td className="px-5 py-3.5 text-right">-</td>
                               </tr>
                             </tbody>
                           </table>
                         </div>
 
                         {/* Table 4: Eligible ITC */}
-                        <div className="bg-white border border-gray-100 rounded-xl overflow-hidden shadow-sm">
-                          <div className="bg-gray-50 px-6 py-4 border-b border-gray-100">
-                            <h4 className="text-sm font-bold text-gray-800">4. Details of Eligible Input Tax Credit (ITC)</h4>
+                        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                          <div className="bg-slate-50 px-5 py-3.5 border-b border-slate-200">
+                            <h4 className="text-sm font-bold text-[#0f2942]">4. Details of Eligible Input Tax Credit (ITC)</h4>
                           </div>
                           <table className="w-full text-left text-sm">
-                            <thead className="bg-gray-50/50 text-gray-500 text-xs uppercase">
+                            <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase tracking-wider font-bold">
                               <tr>
-                                <th className="px-6 py-3 font-semibold">Details</th>
-                                <th className="px-6 py-3 font-semibold text-right">Taxable Value</th>
-                                <th className="px-6 py-3 font-semibold text-right">Integrated Tax (IGST)</th>
-                                <th className="px-6 py-3 font-semibold text-right">Central Tax (CGST)</th>
-                                <th className="px-6 py-3 font-semibold text-right">State/UT Tax (SGST)</th>
+                                <th className="px-5 py-3 font-bold">Details</th>
+                                <th className="px-5 py-3 font-bold text-right">Taxable Value</th>
+                                <th className="px-5 py-3 font-bold text-right">Integrated Tax (IGST)</th>
+                                <th className="px-5 py-3 font-bold text-right">Central Tax (CGST)</th>
+                                <th className="px-5 py-3 font-bold text-right">State/UT Tax (SGST)</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-100">
@@ -3835,30 +3843,30 @@ export default function Reports() {
                           </div>
                         </div>
 
-                        <div className="bg-white border border-gray-100 rounded-xl overflow-hidden shadow-sm pt-2">
-                          <div className="px-6 py-3 border-b border-gray-100">
-                            <h4 className="text-sm font-bold text-gray-800">Tax Wise Transaction Listing (Non-GST)</h4>
+                        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                          <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200">
+                            <h4 className="text-sm font-bold text-[#0f2942]">Tax Wise Transaction Listing (Non-GST)</h4>
                           </div>
-                          <table className="w-full text-left text-xs text-gray-700">
-                            <thead className="bg-gray-50 text-gray-500 text-[10px] uppercase tracking-wider">
+                          <table className="w-full text-left text-xs text-slate-700">
+                            <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase tracking-wider font-bold">
                               <tr>
-                                <th className="px-6 py-4 font-semibold">Voucher</th>
-                                <th className="px-6 py-4 font-semibold">Date</th>
-                                <th className="px-6 py-4 font-semibold">Party Name</th>
-                                <th className="px-6 py-4 font-semibold">Tax Type</th>
-                                <th className="px-6 py-4 font-semibold text-right">Tax Rate</th>
-                                <th className="px-6 py-4 font-semibold text-right">Taxable Amt</th>
-                                <th className="px-6 py-4 font-semibold text-right">Tax Amt</th>
-                                <th className="px-6 py-4 font-semibold text-right">Total Invoice</th>
+                                <th className="px-5 py-3 font-bold">Voucher</th>
+                                <th className="px-5 py-3 font-bold">Date</th>
+                                <th className="px-5 py-3 font-bold">Party Name</th>
+                                <th className="px-5 py-3 font-bold">Tax Type</th>
+                                <th className="px-5 py-3 font-bold text-right">Tax Rate</th>
+                                <th className="px-5 py-3 font-bold text-right">Taxable Amt</th>
+                                <th className="px-5 py-3 font-bold text-right">Tax Amt</th>
+                                <th className="px-5 py-3 font-bold text-right">Total Invoice</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-gray-100 font-mono">
+                            <tbody className="divide-y divide-slate-200/80 font-mono">
                               {(() => {
                                 const list = filteredVouchers.filter(v => v.withTax && v.taxType && v.taxType !== 'GST');
                                 if (list.length === 0) {
                                   return (
                                     <tr>
-                                      <td colSpan={8} className="px-6 py-8 text-center text-gray-400 font-medium font-sans">
+                                      <td colSpan={8} className="px-5 py-8 text-center text-slate-400 font-medium font-sans">
                                         No non-GST statutory transactions recorded in this date range.
                                       </td>
                                     </tr>
@@ -3875,11 +3883,11 @@ export default function Reports() {
                                   const prefix = v.taxType === 'TDS' ? '-' : '';
 
                                   return (
-                                    <tr key={v.id} className="hover:bg-gray-50/50 transition-colors">
-                                      <td className="px-6 py-3 font-semibold text-gray-900 font-sans">{v.type} #{v.voucherNumber}</td>
-                                      <td className="px-6 py-3">{v.date}</td>
-                                      <td className="px-6 py-3 font-medium text-gray-800 font-sans">{party?.name || 'Unknown'}</td>
-                                      <td className="px-6 py-3">
+                                    <tr key={v.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
+                                      <td className="px-5 py-3 font-semibold text-[#0f2942] font-sans">{v.type} #{v.voucherNumber}</td>
+                                      <td className="px-5 py-3">{v.date}</td>
+                                      <td className="px-5 py-3 font-medium text-slate-800 font-sans">{party?.name || 'Unknown'}</td>
+                                      <td className="px-5 py-3">
                                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase font-sans ${
                                           v.taxType === 'VAT' || v.taxType === 'Sales Tax' || v.taxType === 'Tax' ? 'bg-emerald-100 text-emerald-800' :
                                           v.taxType === 'TDS' ? 'bg-red-100 text-red-800' :
@@ -3889,10 +3897,10 @@ export default function Reports() {
                                           {v.taxType}
                                         </span>
                                       </td>
-                                      <td className="px-6 py-3 text-right font-semibold text-gray-600">{v.gstRate || 0}%</td>
-                                      <td className="px-6 py-3 text-right text-gray-900 font-medium">{formatCurrency(v.amount || 0)}</td>
-                                      <td className={`px-6 py-3 text-right font-bold ${v.taxType === 'TDS' ? 'text-red-700 font-sans' : 'text-gray-900'}`}>{prefix}{formatCurrency(taxAmt)}</td>
-                                      <td className="px-6 py-3 text-right font-extrabold text-blue-950">{formatCurrency(v.totalAmount || 0)}</td>
+                                      <td className="px-5 py-3 text-right font-semibold text-slate-600">{v.gstRate || 0}%</td>
+                                      <td className="px-5 py-3 text-right text-slate-900 font-medium">{formatCurrency(v.amount || 0)}</td>
+                                      <td className={`px-5 py-3 text-right font-bold ${v.taxType === 'TDS' ? 'text-red-700 font-sans' : 'text-slate-900'}`}>{prefix}{formatCurrency(taxAmt)}</td>
+                                      <td className="px-5 py-3 text-right font-extrabold text-[#0f2942]">{formatCurrency(v.totalAmount || 0)}</td>
                                     </tr>
                                   );
                                 });
@@ -3917,8 +3925,8 @@ export default function Reports() {
                       <button
                         type="button"
                         onClick={() => setHsnSupplyScope('OUTWARD')}
-                        className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors ${
-                          hsnSupplyScope === 'OUTWARD' ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:text-slate-900'
+                        className={`px-3 py-1.5 text-xs font-bold rounded-lg cursor-pointer transition-colors ${
+                          hsnSupplyScope === 'OUTWARD' ? 'bg-[#0f2942] text-amber-300' : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         Outward (Sales)
@@ -3926,8 +3934,8 @@ export default function Reports() {
                       <button
                         type="button"
                         onClick={() => setHsnSupplyScope('INWARD')}
-                        className={`px-3 py-1.5 text-xs font-bold rounded-md cursor-pointer transition-colors ${
-                          hsnSupplyScope === 'INWARD' ? 'bg-[#0f2942] text-white' : 'text-slate-600 hover:text-slate-900'
+                        className={`px-3 py-1.5 text-xs font-bold rounded-lg cursor-pointer transition-colors ${
+                          hsnSupplyScope === 'INWARD' ? 'bg-[#0f2942] text-amber-300' : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         Inward (Purchase)
@@ -3937,21 +3945,21 @@ export default function Reports() {
 
                   <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto font-mono text-xs">
                     <table className="w-full text-left">
-                      <thead className="bg-[#0f2942] text-white font-bold text-[11px] uppercase">
+                      <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                         <tr>
-                          <th className="px-4 py-2.5 border-r border-white/15">HSN / SAC</th>
-                          <th className="px-4 py-2.5 border-r border-white/15">Description</th>
-                          <th className="px-4 py-2.5 border-r border-white/15">UQC</th>
-                          <th className="px-4 py-2.5 border-r border-white/15 text-right">Rate</th>
-                          <th className="px-4 py-2.5 border-r border-white/15 text-right">Total Qty</th>
-                          <th className="px-4 py-2.5 border-r border-white/15 text-right">Taxable Value</th>
-                          <th className="px-4 py-2.5 border-r border-white/15 text-right">CGST</th>
-                          <th className="px-4 py-2.5 border-r border-white/15 text-right">SGST</th>
-                          <th className="px-4 py-2.5 border-r border-white/15 text-right">IGST</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700">HSN / SAC</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700">Description</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700">UQC</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">Rate</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">Total Qty</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">Taxable Value</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">CGST</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">SGST</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">IGST</th>
                           <th className="px-4 py-2.5 text-right">Total Value</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-slate-200/80">
                         {hsnSummaryRows.length === 0 ? (
                           <tr>
                             <td colSpan={10} className="px-4 py-10 text-center text-slate-400 font-sans">
@@ -3961,7 +3969,7 @@ export default function Reports() {
                         ) : (
                           <>
                             {hsnSummaryRows.map((row, idx) => (
-                              <tr key={`${row.hsnCode}_${row.uqc}_${row.gstRate}_${idx}`} className="hover:bg-blue-50/40 even:bg-slate-50/50">
+                              <tr key={`${row.hsnCode}_${row.uqc}_${row.gstRate}_${idx}`} className="hover:bg-blue-50/60 even:bg-slate-50/70">
                                 <td className="px-4 py-2.5 font-bold text-[#0f2942]">{row.hsnCode}</td>
                                 <td className="px-4 py-2.5 font-sans text-slate-700">{row.description}</td>
                                 <td className="px-4 py-2.5 text-slate-600">{row.uqc}</td>
@@ -3974,7 +3982,7 @@ export default function Reports() {
                                 <td className="px-4 py-2.5 text-right tabular-nums font-bold text-slate-900">{formatCurrency(row.invoiceValue)}</td>
                               </tr>
                             ))}
-                            <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300">
+                            <tr className="bg-slate-100 font-bold text-[#0f2942] border-t-2 border-slate-300">
                               <td colSpan={4} className="px-4 py-2.5 font-sans uppercase text-[11px]">Grand Total ({hsnSummaryRows.length} HSN Slabs)</td>
                               <td className="px-4 py-2.5 text-right tabular-nums">{hsnSummaryRows.reduce((s, r) => s + r.totalQty, 0)}</td>
                               <td className="px-4 py-2.5 text-right tabular-nums">{formatCurrency(hsnSummaryRows.reduce((s, r) => s + r.taxableValue, 0))}</td>
@@ -3995,15 +4003,15 @@ export default function Reports() {
             <div className="space-y-6">
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs">
                 <table className="w-full text-left">
-                  <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
+                  <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                     <tr>
-                      <th className="px-4 py-2 border-r border-[#003c46]/50 last:border-r-0">{t('ledger_name')}</th>
-                      <th className="px-4 py-2 border-r border-[#003c46]/50 last:border-r-0">{t('group')}</th>
-                      <th className="px-4 py-2 border-r border-[#003c46]/50 last:border-r-0 text-right">{t('debit')}</th>
-                      <th className="px-4 py-2 text-right text-right">{t('credit')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('ledger_name')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('group')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-right">{t('debit')}</th>
+                      <th className="px-4 py-2.5 text-right">{t('credit')}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-200">
+                  <tbody className="divide-y divide-slate-200/80">
                     {(() => {
                       let totalDebit = 0;
                       let totalCredit = 0;
@@ -4017,9 +4025,9 @@ export default function Reports() {
                         if (balance > 0) totalDebit += balance;
                         else totalCredit += Math.abs(balance);
                         return (
-                          <tr key={l.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
-                            <td className="px-4 py-2 font-bold text-[#002f3c]">{l.name}</td>
-                            <td className="px-4 py-2 text-xs text-gray-500">{l.group}</td>
+                          <tr key={l.id} className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
+                            <td className="px-4 py-2 font-bold text-[#0f2942]">{l.name}</td>
+                            <td className="px-4 py-2 text-xs text-slate-500">{l.group}</td>
                             <td className="px-4 py-2 text-rose-700 text-right font-medium">
                               {balance > 0 ? formatCurrency(balance) : '-'}
                             </td>
@@ -4048,10 +4056,10 @@ export default function Reports() {
                               </td>
                             </tr>
                           )}
-                          <tr className="bg-[#eef3ee] font-bold border-t border-b-4 border-double border-[#003c46]">
-                            <td colSpan={2} className="px-4 py-2 text-[#002f3c]">{t('grand_total')}</td>
-                            <td className="px-4 py-2 text-rose-700 text-right">{formatCurrency(grandTotalBal)}</td>
-                            <td className="px-4 py-2 text-emerald-700 text-right">{formatCurrency(grandTotalBal)}</td>
+                          <tr className="bg-slate-100 font-bold text-[#0f2942] border-t-2 border-slate-300 border-b border-slate-200">
+                            <td colSpan={2} className="px-4 py-2.5 text-[#0f2942]">{t('grand_total')}</td>
+                            <td className="px-4 py-2.5 text-rose-700 text-right">{formatCurrency(grandTotalBal)}</td>
+                            <td className="px-4 py-2.5 text-emerald-700 text-right">{formatCurrency(grandTotalBal)}</td>
                           </tr>
                         </>
                       );
@@ -4118,15 +4126,15 @@ export default function Reports() {
 
                   <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs">
                     <table className="w-full text-left">
-                      <thead className="bg-[#0f2942] text-white font-bold text-[11px] uppercase border-b border-slate-200">
+                      <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                         <tr>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Scope</th>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Particulars</th>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Method</th>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Budget</th>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Actual</th>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Variance</th>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Util %</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700">Scope</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700">Particulars</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700">Method</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">Budget</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">Actual</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">Variance</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">Util %</th>
                           <th className="px-4 py-2.5 text-center">Status</th>
                         </tr>
                       </thead>
@@ -4237,17 +4245,17 @@ export default function Reports() {
 
                   <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs">
                     <table className="w-full text-left">
-                      <thead className="bg-[#0f2942] text-white font-bold text-[11px] uppercase border-b border-slate-200">
+                      <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                         <tr>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Ledger Name</th>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Group</th>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45">Category</th>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Actual Balance</th>
-                          <th className="px-4 py-2.5 border-r border-[#003c46]/45 text-right">Scenario Projected</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700">Ledger Name</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700">Group</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700">Category</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">Actual Balance</th>
+                          <th className="px-4 py-2.5 border-r border-slate-700 text-right">Scenario Projected</th>
                           <th className="px-4 py-2.5 text-right">Delta Impact</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
+                      <tbody className="divide-y divide-slate-200/80">
                         {scenarioProjection.rows.length === 0 ? (
                           <tr>
                             <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
@@ -4256,7 +4264,7 @@ export default function Reports() {
                           </tr>
                         ) : (
                           scenarioProjection.rows.map((row) => (
-                            <tr key={row.ledgerId} className={`hover:bg-blue-50/50 even:bg-slate-50/50 ${Math.abs(row.delta) > 0.005 ? 'bg-blue-50/30' : ''}`}>
+                            <tr key={row.ledgerId} className={`hover:bg-blue-50/60 even:bg-slate-50/70 ${Math.abs(row.delta) > 0.005 ? 'bg-blue-50/40' : ''}`}>
                               <td className="px-4 py-2.5 font-bold text-[#0f2942]">{row.ledgerName}</td>
                               <td className="px-4 py-2.5 text-slate-600">{row.group}</td>
                               <td className="px-4 py-2.5 text-slate-500 uppercase text-[10px] font-bold">{row.category}</td>
@@ -4291,7 +4299,7 @@ export default function Reports() {
                   <span className="text-[11px] font-sans text-slate-500">Current Ratio: <strong>{ratioAnalysisData.currentRatio.toFixed(2)} : 1</strong></span>
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl p-4">
-                  <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-500">Liquid Cash & Bank</span>
+                  <span className="text-[10px] font-sans font-bold uppercase tracking-wider text-slate-500">Liquid Cash &amp; Bank</span>
                   <div className="text-xl font-bold text-[#0f2942] mt-1 tabular-nums">{formatCurrency(ratioAnalysisData.cashAndBank)}</div>
                   <span className="text-[11px] font-sans text-slate-500">Quick Ratio: <strong>{ratioAnalysisData.quickRatio.toFixed(2)} : 1</strong></span>
                 </div>
@@ -4311,13 +4319,13 @@ export default function Reports() {
 
               <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto text-xs">
                 <table className="w-full text-left">
-                  <thead className="bg-[#0f2942] text-white font-bold text-[11px] uppercase">
+                  <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                     <tr>
-                      <th className="px-4 py-2.5 border-r border-white/15">Category</th>
-                      <th className="px-4 py-2.5 border-r border-white/15">Financial Ratio</th>
-                      <th className="px-4 py-2.5 border-r border-white/15">Formula</th>
-                      <th className="px-4 py-2.5 border-r border-white/15 text-right">Computed Value</th>
-                      <th className="px-4 py-2.5 border-r border-white/15 text-right">Ideal Benchmark</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700">Category</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700">Financial Ratio</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700">Formula</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 text-right">Computed Value</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 text-right">Ideal Benchmark</th>
                       <th className="px-4 py-2.5 text-center">Health Status</th>
                     </tr>
                   </thead>
@@ -4441,22 +4449,22 @@ export default function Reports() {
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center space-x-4">
-                  <h3 className="text-lg font-bold text-gray-900">
+                  <h3 className="text-lg font-bold text-[#0f2942]">
                     {outstandingType === 'RECEIVABLES' ? t('bills_receivable') : t('bills_payable')}
                   </h3>
                   <button
                     onClick={() => setShowOutstandingAging(!showOutstandingAging)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold uppercase tracking-wider transition-all border ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition-all border cursor-pointer ${
                       showOutstandingAging
-                        ? 'bg-blue-600 text-white border-blue-600'
-                        : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                        ? 'bg-[#0f2942] text-amber-300 border-[#0f2942]'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
                     }`}
                   >
                     {showOutstandingAging ? 'Standard View' : 'Show Aging Analysis'}
                   </button>
                 </div>
-                <div className="text-sm text-gray-500">
-                  {t('total_outstanding')}: <span className="font-bold text-gray-900">
+                <div className="text-sm text-slate-500">
+                  {t('total_outstanding')}: <span className="font-bold text-[#0f2942]">
                     {(() => {
                       const group = outstandingType === 'RECEIVABLES' ? 'Sundry Debtors' : 'Sundry Creditors';
                       const total = ledgers
@@ -4470,7 +4478,7 @@ export default function Reports() {
 
               {/* Advanced CFO Aging Distribution Chart */}
               {showOutstandingAging && (
-                <div className="bg-gray-50 p-5 rounded-xl border border-gray-100 grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="bg-slate-50 p-5 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-4 gap-4">
                   {(() => {
                     const group = outstandingType === 'RECEIVABLES' ? 'Sundry Debtors' : 'Sundry Creditors';
                     let currentTotal = 0;
@@ -4495,31 +4503,31 @@ export default function Reports() {
 
                     return (
                       <>
-                        <div className="bg-white p-4 rounded-lg border border-gray-100 shadow-sm">
+                        <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
                           <p className="text-xs font-semibold text-blue-600 uppercase tracking-wider">0 - 15 Days</p>
                           <h4 className="text-lg font-bold text-blue-900 mt-1">{formatCurrency(currentTotal)}</h4>
-                          <div className="w-full bg-gray-100 h-1.5 rounded-full mt-2">
+                          <div className="w-full bg-slate-100 h-1.5 rounded-full mt-2">
                             <div className="bg-blue-500 h-1.5 rounded-full" style={{ width: `${(currentTotal / grand) * 100}%` }}></div>
                           </div>
                         </div>
-                        <div className="bg-white p-4 rounded-lg border border-gray-100 shadow-sm">
+                        <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
                           <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">16 - 30 Days</p>
                           <h4 className="text-lg font-bold text-emerald-900 mt-1">{formatCurrency(intermediateTotal)}</h4>
-                          <div className="w-full bg-gray-100 h-1.5 rounded-full mt-2">
+                          <div className="w-full bg-slate-100 h-1.5 rounded-full mt-2">
                             <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${(intermediateTotal / grand) * 100}%` }}></div>
                           </div>
                         </div>
-                        <div className="bg-white p-4 rounded-lg border border-gray-100 shadow-sm">
+                        <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
                           <p className="text-xs font-semibold text-amber-600 uppercase tracking-wider">31 - 60 Days</p>
                           <h4 className="text-lg font-bold text-amber-900 mt-1">{formatCurrency(oldTotal)}</h4>
-                          <div className="w-full bg-gray-100 h-1.5 rounded-full mt-2">
+                          <div className="w-full bg-slate-100 h-1.5 rounded-full mt-2">
                             <div className="bg-amber-500 h-1.5 rounded-full" style={{ width: `${(oldTotal / grand) * 100}%` }}></div>
                           </div>
                         </div>
-                        <div className="bg-white p-4 rounded-lg border border-gray-100 shadow-sm">
+                        <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
                           <p className="text-xs font-semibold text-rose-600 uppercase tracking-wider">61+ Days (Overdue)</p>
                           <h4 className="text-lg font-bold text-rose-900 mt-1">{formatCurrency(oldestTotal)}</h4>
-                          <div className="w-full bg-gray-100 h-1.5 rounded-full mt-2">
+                          <div className="w-full bg-slate-100 h-1.5 rounded-full mt-2">
                             <div className="bg-rose-500 h-1.5 rounded-full" style={{ width: `${(oldestTotal / grand) * 100}%` }}></div>
                           </div>
                         </div>
@@ -4529,31 +4537,31 @@ export default function Reports() {
                 </div>
               )}
 
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs shadow-sm pb-8">
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs shadow-xs pb-8">
                 <table className="w-full text-left">
-                  <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
+                  <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                     {!showOutstandingAging ? (
                       <tr>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0">{t('ledger_name')}</th>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0">{t('group')}</th>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-right">{t('opening')}</th>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-right">{t('pending_amount')}</th>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-center">{t('status')}</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0">{t('ledger_name')}</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0">{t('group')}</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">{t('opening')}</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">{t('pending_amount')}</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-center">{t('status')}</th>
                         <th className="px-4 py-2.5 text-right">{t('actions')}</th>
                       </tr>
                     ) : (
                       <tr>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0">{t('ledger_name')}</th>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-right">0 - 15 Days</th>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-right">16 - 30 Days</th>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-right">31 - 60 Days</th>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-right">61+ Days</th>
-                        <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-right">Total Pending</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0">{t('ledger_name')}</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">0 - 15 Days</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">16 - 30 Days</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">31 - 60 Days</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">61+ Days</th>
+                        <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">Total Pending</th>
                         <th className="px-4 py-2.5 text-right">{t('actions')}</th>
                       </tr>
                     )}
                   </thead>
-                  <tbody className="divide-y divide-gray-200">
+                  <tbody className="divide-y divide-slate-200/80">
                     {ledgers
                       .filter(l => l.group === (outstandingType === 'RECEIVABLES' ? 'Sundry Debtors' : 'Sundry Creditors'))
                       .map((l, index) => {
@@ -4574,13 +4582,13 @@ export default function Reports() {
 
                         if (!showOutstandingAging) {
                           return (
-                            <tr key={l.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
-                              <td className="px-4 py-2 font-bold text-[#002f3c]">{l.name}</td>
-                              <td className="px-4 py-2 text-xs text-gray-400">{l.group}</td>
-                              <td className="px-4 py-2 text-gray-600 text-right">{formatCurrency(l.openingBalance || 0)}</td>
-                              <td className="px-4 py-2 font-bold text-gray-900 text-right">{formatCurrency(absBalance)}</td>
+                            <tr key={l.id} className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
+                              <td className="px-4 py-2 font-bold text-[#0f2942]">{l.name}</td>
+                              <td className="px-4 py-2 text-xs text-slate-500">{l.group}</td>
+                              <td className="px-4 py-2 text-slate-600 text-right">{formatCurrency(l.openingBalance || 0)}</td>
+                              <td className="px-4 py-2 font-bold text-slate-900 text-right">{formatCurrency(absBalance)}</td>
                               <td className="px-4 py-2 text-center">
-                                <span className={`px-2 py-0.5 rounded-sm text-[10px] font-bold uppercase ${balance > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${balance > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
                                   {balance > 0 ? t('debit_short') : t('credit_short')}
                                 </span>
                               </td>
@@ -4588,7 +4596,7 @@ export default function Reports() {
                                 {l.phone && (
                                   <button
                                     onClick={(e) => { e.stopPropagation(); handleWhatsApp(l, absBalance); }}
-                                    className="p-1 px-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-sm transition-colors flex items-center gap-1 ml-auto inline-flex"
+                                    className="p-1 px-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded transition-colors flex items-center gap-1 ml-auto inline-flex cursor-pointer"
                                     title={t('send_whatsapp_reminder')}
                                   >
                                     <MessageCircle size={12} />
@@ -4601,18 +4609,18 @@ export default function Reports() {
                         } else {
                           const aging = getLedgerOutstandingAging(l.id!, balance, outstandingType);
                           return (
-                            <tr key={l.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
-                              <td className="px-4 py-2 font-bold text-[#002f3c]">{l.name}</td>
+                            <tr key={l.id} className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'}`} onClick={() => { setSelectedIndex(index); setSelectedLedgerId(l.id!); setReportType('LEDGER'); }}>
+                              <td className="px-4 py-2 font-bold text-[#0f2942]">{l.name}</td>
                               <td className="px-4 py-2 text-blue-700 text-right font-medium">{aging.current > 0 ? formatCurrency(aging.current) : '-'}</td>
                               <td className="px-4 py-2 text-emerald-700 text-right font-medium">{aging.intermediate > 0 ? formatCurrency(aging.intermediate) : '-'}</td>
                               <td className="px-4 py-2 text-amber-700 text-right font-medium">{aging.old > 0 ? formatCurrency(aging.old) : '-'}</td>
                               <td className="px-4 py-2 text-rose-700 text-right font-bold">{aging.oldest > 0 ? formatCurrency(aging.oldest) : '-'}</td>
-                              <td className="px-4 py-2 font-bold text-[#002f3c] text-right bg-teal-50/20">{formatCurrency(absBalance)}</td>
+                              <td className="px-4 py-2 font-bold text-[#0f2942] text-right bg-blue-50/40">{formatCurrency(absBalance)}</td>
                               <td className="px-4 py-2 text-right">
                                 {l.phone && (
                                   <button
                                     onClick={(e) => { e.stopPropagation(); handleWhatsApp(l, absBalance); }}
-                                    className="p-1 px-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-sm transition-colors flex items-center gap-1 ml-auto inline-flex"
+                                    className="p-1 px-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded transition-colors flex items-center gap-1 ml-auto inline-flex cursor-pointer"
                                     title={t('send_whatsapp_reminder')}
                                   >
                                     <MessageCircle size={12} />
@@ -4631,17 +4639,17 @@ export default function Reports() {
           ) : reportType === 'BRS' ? (
             <div className="space-y-6">
               {/* Bank Account Selection & Headers */}
-              <div className="flex flex-wrap items-center justify-between gap-4 bg-gray-50 p-4 rounded-xl border border-gray-100">
+              <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div className="space-y-1">
-                  <h3 className="text-lg font-bold text-gray-900">Bank Reconciliation Statement (BRS)</h3>
-                  <p className="text-xs text-gray-500">Reconcile book balances against your bank statements for the reporting period.</p>
+                  <h3 className="text-lg font-bold text-[#0f2942]">Bank Reconciliation Statement (BRS)</h3>
+                  <p className="text-xs text-slate-500">Reconcile book balances against your bank statements for the reporting period.</p>
                 </div>
                 <div className="flex items-center space-x-3">
-                  <label className="text-xs font-semibold text-gray-400 uppercase">Select Bank Ledger:</label>
+                  <label className="text-xs font-bold text-[#0f2942] uppercase">Select Bank Ledger:</label>
                   <select
                     value={selectedBankLedgerId}
                     onChange={(e) => setSelectedBankLedgerId(e.target.value)}
-                    className="px-3 py-1.5 border border-gray-200 rounded-lg text-sm bg-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                    className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white font-bold text-slate-800 focus:border-[#0f2942] outline-none"
                   >
                     <option value="">-- Choose Bank Account --</option>
                     {ledgers
@@ -4776,58 +4784,58 @@ export default function Reports() {
                     </div>
 
                     {/* Filter and Table Panel */}
-                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-                      <div className="bg-[#eef3ee] px-4 py-2.5 border-b border-[#003c46]/40 flex flex-wrap gap-4 items-center justify-between">
-                        <div className="flex space-x-1">
+                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                      <div className="bg-slate-100 px-4 py-2.5 border-b border-slate-200 flex flex-wrap gap-4 items-center justify-between">
+                        <div className="flex flex-wrap gap-1.5">
                           <button
                             onClick={() => setBrsFilter('ALL')}
-                            className={`px-3 py-1 text-xs font-bold font-mono uppercase transition-all ${
+                            className={`px-3 py-1.5 text-xs font-bold font-mono uppercase transition-all rounded-lg cursor-pointer ${
                               brsFilter === 'ALL'
-                                ? 'bg-[#004d5a] text-[#ffcb2b] rounded-sm'
-                                : 'text-teal-900 hover:bg-teal-50 rounded-sm'
+                                ? 'bg-[#0f2942] text-amber-300'
+                                : 'text-slate-700 hover:bg-white hover:text-[#0f2942]'
                             }`}
                           >
                             All Transactions
                           </button>
                           <button
                             onClick={() => setBrsFilter('UNCLEARED')}
-                            className={`px-3 py-1 text-xs font-bold font-mono uppercase transition-all ${
+                            className={`px-3 py-1.5 text-xs font-bold font-mono uppercase transition-all rounded-lg cursor-pointer ${
                               brsFilter === 'UNCLEARED'
-                                ? 'bg-[#004d5a] text-[#ffcb2b] rounded-sm'
-                                : 'text-teal-900 hover:bg-teal-50 rounded-sm'
+                                ? 'bg-[#0f2942] text-amber-300'
+                                : 'text-slate-700 hover:bg-white hover:text-[#0f2942]'
                             }`}
                           >
                             Uncleared Only ({bankTrans.filter(i => !brsClearedDates[i.voucher.id] || brsClearedDates[i.voucher.id] > dateRange.to).length})
                           </button>
                           <button
                             onClick={() => setBrsFilter('CLEARED')}
-                            className={`px-3 py-1 text-xs font-bold font-mono uppercase transition-all ${
+                            className={`px-3 py-1.5 text-xs font-bold font-mono uppercase transition-all rounded-lg cursor-pointer ${
                               brsFilter === 'CLEARED'
-                                ? 'bg-[#004d5a] text-[#ffcb2b] rounded-sm'
-                                : 'text-teal-900 hover:bg-teal-50 rounded-sm'
+                                ? 'bg-[#0f2942] text-amber-300'
+                                : 'text-slate-700 hover:bg-white hover:text-[#0f2942]'
                             }`}
                           >
                             Cleared Only
                           </button>
                         </div>
-                        <span className="text-xs text-teal-800 font-bold font-mono">Showing {filteredTrans.length} transactions</span>
+                        <span className="text-xs text-[#0f2942] font-bold font-mono">Showing {filteredTrans.length} transactions</span>
                       </div>
 
                       <table className="w-full text-left font-mono text-xs">
-                        <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
+                        <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                           <tr>
-                            <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0">Voucher Date</th>
-                            <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0">Type / No.</th>
-                            <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0">Particulars (Opposite party)</th>
-                            <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-right">Debit (Deposit)</th>
-                            <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-right">Credit (Withdrawal)</th>
-                            <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-0 text-center">Bank Clearing Date</th>
+                            <th className="px-4 py-2.5 border-r border-slate-700 last:border-0">Voucher Date</th>
+                            <th className="px-4 py-2.5 border-r border-slate-700 last:border-0">Type / No.</th>
+                            <th className="px-4 py-2.5 border-r border-slate-700 last:border-0">Particulars (Opposite party)</th>
+                            <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">Debit (Deposit)</th>
+                            <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">Credit (Withdrawal)</th>
+                            <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-center">Bank Clearing Date</th>
                             <th className="px-4 py-2.5 text-right">Actions</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-200">
+                        <tbody className="divide-y divide-slate-200/80">
                           {filteredTrans.length === 0 ? (
-                            <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-400 font-bold font-mono">No matching bank transactions found for reconciliation.</td></tr>
+                            <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400 font-bold font-mono">No matching bank transactions found for reconciliation.</td></tr>
                           ) : (
                             filteredTrans.map(item => {
                               const v = item.voucher;
@@ -4836,13 +4844,13 @@ export default function Reports() {
                               const clearingVal = brsClearedDates[v.id] || '';
 
                               return (
-                                <tr key={v.id} className="hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-150">
-                                  <td className="px-4 py-2.5 font-bold text-gray-900">{v.date}</td>
+                                <tr key={v.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
+                                  <td className="px-4 py-2.5 font-bold text-slate-900">{v.date}</td>
                                   <td className="px-4 py-2.5 text-xs">
-                                    <span className="font-bold text-[#002f3c]">{v.type}</span>
-                                    <span className="text-gray-400 block">No. {v.voucherNumber}</span>
+                                    <span className="font-bold text-[#0f2942]">{v.type}</span>
+                                    <span className="text-slate-400 block">No. {v.voucherNumber}</span>
                                   </td>
-                                  <td className="px-4 py-2.5 text-teal-900 font-bold">{oppositeParty}</td>
+                                  <td className="px-4 py-2.5 text-[#0f2942] font-bold">{oppositeParty}</td>
                                   <td className="px-4 py-2.5 text-right font-bold text-emerald-700">
                                     {imp.type === 'DEPOSIT' ? formatCurrency(imp.amount) : '-'}
                                   </td>
@@ -4854,21 +4862,21 @@ export default function Reports() {
                                       type="date"
                                       value={clearingVal}
                                       onChange={(e) => handleUpdateBrsClearedDate(v.id, e.target.value)}
-                                      className="px-2 py-0.5 border border-[#003c46]/45 bg-white rounded-sm text-xs outline-none font-medium focus:ring-1 focus:ring-teal-700"
+                                      className="px-2 py-1 border border-slate-300 bg-white rounded-lg text-xs outline-none font-medium focus:border-[#0f2942]"
                                     />
                                   </td>
                                   <td className="px-4 py-2.5 text-right">
                                     {!clearingVal ? (
                                       <button
                                         onClick={() => handleUpdateBrsClearedDate(v.id, v.date)}
-                                        className="text-[10px] bg-teal-50 border border-teal-300 text-teal-850 hover:bg-[#004d5a] hover:text-[#ffcb2b] px-2 py-0.5 rounded-sm transition-colors font-bold uppercase"
+                                        className="text-[10px] bg-blue-50 border border-blue-200 text-[#0f2942] hover:bg-[#0f2942] hover:text-amber-300 px-2.5 py-1 rounded-lg transition-colors font-bold uppercase cursor-pointer"
                                       >
                                         Clear Today
                                       </button>
                                     ) : (
                                       <button
                                         onClick={() => handleUpdateBrsClearedDate(v.id, '')}
-                                        className="text-[10px] text-rose-600 hover:bg-rose-50 border border-rose-300 px-2 py-0.5 rounded-sm transition-colors font-bold uppercase"
+                                        className="text-[10px] text-rose-600 hover:bg-rose-50 border border-rose-300 px-2.5 py-1 rounded-lg transition-colors font-bold uppercase cursor-pointer"
                                       >
                                         Unclear
                                       </button>
@@ -4886,36 +4894,36 @@ export default function Reports() {
               })()}
             </div>
           ) : (
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs shadow-sm pb-8">
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs shadow-xs pb-8">
               <table className="w-full text-left">
             {reportType === 'STOCK' ? (
               <>
-                <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
+                <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                   <tr>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('product_name')}</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('opening')}</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('inwards')}</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('outwards')}</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('closing')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('product_name')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('opening')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('inwards')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('outwards')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('closing')}</th>
                     <th className="px-4 py-2.5 text-right">{t('value')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200">
+                <tbody className="divide-y divide-slate-200/80">
                   {products.map((p, index) => {
                     const { inwards, outwards } = getStockStats(p.id!);
                     const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
                     return (
-                      <tr key={p.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryProduct(p); }}>
+                      <tr key={p.id} className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryProduct(p); }}>
                         <td className="px-4 py-2">
                           <div className="flex items-center space-x-2">
-                            <Package size={14} className="text-teal-700" />
+                            <Package size={14} className="text-[#0f2942]" />
                             <div>
-                              <span className="text-xs font-bold text-[#002f3c] block">{p.name}</span>
-                              <span className="text-[10px] text-gray-500">{p.hsnCode || '-'}</span>
+                              <span className="text-xs font-bold text-[#0f2942] block">{p.name}</span>
+                              <span className="text-[10px] text-slate-500">{p.hsnCode || '-'}</span>
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-2 text-gray-600">
+                        <td className="px-4 py-2 text-slate-600">
                           {p.openingStock || 0} {p.unit}
                         </td>
                         <td className="px-4 py-2 text-emerald-700 font-medium">
@@ -4924,10 +4932,10 @@ export default function Reports() {
                         <td className="px-4 py-2 text-rose-700 font-medium">
                           -{outwards} {p.unit}
                         </td>
-                        <td className="px-4 py-2 text-gray-900 font-bold">
+                        <td className="px-4 py-2 text-slate-900 font-bold">
                           {closingQty} {p.unit}
                         </td>
-                        <td className="px-4 py-2 font-bold text-gray-900 text-right">
+                        <td className="px-4 py-2 font-bold text-slate-900 text-right">
                           {formatCurrency(closingQty * p.purchasePrice)}
                         </td>
                       </tr>
@@ -4935,20 +4943,20 @@ export default function Reports() {
                   })}
                   {products.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center text-gray-400">
+                      <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
                         {t('no_products_found')}
                       </td>
                     </tr>
                   )}
                 </tbody>
                 {products.length > 0 && (
-                  <tfoot className="bg-[#eef3ee] font-bold border-t border-b-4 border-double border-[#003c46]">
+                  <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300 border-b border-slate-200">
                     <tr>
-                      <td colSpan={2} className="px-4 py-2.5 text-[#002f3c]">{t('total_value')}</td>
+                      <td colSpan={2} className="px-4 py-2.5 text-[#0f2942]">{t('total_value')}</td>
                       <td className="px-4 py-2.5"></td>
                       <td className="px-4 py-2.5"></td>
                       <td className="px-4 py-2.5"></td>
-                      <td className="px-4 py-2.5 text-right text-teal-800">
+                      <td className="px-4 py-2.5 text-right text-[#0f2942]">
                         {formatCurrency(products.reduce((sum, p) => {
                           const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
                           return sum + (closingQty * p.purchasePrice);
@@ -4960,15 +4968,15 @@ export default function Reports() {
               </>
             ) : reportType === 'GODOWN_SUMMARY' ? (
               <>
-                <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
+                <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                   <tr>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Godown</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Item Name</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-right">Available Stock</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Godown</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Item Name</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-right">Available Stock</th>
                     <th className="px-4 py-2.5 text-right">Value</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200">
+                <tbody className="divide-y divide-slate-200/80">
                   {canonicalGodownList.filter(g => selectedGodownId === 'all' || normalizeGodownKey(selectedGodownId, godowns) === g.id).map((g) => {
                     const godownProducts = products.filter(p => {
                       const stock = calculateGodownStock(p.id!, g.id, vouchers, p.openingStock || 0, godowns);
@@ -4979,29 +4987,29 @@ export default function Reports() {
                     
                     return (
                       <React.Fragment key={g.id}>
-                        <tr className="bg-[#eef3ee] border-b border-gray-200">
-                          <td colSpan={4} className="px-4 py-2 font-bold text-[#002f3c] uppercase">
+                        <tr className="bg-blue-50/70 border-b border-slate-200">
+                          <td colSpan={4} className="px-4 py-2 font-bold text-[#0f2942] uppercase">
                             {g.name}
                           </td>
                         </tr>
                         {godownProducts.map((p, index) => {
                           const stock = calculateGodownStock(p.id!, g.id, vouchers, p.openingStock || 0, godowns);
                           return (
-                            <tr key={`${g.id}-${p.id}`} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => setSelectedIndex(index)}>
+                            <tr key={`${g.id}-${p.id}`} className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'}`} onClick={() => setSelectedIndex(index)}>
                               <td className="px-4 py-2"></td>
                               <td className="px-4 py-2">
                                 <div className="flex items-center space-x-2">
-                                  <Package size={14} className="text-teal-700" />
+                                  <Package size={14} className="text-[#0f2942]" />
                                   <div>
-                                    <span className="text-xs font-bold text-[#002f3c] block">{p.name}</span>
-                                    <span className="text-[10px] text-gray-500">{p.hsnCode || '-'}</span>
+                                    <span className="text-xs font-bold text-[#0f2942] block">{p.name}</span>
+                                    <span className="text-[10px] text-slate-500">{p.hsnCode || '-'}</span>
                                   </div>
                                 </div>
                               </td>
-                              <td className="px-4 py-2 text-gray-900 font-bold text-right">
+                              <td className="px-4 py-2 text-slate-900 font-bold text-right">
                                 {stock} {p.unit}
                               </td>
-                              <td className="px-4 py-2 font-bold text-gray-900 text-right">
+                              <td className="px-4 py-2 font-bold text-slate-900 text-right">
                                 {formatCurrency(stock * p.purchasePrice)}
                               </td>
                             </tr>
@@ -5014,15 +5022,15 @@ export default function Reports() {
               </>
             ) : reportType === 'COST_CENTER' ? (
               <>
-                <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
+                <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                   <tr>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Cost Centre</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-right">Total Debit</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-right">Total Credit</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Cost Centre</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-right">Total Debit</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-right">Total Credit</th>
                     <th className="px-4 py-2.5 text-right">Net Balance</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200">
+                <tbody className="divide-y divide-slate-200/80">
                   {(() => {
                     const filteredCostCenters = costCenters.filter(cc => {
                       if (selectedCostCenterId !== 'all') return cc.id === selectedCostCenterId;
@@ -5035,7 +5043,7 @@ export default function Reports() {
                     if (filteredCostCenters.length === 0) {
                       return (
                         <tr>
-                          <td colSpan={4} className="px-4 py-12 text-center text-gray-400">
+                          <td colSpan={4} className="px-4 py-12 text-center text-slate-400">
                             No Cost Centres found.
                           </td>
                         </tr>
@@ -5085,18 +5093,18 @@ export default function Reports() {
 
                         return (
                           <React.Fragment key={cat.id}>
-                            <tr className="bg-[#eef3ee] border-b border-gray-200">
-                              <td className="px-4 py-2 font-bold text-[#002f3c] uppercase">
+                            <tr className="bg-blue-50/70 border-b border-slate-200">
+                              <td className="px-4 py-2 font-bold text-[#0f2942] uppercase">
                                 {cat.name}
                               </td>
-                              <td className="px-4 py-2 font-bold text-right text-[#002f3c]">
+                              <td className="px-4 py-2 font-bold text-right text-[#0f2942]">
                                 {formatCurrency(catDr)}
                               </td>
-                              <td className="px-4 py-2 font-bold text-right text-[#002f3c]">
+                              <td className="px-4 py-2 font-bold text-right text-[#0f2942]">
                                 {formatCurrency(catCr)}
                               </td>
-                              <td className="px-4 py-2 font-bold text-right text-[#002f3c]">
-                                <span className={catBal > 0 ? "text-red-700" : catBal < 0 ? "text-green-700" : "text-gray-900"}>
+                              <td className="px-4 py-2 font-bold text-right text-[#0f2942]">
+                                <span className={catBal > 0 ? "text-rose-700" : catBal < 0 ? "text-emerald-700" : "text-slate-900"}>
                                   {formatBalance(catBal)}
                                 </span>
                               </td>
@@ -5104,9 +5112,9 @@ export default function Reports() {
                             {catCenters.map(cc => {
                               const bal = (costCenterBalances[cc.id]?.dr || 0) - (costCenterBalances[cc.id]?.cr || 0);
                               return (
-                                <tr key={cc.id} className="hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-100 cursor-pointer">
+                                <tr key={cc.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors cursor-pointer">
                                   <td className="px-4 py-2 pl-8">
-                                    <span className="text-xs font-bold text-[#002f3c]">{cc.name}</span>
+                                    <span className="text-xs font-bold text-[#0f2942]">{cc.name}</span>
                                   </td>
                                   <td className="px-4 py-2 text-right">
                                     {formatCurrency(costCenterBalances[cc.id]?.dr || 0)}
@@ -5115,7 +5123,7 @@ export default function Reports() {
                                     {formatCurrency(costCenterBalances[cc.id]?.cr || 0)}
                                   </td>
                                   <td className="px-4 py-2 font-bold text-right">
-                                    <span className={bal > 0 ? "text-red-700" : bal < 0 ? "text-green-700" : "text-gray-900"}>
+                                    <span className={bal > 0 ? "text-rose-700" : bal < 0 ? "text-emerald-700" : "text-slate-900"}>
                                       {formatBalance(bal)}
                                     </span>
                                   </td>
@@ -5135,18 +5143,18 @@ export default function Reports() {
 
                         return (
                         <React.Fragment>
-                          <tr className="bg-[#eef3ee] border-b border-gray-200">
-                            <td className="px-4 py-2 font-bold text-[#002f3c] uppercase">
+                          <tr className="bg-blue-50/70 border-b border-slate-200">
+                            <td className="px-4 py-2 font-bold text-[#0f2942] uppercase">
                               Primary Cost Category
                             </td>
-                            <td className="px-4 py-2 font-bold text-right text-[#002f3c]">
+                            <td className="px-4 py-2 font-bold text-right text-[#0f2942]">
                                 {formatCurrency(catDr)}
                             </td>
-                            <td className="px-4 py-2 font-bold text-right text-[#002f3c]">
+                            <td className="px-4 py-2 font-bold text-right text-[#0f2942]">
                                 {formatCurrency(catCr)}
                             </td>
-                            <td className="px-4 py-2 font-bold text-right text-[#002f3c]">
-                                <span className={catBal > 0 ? "text-red-700" : catBal < 0 ? "text-green-700" : "text-gray-900"}>
+                            <td className="px-4 py-2 font-bold text-right text-[#0f2942]">
+                                <span className={catBal > 0 ? "text-rose-700" : catBal < 0 ? "text-emerald-700" : "text-slate-900"}>
                                   {formatBalance(catBal)}
                                 </span>
                             </td>
@@ -5154,9 +5162,9 @@ export default function Reports() {
                           {noCatCenters.map(cc => {
                             const bal = (costCenterBalances[cc.id]?.dr || 0) - (costCenterBalances[cc.id]?.cr || 0);
                             return (
-                              <tr key={cc.id} className="hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-100 cursor-pointer">
+                              <tr key={cc.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors cursor-pointer">
                                 <td className="px-4 py-2 pl-8">
-                                  <span className="text-xs font-bold text-[#002f3c]">{cc.name}</span>
+                                  <span className="text-xs font-bold text-[#0f2942]">{cc.name}</span>
                                 </td>
                                 <td className="px-4 py-2 text-right">
                                   {formatCurrency(costCenterBalances[cc.id]?.dr || 0)}
@@ -5165,7 +5173,7 @@ export default function Reports() {
                                   {formatCurrency(costCenterBalances[cc.id]?.cr || 0)}
                                 </td>
                                 <td className="px-4 py-2 font-bold text-right">
-                                  <span className={bal > 0 ? "text-red-700" : bal < 0 ? "text-green-700" : "text-gray-900"}>
+                                  <span className={bal > 0 ? "text-rose-700" : bal < 0 ? "text-emerald-700" : "text-slate-900"}>
                                     {formatBalance(bal)}
                                   </span>
                                 </td>
@@ -5183,28 +5191,28 @@ export default function Reports() {
             ) : reportType === 'LEDGER' ? (
               <>
                 {showInterestCalc ? (
-                  <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
+                  <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                     <tr>
-                      <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-left">{t('date')}</th>
-                      <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-left">Voucher Particulars</th>
-                      <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-right">Debit / (Credit) Principal</th>
-                      <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-center">Days Active</th>
-                      <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-center">Applied Rate</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-left">{t('date')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-left">Voucher Particulars</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-right">Debit / (Credit) Principal</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-center">Days Active</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-center">Applied Rate</th>
                       <th className="px-4 py-2.5 text-right">Accrued Interest</th>
                     </tr>
                   </thead>
                 ) : (
-                  <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
+                  <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                     <tr>
-                      <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('date')}</th>
-                      <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('particulars')}</th>
-                      <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('debit')}</th>
-                      <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('credit')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('date')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('particulars')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('debit')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('credit')}</th>
                       <th className="px-4 py-2.5 text-right">{t('balance')}</th>
                     </tr>
                   </thead>
                 )}
-                <tbody className="divide-y divide-gray-200">
+                <tbody className="divide-y divide-slate-200/80">
                   {(() => {
                     const ledger = ledgers.find(l => l.id === selectedLedgerId);
                     if (!selectedLedgerId) {
@@ -5241,11 +5249,11 @@ export default function Reports() {
 
                       return (
                         <>
-                          <tr className="bg-[#eef3ee]/60 border-b border-gray-100">
-                            <td className="px-4 py-2 text-gray-500">{dateRange.from}</td>
-                            <td className="px-4 py-2 font-bold text-[#002f3c]">{t('opening_balance')}</td>
-                            <td className="px-4 py-2 text-right font-bold text-[#002f3c]">{formatBalance(openingStockOrBal)}</td>
-                            <td className="px-4 py-2 text-center font-bold text-gray-600">
+                          <tr className="bg-blue-50/70 border-b border-slate-200">
+                            <td className="px-4 py-2 text-slate-500">{dateRange.from}</td>
+                            <td className="px-4 py-2 font-bold text-[#0f2942]">{t('opening_balance')}</td>
+                            <td className="px-4 py-2 text-right font-bold text-[#0f2942]">{formatBalance(openingStockOrBal)}</td>
+                            <td className="px-4 py-2 text-center font-bold text-slate-600">
                               <div>{daysForOpening} days</div>
                               {interestGraceDays > 0 && (
                                 <span className="block text-[10px] text-amber-700 font-semibold leading-tight">
@@ -5253,7 +5261,7 @@ export default function Reports() {
                                 </span>
                               )}
                             </td>
-                            <td className="px-4 py-2 text-center text-xs font-semibold text-teal-700">
+                            <td className="px-4 py-2 text-center text-xs font-semibold text-[#0f2942]">
                               {interestRate}% Simple
                               {interestGraceDays > 0 && <span className="block text-[9px] text-amber-700">-{interestGraceDays} days grace</span>}
                             </td>
@@ -5271,19 +5279,19 @@ export default function Reports() {
                             totalAccruedInterest += accruedInterest;
 
                             return (
-                              <tr key={v.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryVoucher(v); }}>
-                                <td className="px-4 py-2 text-gray-900">{v.date}</td>
-                                <td className="px-4 py-2 font-bold text-[#002f3c]">
+                              <tr key={v.id} className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryVoucher(v); }}>
+                                <td className="px-4 py-2 text-slate-900">{v.date}</td>
+                                <td className="px-4 py-2 font-bold text-[#0f2942]">
                                   {v.type} #{v.voucherNumber}
                                   {v.status && (
-                                    <span className="ml-1.5 text-[8px] bg-teal-100 px-1 py-0.5 rounded text-teal-800 font-bold uppercase">{v.status}</span>
+                                    <span className="ml-1.5 text-[8px] bg-blue-100 px-1 py-0.5 rounded text-[#0f2942] font-bold uppercase">{v.status}</span>
                                   )}
-                                  <span className="block text-[11px] text-gray-500 font-normal mt-0.5">{v.narration}</span>
+                                  <span className="block text-[11px] text-slate-500 font-normal mt-0.5">{v.narration}</span>
                                 </td>
-                                <td className={`px-4 py-2 text-right font-bold ${ledgerChange > 0 ? 'text-rose-700' : 'text-emerald-750'}`}>
+                                <td className={`px-4 py-2 text-right font-bold ${ledgerChange > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
                                   {formatBalance(ledgerChange)}
                                 </td>
-                                <td className="px-4 py-2 text-center font-bold text-gray-650">
+                                <td className="px-4 py-2 text-center font-bold text-slate-600">
                                   <div>{daysActive} days</div>
                                   {interestGraceDays > 0 && (
                                     <span className="block text-[10px] text-amber-700 font-semibold leading-tight">
@@ -5291,7 +5299,7 @@ export default function Reports() {
                                     </span>
                                   )}
                                 </td>
-                                <td className="px-4 py-2 text-center text-xs font-bold text-teal-755">
+                                <td className="px-4 py-2 text-center text-xs font-bold text-[#0f2942]">
                                   {interestRate}% Simple
                                   {interestGraceDays > 0 && <span className="block text-[9px] text-amber-600">-{interestGraceDays} days grace</span>}
                                 </td>
@@ -5302,19 +5310,19 @@ export default function Reports() {
                             );
                           })}
 
-                          <tr className="bg-[#ffcb2b]/15 font-bold border-t-2 border-b-4 border-double border-[#003c46]">
-                            <td colSpan={2} className="px-4 py-3 text-[#003c46] font-extrabold text-xs tracking-wider uppercase">
+                          <tr className="bg-slate-100 font-bold border-t-2 border-slate-300 border-b border-slate-200">
+                            <td colSpan={2} className="px-4 py-3 text-[#0f2942] font-extrabold text-xs tracking-wider uppercase">
                               <div>Total Accrued Interest For Period</div>
                               {interestGraceDays > 0 && (
-                                <span className="block text-[10px] text-amber-800 font-bold normal-case mt-1 bg-amber-100/50 px-2 py-0.5 rounded-sm inline-block">
+                                <span className="block text-[10px] text-amber-800 font-bold normal-case mt-1 bg-amber-100/70 px-2 py-0.5 rounded inline-block">
                                   (With Concessional Grace / Off Period of {interestGraceDays} days per transaction)
                                 </span>
                               )}
                             </td>
                             <td className="px-4 py-3 text-right text-slate-800 font-extrabold">{formatBalance(totalPrincipal)}</td>
-                            <td className="px-4 py-3 text-center text-xs text-gray-500">-</td>
-                            <td className="px-4 py-3 text-center text-teal-850 font-bold">{interestRate}% Simple</td>
-                            <td className="px-4 py-3 text-emerald-850 text-right font-extrabold text-base">
+                            <td className="px-4 py-3 text-center text-xs text-slate-500">-</td>
+                            <td className="px-4 py-3 text-center text-[#0f2942] font-bold">{interestRate}% Simple</td>
+                            <td className="px-4 py-3 text-emerald-800 text-right font-extrabold text-base">
                               {formatCurrency(totalAccruedInterest)}
                             </td>
                           </tr>
@@ -5328,12 +5336,12 @@ export default function Reports() {
 
                     return (
                       <>
-                        <tr className="bg-[#eef3ee]/60 font-medium border-b border-gray-100">
-                          <td className="px-4 py-2 text-gray-500">{dateRange.from}</td>
-                          <td className="px-4 py-2 text-[#002f3c] font-bold">{t('opening_balance')}</td>
+                        <tr className="bg-blue-50/70 font-medium border-b border-slate-200">
+                          <td className="px-4 py-2 text-slate-500">{dateRange.from}</td>
+                          <td className="px-4 py-2 text-[#0f2942] font-bold">{t('opening_balance')}</td>
                           <td className="px-4 py-2"></td>
                           <td className="px-4 py-2"></td>
-                          <td className="px-4 py-2 font-bold text-[#002f3c] text-right">
+                          <td className="px-4 py-2 font-bold text-[#0f2942] text-right">
                             {formatBalance(runningBalance)}
                           </td>
                         </tr>
@@ -5347,14 +5355,14 @@ export default function Reports() {
                           runningBalance += (debit - credit);
                           
                           return (
-                            <tr key={v.id} className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryVoucher(v); }}>
-                              <td className="px-4 py-2 text-gray-900">{v.date}</td>
-                              <td className="px-4 py-2 font-bold text-[#002f3c]">
+                            <tr key={v.id} className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryVoucher(v); }}>
+                              <td className="px-4 py-2 text-slate-900">{v.date}</td>
+                              <td className="px-4 py-2 font-bold text-[#0f2942]">
                                 {v.type} #{v.voucherNumber}
                                 {v.status && (
-                                  <span className="ml-1.5 text-[8px] bg-teal-100 px-1 py-0.5 rounded text-teal-800 font-bold uppercase">{v.status}</span>
+                                  <span className="ml-1.5 text-[8px] bg-blue-100 px-1 py-0.5 rounded text-[#0f2942] font-bold uppercase">{v.status}</span>
                                 )}
-                                <span className="block text-[11px] text-gray-500 font-normal mt-0.5">{v.narration}</span>
+                                <span className="block text-[11px] text-slate-500 font-normal mt-0.5">{v.narration}</span>
                               </td>
                               <td className="px-4 py-2 text-rose-700 font-bold">
                                 {debit > 0 ? formatCurrency(debit) : '-'}
@@ -5362,29 +5370,29 @@ export default function Reports() {
                               <td className="px-4 py-2 text-emerald-700 font-bold">
                                 {credit > 0 ? formatCurrency(credit) : '-'}
                               </td>
-                              <td className="px-4 py-2 font-bold text-[#002f3c] text-right">
+                              <td className="px-4 py-2 font-bold text-[#0f2942] text-right">
                                 {formatBalance(runningBalance)}
                               </td>
                             </tr>
                           );
                         })}
                         {ledgerVouchers.length > 0 && (
-                          <tr className="bg-[#eef3ee] font-bold border-t border-b-4 border-double border-[#003c46]">
-                            <td colSpan={2} className="px-4 py-2.5 text-[#002f3c]">
+                          <tr className="bg-slate-100 font-bold border-t-2 border-slate-300 border-b border-slate-200 text-[#0f2942]">
+                            <td colSpan={2} className="px-4 py-2.5 text-[#0f2942]">
                               {ledger?.group === 'Sales Accounts' ? t('total_sales') : 
                                ledger?.group === 'Purchase Accounts' ? t('total_purchases') : 
                                t('total_for_period')}
                             </td>
                             <td className="px-4 py-2.5 text-rose-700">{formatCurrency(totalDebit)}</td>
                             <td className="px-4 py-2.5 text-emerald-700">{formatCurrency(totalCredit)}</td>
-                            <td className="px-4 py-2.5 text-[#002f3c] text-right">
+                            <td className="px-4 py-2.5 text-[#0f2942] text-right">
                               {formatBalance(runningBalance)}
                             </td>
                           </tr>
                         )}
                         {ledgerVouchers.length === 0 && (
                           <tr>
-                            <td colSpan={5} className="px-4 py-8 text-center text-gray-400 italic">
+                            <td colSpan={5} className="px-4 py-8 text-center text-slate-400 italic">
                               {t('no_transactions_found')}
                             </td>
                           </tr>
@@ -5396,20 +5404,20 @@ export default function Reports() {
               </>
             ) : reportType === 'POS_REGISTER' ? (
               <>
-                <thead className="bg-[#0f2942] text-white font-bold text-[11px] uppercase border-b border-slate-200">
+                <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                   <tr>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Date</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Invoice No</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Customer Name</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">Payment Mode</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-right">Sub Total</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-right">CGST SGST IGST</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-right">Total Amount</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0 text-right">Cash Received</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Date</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Invoice No</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Customer Name</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Payment Mode</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-right">Sub Total</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-right">CGST SGST IGST</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-right">Total Amount</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-right">Cash Received</th>
                     <th className="px-4 py-2.5 text-right">Card Charged</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200">
+                <tbody className="divide-y divide-slate-200/80">
                   {(() => {
                     const posVouchers = vouchers
                       .filter(v => v.type === 'Sales' && v.isPos && v.date >= dateRange.from && v.date <= dateRange.to)
@@ -5418,7 +5426,7 @@ export default function Reports() {
                     if (posVouchers.length === 0) {
                       return (
                         <tr>
-                          <td colSpan={9} className="px-4 py-12 text-center text-gray-400 italic">
+                          <td colSpan={9} className="px-4 py-12 text-center text-slate-400 italic">
                             No POS transactions found for the specified period.
                           </td>
                         </tr>
@@ -5456,36 +5464,36 @@ export default function Reports() {
                           grandCardAmount += cardPortion;
 
                           return (
-                            <tr key={v.id} className="hover:bg-[#ffffcc]/80 transition-colors border-b border-gray-100 cursor-pointer" onClick={() => setSelectedSummaryVoucher(v)}>
+                            <tr key={v.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors cursor-pointer" onClick={() => setSelectedSummaryVoucher(v)}>
                               <td className="px-4 py-2 text-slate-800">{v.date}</td>
-                              <td className="px-4 py-2 font-bold text-teal-900">{v.voucherNumber}</td>
+                              <td className="px-4 py-2 font-bold text-[#0f2942]">{v.voucherNumber}</td>
                               <td className="px-4 py-2 text-slate-900 font-semibold">
                                 {ledgers.find(l => l.id === v.ledgerId)?.name || 'Walk-in Customer'}
                               </td>
                               <td className="px-4 py-1.5 uppercase font-bold text-[10px]">
                                 <span className={`px-2 py-0.5 rounded ${
-                                  v.posPaymentMode === 'Cash' ? 'bg-amber-100 text-amber-805 border border-amber-300/40' :
-                                  v.posPaymentMode === 'Card' ? 'bg-blue-100 text-blue-805 border border-blue-300/40' :
-                                  'bg-purple-100 text-purple-805 border border-purple-300/40'
+                                  v.posPaymentMode === 'Cash' ? 'bg-amber-100 text-amber-800 border border-amber-300/40' :
+                                  v.posPaymentMode === 'Card' ? 'bg-blue-100 text-blue-800 border border-blue-300/40' :
+                                  'bg-purple-100 text-purple-800 border border-purple-300/40'
                                 }`}>
                                   {v.posPaymentMode || 'Cash'}
                                 </span>
                               </td>
                               <td className="px-4 py-2 text-right text-slate-700">{formatCurrency(subTotal)}</td>
-                              <td className="px-4 py-2 text-right text-gray-500">{formatCurrency(taxAmount)}</td>
-                              <td className="px-4 py-2 text-right font-extrabold text-[#004d5a]">{formatCurrency(total)}</td>
+                              <td className="px-4 py-2 text-right text-slate-500">{formatCurrency(taxAmount)}</td>
+                              <td className="px-4 py-2 text-right font-extrabold text-[#0f2942]">{formatCurrency(total)}</td>
                               <td className="px-4 py-2 text-right text-emerald-800 font-medium">{cashPortion > 0 ? formatCurrency(cashPortion) : '-'}</td>
                               <td className="px-4 py-2 text-right text-indigo-700 font-medium">{cardPortion > 0 ? formatCurrency(cardPortion) : '-'}</td>
                             </tr>
                           );
                         })}
-                        <tr className="bg-[#004d5a]/10 font-bold uppercase text-xs border-t-2 border-[#004d5a] font-mono text-slate-900">
+                        <tr className="bg-slate-100 font-bold uppercase text-xs border-t-2 border-slate-300 font-mono text-[#0f2942]">
                           <td colSpan={4} className="px-4 py-3 text-left font-black tracking-wider">
                             Grand Total ({posVouchers.length} POS Sales)
                           </td>
                           <td className="px-4 py-3 text-right">{formatCurrency(grandSubTotal)}</td>
                           <td className="px-4 py-3 text-right">{formatCurrency(grandTaxTotal)}</td>
-                          <td className="px-4 py-3 text-right text-[#004d5a] font-black">{formatCurrency(grandTotalAmount)}</td>
+                          <td className="px-4 py-3 text-right text-[#0f2942] font-black">{formatCurrency(grandTotalAmount)}</td>
                           <td className="px-4 py-3 text-right text-emerald-900 font-black">{formatCurrency(grandCashAmount)}</td>
                           <td className="px-4 py-3 text-right text-indigo-900 font-black">{formatCurrency(grandCardAmount)}</td>
                         </tr>
@@ -5496,18 +5504,18 @@ export default function Reports() {
               </>
             ) : (
               <>
-                <thead className="bg-[#0f2942] text-white font-bold text-xs uppercase border-b border-slate-200">
+                <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                   <tr>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('date')}</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('voucher')}</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('ledger')}</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('amount')}</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('gst')}</th>
-                    <th className="px-4 py-2.5 border-r border-[#003c46]/45 last:border-r-0">{t('total')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('date')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('voucher')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('ledger')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('amount')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('gst')}</th>
+                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('total')}</th>
                     <th className="px-4 py-2.5 text-center">{t('action')}</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-gray-200">
+                <tbody className="divide-y divide-slate-200/80">
                   {vouchers
                     .filter(v => v.date >= dateRange.from && v.date <= dateRange.to)
                     .sort((a, b) => a.date.localeCompare(b.date))
@@ -5518,39 +5526,39 @@ export default function Reports() {
                       return (
                         <tr 
                           key={v.id} 
-                          className={`hover:bg-blue-50/70 transition-colors border-b border-slate-100 cursor-pointer ${
-                            selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/60'
+                          className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${
+                            selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'
                           } ${
-                            isCancelled ? 'opacity-50 line-through text-gray-500' : 
-                            (isOptional || isMemorandum) ? 'bg-orange-50/45 italic' : ''
+                            isCancelled ? 'opacity-50 line-through text-slate-500' : 
+                            (isOptional || isMemorandum) ? 'bg-amber-50/50 italic' : ''
                           }`} 
                           onClick={() => { setSelectedIndex(index); setSelectedSummaryVoucher(v); }}
                         >
-                          <td className="px-4 py-2 text-gray-900">{v.date}</td>
-                          <td className="px-4 py-2 font-bold text-[#002f3c]">
+                          <td className="px-4 py-2 text-slate-900">{v.date}</td>
+                          <td className="px-4 py-2 font-bold text-[#0f2942]">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span>{v.type} #{v.voucherNumber}</span>
                               {v.status && v.status !== 'Regular' && (
-                                <span className={`text-[9px] font-bold px-1 rounded-sm ${
+                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
                                   isCancelled ? 'bg-rose-100 text-rose-700 border border-rose-300' :
-                                  isOptional ? 'bg-orange-100 text-orange-700 border border-orange-300' :
-                                  'bg-indigo-100 text-indigo-700 border border-indigo-300'
+                                  isOptional ? 'bg-amber-100 text-amber-800 border border-amber-300' :
+                                  'bg-blue-100 text-[#0f2942] border border-blue-200'
                                 }`}>
                                   {v.status}
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-4 py-2 text-gray-600">
+                          <td className="px-4 py-2 text-slate-600">
                             {ledgers.find(l => l.id === v.ledgerId)?.name || t('unknown')}
                           </td>
-                          <td className="px-4 py-2 text-gray-900">{isCancelled ? '-' : formatCurrency(v.amount)}</td>
-                          <td className="px-4 py-2 text-gray-500">{isCancelled ? '-' : formatCurrency(v.cgst + v.sgst + v.igst)}</td>
-                          <td className="px-4 py-2 font-bold text-[#002f3c]">{isCancelled ? formatCurrency(0) : formatCurrency(v.totalAmount)}</td>
+                          <td className="px-4 py-2 text-slate-900">{isCancelled ? '-' : formatCurrency(v.amount)}</td>
+                          <td className="px-4 py-2 text-slate-500">{isCancelled ? '-' : formatCurrency(v.cgst + v.sgst + v.igst)}</td>
+                          <td className="px-4 py-2 font-bold text-[#0f2942]">{isCancelled ? formatCurrency(0) : formatCurrency(v.totalAmount)}</td>
                           <td className="px-4 py-2 text-center">
                             <button
                               onClick={(e) => { e.stopPropagation(); handleDeleteVoucher(v); }}
-                              className="text-rose-600 hover:text-rose-800 transition-colors inline-block"
+                              className="text-rose-600 hover:text-rose-800 transition-colors inline-block cursor-pointer"
                               title={t('delete_voucher')}
                             >
                               <Trash2 size={15} />
@@ -5561,7 +5569,7 @@ export default function Reports() {
                     })}
                   {vouchers.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-gray-400">
+                      <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
                         {t('no_transactions_found_criteria')}
                       </td>
                     </tr>
@@ -5575,41 +5583,44 @@ export default function Reports() {
         </div>
       </div>
       {isAiModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden border border-purple-100">
-            <div className="p-6 bg-gradient-to-r from-purple-600 to-blue-600 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[82vh] flex flex-col overflow-hidden border border-slate-200">
+            <div className="px-5 py-4 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="p-2 bg-white/20 rounded-lg">
-                  <Bot size={24} />
+                <div className="p-2 bg-white/15 border border-white/20 rounded-lg text-amber-300">
+                  <Bot size={22} />
                 </div>
                 <div>
-                  <h3 className="text-xl font-bold">AI Financial Insights</h3>
-                  <p className="text-xs text-purple-100 opacity-80">Powered by Gemini AI</p>
+                  <h3 className="text-base font-extrabold uppercase tracking-wider text-amber-300">AI Financial Insights</h3>
+                  <p className="text-xs text-sky-200">Automated Financial Statement Review</p>
                 </div>
               </div>
               <button 
+                type="button"
                 onClick={() => setIsAiModalOpen(false)}
-                className="p-2 hover:bg-white/10 rounded-full transition-colors"
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors cursor-pointer"
               >
-                <X size={20} />
+                <span>Esc</span>
+                <X size={14} />
               </button>
             </div>
-            <div className="p-8 overflow-y-auto flex-1 prose prose-sm max-w-none">
+            <div className="p-6 overflow-y-auto flex-1 prose prose-sm max-w-none bg-slate-50">
               {aiInsights ? (
-                <div className="markdown-body">
+                <div className="markdown-body bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
                   <Markdown>{aiInsights}</Markdown>
                 </div>
               ) : (
-                <div className="flex flex-col items-center justify-center py-20 text-gray-500 gap-4">
-                  <Loader2 size={40} className="animate-spin text-purple-600" />
-                  <p className="font-medium text-purple-600">Generating financial insights...</p>
+                <div className="flex flex-col items-center justify-center py-20 text-slate-500 gap-4">
+                  <Loader2 size={40} className="animate-spin text-[#0f2942]" />
+                  <p className="font-bold text-[#0f2942]">Generating financial insights...</p>
                 </div>
               )}
             </div>
-            <div className="p-4 bg-gray-50 border-t border-gray-100 flex justify-end">
+            <div className="px-5 py-3 bg-[#0f2942] border-t border-slate-700 flex justify-end">
               <button
+                type="button"
                 onClick={() => setIsAiModalOpen(false)}
-                className="px-6 py-2 bg-white border border-gray-200 rounded-lg font-bold text-gray-700 hover:bg-gray-50 transition-all shadow-sm"
+                className="px-5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg font-extrabold text-xs uppercase tracking-wider transition-colors shadow-xs cursor-pointer"
               >
                 Close
               </button>
@@ -5618,52 +5629,69 @@ export default function Reports() {
         </div>
       )}
       {isDeleteModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-xl shadow-xl p-6 max-w-sm w-full">
-            <h3 className="text-lg font-bold text-gray-900 mb-2">{t('delete_voucher')}</h3>
-            <p className="text-gray-600 mb-6">{t('confirm_delete_voucher', { number: voucherToDelete?.voucherNumber })}</p>
-            <div className="flex space-x-3">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden max-w-sm w-full">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-rose-700 to-rose-800 text-white flex items-center justify-between">
+              <h3 className="text-sm font-extrabold uppercase tracking-wider">{t('delete_voucher')}</h3>
               <button
+                type="button"
                 onClick={() => setIsDeleteModalOpen(false)}
-                className="flex-1 px-4 py-2 border border-gray-200 rounded-lg font-bold text-gray-600 hover:bg-gray-50"
+                className="flex items-center gap-1 px-2 py-0.5 bg-white/15 hover:bg-white/25 border border-white/20 rounded-lg text-[11px] font-bold text-white cursor-pointer"
               >
-                {t('cancel')}
+                <span>Esc</span>
+                <X size={13} />
               </button>
-              <button
-                onClick={confirmDelete}
-                className="flex-1 px-4 py-2 bg-rose-600 text-white rounded-lg font-bold hover:bg-rose-700"
-              >
-                {t('delete')}
-              </button>
+            </div>
+            <div className="p-5">
+              <p className="text-sm text-slate-700 mb-5">{t('confirm_delete_voucher', { number: voucherToDelete?.voucherNumber })}</p>
+              <div className="flex space-x-3">
+                <button
+                  type="button"
+                  onClick={() => setIsDeleteModalOpen(false)}
+                  className="flex-1 px-4 py-2 border border-slate-300 rounded-lg font-bold text-slate-700 hover:bg-slate-50 text-xs uppercase cursor-pointer"
+                >
+                  {t('cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDelete}
+                  className="flex-1 px-4 py-2 bg-rose-700 text-white rounded-lg font-extrabold hover:bg-rose-800 text-xs uppercase cursor-pointer"
+                >
+                  {t('delete')}
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
       {selectedSummaryVoucher && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col my-8">
-            <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
-              <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-                <FileText className="text-teal-700" size={18} />
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden w-full max-w-4xl max-h-[90vh] flex flex-col my-8">
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-3.5 flex items-center justify-between flex-shrink-0">
+              <h3 className="font-extrabold text-amber-300 text-sm uppercase tracking-wider flex items-center gap-2">
+                <FileText size={16} />
                 Voucher Summary &amp; Bill: {selectedSummaryVoucher.type} #{selectedSummaryVoucher.voucherNumber}
               </h3>
               <div className="flex items-center space-x-2">
                 <button
+                  type="button"
                   onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                  className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold uppercase tracking-wider rounded-lg flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
                 >
                   <Printer size={13} /> Print
                 </button>
                 <button
+                  type="button"
                   onClick={() => setSelectedSummaryVoucher(null)}
-                  className="p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-full transition-colors cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-1.5 bg-white/15 hover:bg-white/25 border border-white/20 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
                 >
-                  <X size={20} />
+                  <span>Esc</span>
+                  <X size={14} />
                 </button>
               </div>
             </div>
             <div className="p-6 overflow-y-auto bg-slate-100 flex-1">
-              <div className="bg-white shadow border border-slate-200 rounded-lg p-1.5 max-w-3xl mx-auto">
+              <div className="bg-white shadow-xs border border-slate-200 rounded-xl p-2 max-w-3xl mx-auto">
                 <VoucherPrint 
                   voucher={selectedSummaryVoucher}
                   ledgers={ledgers}
@@ -5673,11 +5701,11 @@ export default function Reports() {
                 />
               </div>
             </div>
-            <div className="bg-slate-50 px-6 py-3.5 border-t border-slate-200 flex justify-end flex-shrink-0">
+            <div className="bg-[#0f2942] px-5 py-3 border-t border-slate-700 flex justify-end flex-shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedSummaryVoucher(null)}
-                className="px-4 py-2 bg-slate-800 text-white rounded-lg font-bold hover:bg-slate-900 transition-colors text-xs cursor-pointer"
+                className="px-5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg font-extrabold transition-colors text-xs uppercase tracking-wider cursor-pointer"
               >
                 Close Details
               </button>

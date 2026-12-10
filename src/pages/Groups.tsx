@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Plus, Search, Edit2, Trash2, Layers, X } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, Layers, X, ArrowLeft } from 'lucide-react';
 import { useCompany } from '../contexts/CompanyContext';
 import { dataService } from '../services/dataService';
 import { GroupMaster } from '../types';
@@ -156,7 +156,7 @@ export default function Groups() {
       <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white rounded-xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
-            <Layers className="text-indigo-300" size={24} />
+            <Layers className="text-amber-300" size={24} />
             <span>Account Groups</span>
           </h1>
           <p className="text-xs text-sky-200 mt-0.5">
@@ -164,13 +164,23 @@ export default function Groups() {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenCreate}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-lg text-xs font-extrabold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Plus size={16} />
-          <span>Add Custom Group</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            onClick={() => navigate(-1)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white/15 hover:bg-white/25 border border-white/20 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+            title="Back (Esc)"
+          >
+            <ArrowLeft size={14} />
+            <span>Esc · Back</span>
+          </button>
+          <button
+            onClick={handleOpenCreate}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-extrabold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus size={16} />
+            <span>Add Custom Group</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Card */}
@@ -192,7 +202,7 @@ export default function Groups() {
         {/* Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-[#0f2942] text-white text-xs font-bold border-b border-slate-300">
+            <thead className="bg-[#0f2942] text-amber-300 text-xs font-bold uppercase tracking-wider border-b border-slate-300">
               <tr>
                 <th className="py-3 px-4">Group Name</th>
                 <th className="py-3 px-4">Alias</th>
@@ -257,27 +267,33 @@ export default function Groups() {
             </tbody>
           </table>
         </div>
+
+        <div className="bg-[#0f2942] text-sky-200 px-4 py-2 text-[11px] flex items-center justify-between font-medium">
+          <span className="tabular-nums">Showing {filteredGroups.length} of {allDisplayGroups.length} account groups</span>
+          <span>Classic Chart of Accounts</span>
+        </div>
       </div>
 
       {/* Modal Dialog */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
-          <div className="bg-white rounded-xl shadow-xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-              <h3 className="font-bold text-slate-900 text-base">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-5 py-3.5 flex items-center justify-between bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white">
+              <h3 className="font-extrabold text-amber-300 text-sm uppercase tracking-wider">
                 {editingGroup ? 'Edit Group' : 'Create Custom Group'}
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer"
               >
-                <X size={18} />
+                <span>Esc</span>
+                <X size={14} />
               </button>
             </div>
 
             <form onSubmit={handleSave} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                   Group Name <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -287,12 +303,12 @@ export default function Groups() {
                   placeholder="e.g. Administrative Expenses, North Zone Debtors"
                   value={formData.name || ''}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 font-medium"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f2942] font-medium"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                   Alias
                 </label>
                 <input
@@ -300,12 +316,12 @@ export default function Groups() {
                   placeholder="Short code / alternate name"
                   value={formData.alias || ''}
                   onChange={(e) => setFormData({ ...formData, alias: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 font-medium"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f2942] font-medium"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                   Under (Parent Group)
                 </label>
                 <select
@@ -319,7 +335,7 @@ export default function Groups() {
                       natureOfGroup: (cat === 'Assets' || cat === 'Liabilities' || cat === 'Income' || cat === 'Expenses') ? cat : 'Assets'
                     });
                   }}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 font-medium bg-white"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f2942] font-medium bg-white"
                 >
                   <option value="Primary">Primary</option>
                   {TALLY_GROUPS.map(g => (
@@ -329,13 +345,13 @@ export default function Groups() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                   Nature of Group
                 </label>
                 <select
                   value={formData.natureOfGroup || 'Assets'}
                   onChange={(e) => setFormData({ ...formData, natureOfGroup: e.target.value as any })}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 font-medium bg-white"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-[#0f2942] font-medium bg-white"
                 >
                   <option value="Assets">Assets</option>
                   <option value="Liabilities">Liabilities</option>
@@ -348,14 +364,14 @@ export default function Groups() {
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                  className="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2 text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 rounded-lg shadow-xs transition-colors cursor-pointer"
+                  className="px-5 py-2 text-xs font-extrabold text-amber-300 bg-[#0f2942] hover:bg-[#163d66] rounded-lg shadow-xs transition-colors cursor-pointer"
                 >
                   {isSubmitting ? 'Saving...' : editingGroup ? 'Update Group' : 'Create Group'}
                 </button>

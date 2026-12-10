@@ -172,10 +172,8 @@ export default function Gateway() {
             { id: 'ratio', label: 'Ratio Analysis', shortcut: 'R', path: '/reports?type=RATIO_ANALYSIS' },
             { id: 'display', label: 'Display More Reports', shortcut: 'D', action: () => { setMenuMode('display'); setSelectedIndex(0); } },
 
-            { id: 'overview', label: 'ANALYTICS & DASHBOARD', shortcut: '', type: 'header' },
+            { id: 'overview', label: 'DASHBOARD & EXIT', shortcut: '', type: 'header' },
             { id: 'dashboard', label: 'Dashboard', shortcut: 'O', path: '/dashboard' },
-            
-            { id: 'exit', label: 'QUIT', shortcut: '', type: 'header' },
             { id: 'quit', label: 'Quit', shortcut: 'Q', action: () => setShowQuitModal(true) },
           ]
         };
@@ -251,16 +249,16 @@ export default function Gateway() {
     <div 
       ref={containerRef}
       tabIndex={0}
-      className="min-h-full flex flex-col bg-[#e8eef5] outline-none font-sans text-slate-800 select-none"
+      className="h-full flex flex-col bg-[#e8eef5] outline-none font-sans text-slate-800 select-none"
     >
       {/* Workspace Area */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-6 items-stretch">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-4 lg:gap-5 items-stretch">
         
         {/* Left Side: Current Period, Date & Company Details */}
-        <div className="w-full lg:w-1/2 bg-white rounded-xl border border-slate-200/80 shadow-sm p-6 flex flex-col justify-between">
+        <div className="w-full lg:w-1/2 bg-white rounded-xl border border-slate-200/80 shadow-sm p-4 sm:p-5 flex flex-col justify-between">
           <div>
             {/* Executive Strip Header */}
-            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white rounded-xl p-4 mb-6 shadow-sm flex justify-between items-center">
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white rounded-xl p-3.5 mb-4 shadow-sm flex justify-between items-center">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-widest text-sky-200">Current Period</div>
                 <div className="text-sm font-bold tabular-nums mt-0.5">{finYearRange}</div>
@@ -272,29 +270,29 @@ export default function Gateway() {
             </div>
 
             {/* List of Selected Companies */}
-            <div className="text-[11px] font-bold text-slate-500 mb-2 uppercase tracking-wider">
+            <div className="text-[11px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">
               List of Selected Companies
             </div>
-            <div className="flex justify-between text-[11px] font-bold bg-[#0f2942] text-white px-4 py-2 rounded-t-lg uppercase tracking-wider">
+            <div className="flex justify-between text-[11px] font-bold bg-[#0f2942] text-white px-4 py-1.5 rounded-t-lg uppercase tracking-wider">
               <span>Name of Company</span>
               <span>Date of Last Entry</span>
             </div>
             
-            <div className="flex justify-between items-center py-3 px-4 rounded-b-lg bg-slate-50 border border-t-0 border-slate-200">
+            <div className="flex justify-between items-center py-2.5 px-4 rounded-b-lg bg-slate-50 border border-t-0 border-slate-200">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Building2 size={16} className="text-[#0f2942] shrink-0" />
-                <span className="text-[15px] font-bold text-[#0f2942] tracking-tight truncate">
+                <span className="text-[14.5px] font-bold text-[#0f2942] tracking-tight truncate">
                   {activeCompany?.name || 'Smart Accounting System'}
                 </span>
               </div>
-              <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md tabular-nums shrink-0">
+              <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md tabular-nums shrink-0">
                 {lastEntryDate}
               </span>
             </div>
 
             {/* Statutory / Tax Details Summary */}
             {activeCompany?.gstNumber && (
-              <div className="mt-4 text-xs font-mono text-slate-600 space-y-1.5 bg-blue-50/70 p-3.5 border border-blue-200/80 rounded-lg">
+              <div className="mt-3 text-xs font-mono text-slate-600 space-y-1 bg-blue-50/70 p-3 border border-blue-200/80 rounded-lg">
                 <div className="flex justify-between">
                   <span className="text-slate-500 font-semibold">{activeCompany.taxLabel || (activeCompany.country ? getCountryTaxInfo(activeCompany.country).taxLabel : 'GSTIN / UIN')}:</span>
                   <span className="font-bold text-[#0f2942] tabular-nums">{activeCompany.gstNumber}</span>
@@ -310,18 +308,18 @@ export default function Gateway() {
           </div>
 
           {/* Bottom Keyboard Guide */}
-          <div className="mt-6 text-[11px] text-[#0f2942] font-mono bg-slate-100 p-3 rounded-lg border border-slate-200 flex items-center justify-between">
+          <div className="mt-4 text-[11px] text-[#0f2942] font-mono bg-slate-100 px-3 py-2 rounded-lg border border-slate-200 flex items-center justify-between gap-2">
             <span>Use <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold shadow-2xs">↑</kbd> <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold shadow-2xs">↓</kbd> or Hotkeys</span>
             <span><kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold shadow-2xs">Enter</kbd> Select • <kbd className="bg-white px-1.5 py-0.5 border border-slate-300 rounded font-bold shadow-2xs">Esc</kbd> Back</span>
           </div>
         </div>
 
         {/* Right Side: Executive Gateway Menu Box */}
-        <div className="w-full lg:w-1/2 flex justify-center items-start pt-1">
-          <div className="w-full max-w-[400px] border border-slate-200 rounded-xl shadow-md bg-white overflow-hidden flex flex-col">
+        <div className="w-full lg:w-1/2 flex justify-center items-stretch min-h-0">
+          <div className="w-full max-w-[420px] h-full border border-slate-200 rounded-xl shadow-md bg-white overflow-hidden flex flex-col">
             
             {/* Executive Navy Box Header */}
-            <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white px-4 py-3 text-center text-xs font-bold uppercase tracking-wider flex items-center justify-between">
+            <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white px-4 py-2 text-center text-xs font-bold uppercase tracking-wider flex items-center justify-between shrink-0">
               <span className="w-8"></span>
               <span className="text-amber-300">{menuTitle}</span>
               {menuMode !== 'main' ? (
@@ -338,13 +336,13 @@ export default function Gateway() {
             </div>
 
             {/* Menu List */}
-            <div className="py-2 bg-white min-h-[340px] flex flex-col">
+            <div className="flex-1 min-h-0 py-1.5 bg-white flex flex-col overflow-y-auto custom-scrollbar">
               {menuItems.map((item) => {
                 if (item.type === 'header') {
                   return (
                     <div 
                       key={item.id} 
-                      className="px-6 py-1.5 text-[10px] font-bold text-slate-500 mt-2 first:mt-0 border-y border-slate-100 mb-1 uppercase tracking-widest bg-slate-50"
+                      className="px-5 py-0.5 text-[9.5px] font-bold text-slate-500 mt-1 first:mt-0 border-y border-slate-100 mb-0.5 uppercase tracking-widest bg-slate-50 shrink-0"
                     >
                       {item.label}
                     </div>
@@ -364,7 +362,7 @@ export default function Gateway() {
                       if (item.action) item.action();
                       else if (item.path) navigate(item.path);
                     }}
-                    className={`mx-2 px-5 py-2 rounded-lg text-[13.5px] cursor-pointer transition-all flex justify-between items-center ${
+                    className={`mx-2 px-4 py-[3px] rounded-md text-[12.5px] leading-snug cursor-pointer transition-all flex justify-between items-center shrink-0 ${
                       isSelected 
                         ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold shadow-xs' 
                         : 'hover:bg-slate-100 text-slate-800 font-medium'
@@ -391,7 +389,7 @@ export default function Gateway() {
             </div>
 
             {/* Bottom Quick Dashboard Action inside menu box */}
-            <div className="bg-[#0f2942] px-4 py-2.5 border-t border-slate-200 flex items-center justify-between gap-2">
+            <div className="bg-[#0f2942] px-4 py-2 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
               <span className="text-[11px] font-medium text-sky-200 truncate">
                 {menuMode === 'main' ? 'Smart Accounting · Classic Menu' : `Classic Menu · ${menuTitle}`}
               </span>

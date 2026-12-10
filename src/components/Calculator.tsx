@@ -97,33 +97,38 @@ export default function Calculator({ isOpen, onClose }: CalculatorProps) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 w-72 bg-white rounded-2xl shadow-2xl border border-gray-200 z-[100] overflow-hidden flex flex-col animate-in slide-in-from-bottom-4 duration-200">
+    <div className="fixed bottom-11 right-4 w-72 bg-white rounded-xl shadow-2xl border border-slate-200 z-[100] overflow-hidden flex flex-col">
       {/* Header */}
-      <div className="bg-blue-600 p-3 flex items-center justify-between text-white">
-        <div className="flex items-center gap-2 font-bold text-sm">
-          <CalcIcon size={16} />
+      <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] px-3.5 py-2.5 flex items-center justify-between text-white">
+        <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-wider text-amber-300">
+          <CalcIcon size={15} />
           <span>Calculator</span>
         </div>
-        <button onClick={onClose} className="p-1 hover:bg-white/20 rounded-md transition-colors">
-          <X size={18} />
+        <button
+          onClick={onClose}
+          className="text-[10px] font-mono bg-white/15 hover:bg-white/25 text-white px-2 py-0.5 rounded border border-white/20 cursor-pointer flex items-center gap-1"
+          title="Close (Esc)"
+        >
+          <X size={13} />
+          <span>Esc</span>
         </button>
       </div>
 
       {/* Display */}
-      <div className="bg-gray-900 p-4 text-right">
-        <div className="text-gray-400 text-xs h-4 mb-1 overflow-hidden whitespace-nowrap">
+      <div className="bg-[#091b2e] p-4 text-right border-b border-slate-800">
+        <div className="text-sky-300/70 text-xs font-mono h-4 mb-1 overflow-hidden whitespace-nowrap">
           {equation || ' '}
         </div>
-        <div className="text-white text-3xl font-mono font-bold overflow-hidden whitespace-nowrap">
+        <div className="text-white text-3xl font-mono font-bold tabular-nums overflow-hidden whitespace-nowrap">
           {display}
         </div>
       </div>
 
       {/* History */}
       {history.length > 0 && (
-        <div className="bg-gray-50 px-4 py-2 border-b border-gray-100 max-h-20 overflow-y-auto">
+        <div className="bg-slate-50 px-4 py-2 border-b border-slate-200 max-h-20 overflow-y-auto">
           {history.map((item, i) => (
-            <div key={i} className="text-[10px] text-gray-400 font-mono text-right truncate">
+            <div key={i} className="text-[10px] text-slate-500 font-mono text-right truncate tabular-nums">
               {item}
             </div>
           ))}
@@ -131,35 +136,35 @@ export default function Calculator({ isOpen, onClose }: CalculatorProps) {
       )}
 
       {/* Buttons */}
-      <div className="p-3 grid grid-cols-4 gap-2 bg-gray-50">
-        <button onClick={clear} className="p-3 bg-red-50 text-red-600 rounded-xl font-bold hover:bg-red-100 transition-colors">C</button>
-        <button onClick={backspace} className="p-3 bg-gray-200 text-gray-700 rounded-xl font-bold hover:bg-gray-300 transition-colors flex items-center justify-center">
-          <Delete size={18} />
+      <div className="p-3 grid grid-cols-4 gap-2 bg-[#e8eef5]">
+        <button onClick={clear} className="p-2.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg font-bold hover:bg-rose-100 transition-colors cursor-pointer">C</button>
+        <button onClick={backspace} className="p-2.5 bg-slate-200 text-slate-700 border border-slate-300 rounded-lg font-bold hover:bg-slate-300 transition-colors flex items-center justify-center cursor-pointer">
+          <Delete size={17} />
         </button>
-        <button onClick={() => handleOperator('÷')} className="p-3 bg-blue-50 text-blue-600 rounded-xl font-bold hover:bg-blue-100 transition-colors">÷</button>
-        <button onClick={() => handleOperator('x')} className="p-3 bg-blue-50 text-blue-600 rounded-xl font-bold hover:bg-blue-100 transition-colors">x</button>
+        <button onClick={() => handleOperator('÷')} className="p-2.5 bg-blue-50 text-[#0f2942] border border-blue-200 rounded-lg font-bold hover:bg-blue-100 transition-colors cursor-pointer">÷</button>
+        <button onClick={() => handleOperator('x')} className="p-2.5 bg-blue-50 text-[#0f2942] border border-blue-200 rounded-lg font-bold hover:bg-blue-100 transition-colors cursor-pointer">×</button>
 
-        <button onClick={() => handleNumber('7')} className="p-3 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">7</button>
-        <button onClick={() => handleNumber('8')} className="p-3 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">8</button>
-        <button onClick={() => handleNumber('9')} className="p-3 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">9</button>
-        <button onClick={() => handleOperator('-')} className="p-3 bg-blue-50 text-blue-600 rounded-xl font-bold hover:bg-blue-100 transition-colors">-</button>
+        <button onClick={() => handleNumber('7')} className="p-2.5 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">7</button>
+        <button onClick={() => handleNumber('8')} className="p-2.5 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">8</button>
+        <button onClick={() => handleNumber('9')} className="p-2.5 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">9</button>
+        <button onClick={() => handleOperator('-')} className="p-2.5 bg-blue-50 text-[#0f2942] border border-blue-200 rounded-lg font-bold hover:bg-blue-100 transition-colors cursor-pointer">−</button>
 
-        <button onClick={() => handleNumber('4')} className="p-3 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">4</button>
-        <button onClick={() => handleNumber('5')} className="p-3 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">5</button>
-        <button onClick={() => handleNumber('6')} className="p-3 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">6</button>
-        <button onClick={() => handleOperator('+')} className="p-3 bg-blue-50 text-blue-600 rounded-xl font-bold hover:bg-blue-100 transition-colors">+</button>
+        <button onClick={() => handleNumber('4')} className="p-2.5 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">4</button>
+        <button onClick={() => handleNumber('5')} className="p-2.5 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">5</button>
+        <button onClick={() => handleNumber('6')} className="p-2.5 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">6</button>
+        <button onClick={() => handleOperator('+')} className="p-2.5 bg-blue-50 text-[#0f2942] border border-blue-200 rounded-lg font-bold hover:bg-blue-100 transition-colors cursor-pointer">+</button>
 
-        <button onClick={() => handleNumber('1')} className="p-3 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">1</button>
-        <button onClick={() => handleNumber('2')} className="p-3 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">2</button>
-        <button onClick={() => handleNumber('3')} className="p-3 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">3</button>
-        <button onClick={calculate} className="p-3 bg-blue-600 text-white rounded-xl font-bold row-span-2 hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200">=</button>
+        <button onClick={() => handleNumber('1')} className="p-2.5 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">1</button>
+        <button onClick={() => handleNumber('2')} className="p-2.5 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">2</button>
+        <button onClick={() => handleNumber('3')} className="p-2.5 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">3</button>
+        <button onClick={calculate} className="p-2.5 bg-[#0f2942] text-amber-300 rounded-lg font-extrabold row-span-2 hover:bg-[#163d66] transition-colors shadow-sm cursor-pointer">=</button>
 
-        <button onClick={() => handleNumber('0')} className="p-3 col-span-2 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">0</button>
-        <button onClick={() => handleNumber('.')} className="p-3 bg-white text-gray-800 rounded-xl font-bold border border-gray-100 shadow-sm hover:bg-gray-50 transition-colors">.</button>
+        <button onClick={() => handleNumber('0')} className="p-2.5 col-span-2 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">0</button>
+        <button onClick={() => handleNumber('.')} className="p-2.5 bg-white text-slate-800 rounded-lg font-bold border border-slate-200 shadow-2xs hover:bg-slate-50 transition-colors cursor-pointer">.</button>
       </div>
 
-      <div className="bg-white p-2 text-center border-t border-gray-100">
-        <span className="text-[10px] text-gray-400 font-medium uppercase tracking-wider">Alt + C to toggle</span>
+      <div className="bg-[#0f2942] px-3 py-2 text-center border-t border-slate-700/60">
+        <span className="text-[10px] text-sky-200 font-mono font-semibold uppercase tracking-wider">Alt+C Toggle · Esc Close</span>
       </div>
     </div>
   );

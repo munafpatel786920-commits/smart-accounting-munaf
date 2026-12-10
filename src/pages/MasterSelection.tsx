@@ -107,9 +107,9 @@ export default function MasterSelection() {
         </div>
       </div>
 
-      <div className="flex-1 flex items-start justify-center p-8">
-        <div className="w-[420px] flex flex-col border border-slate-200 rounded-xl shadow-lg bg-white overflow-hidden">
-          <div className="bg-[#0f2942] text-white px-4 py-3 flex items-center justify-between text-xs font-bold uppercase tracking-wider">
+      <div className="flex-1 min-h-0 flex items-center justify-center p-4">
+        <div className="w-[420px] max-h-full flex flex-col border border-slate-200 rounded-xl shadow-lg bg-white overflow-hidden">
+          <div className="bg-[#0f2942] text-white px-4 py-2.5 flex items-center justify-between text-xs font-bold uppercase tracking-wider shrink-0">
             <span className="text-amber-300">List of Masters</span>
             <button 
               onClick={() => navigate('/')} 
@@ -120,11 +120,11 @@ export default function MasterSelection() {
               <span>Esc</span>
             </button>
           </div>
-          <div className="py-2 bg-white min-h-[280px]">
+          <div className="py-1.5 bg-white overflow-y-auto custom-scrollbar">
             {masterItems.map((item) => {
               if (item.type === 'header') {
                 return (
-                  <div key={item.id} className="px-6 py-1.5 text-[10px] font-bold text-slate-500 mt-2 first:mt-0 border-y border-slate-100 mb-1 uppercase tracking-widest bg-slate-50">
+                  <div key={item.id} className="px-5 py-1 text-[9.5px] font-bold text-slate-500 mt-1 first:mt-0 border-y border-slate-100 mb-0.5 uppercase tracking-widest bg-slate-50">
                     {item.label}
                   </div>
                 );
@@ -139,7 +139,7 @@ export default function MasterSelection() {
                 <div
                   key={item.id}
                   onClick={() => navigate(item.path)}
-                  className={`mx-2 px-6 py-2 rounded-lg text-[13.5px] cursor-pointer transition-all flex justify-between items-center ${
+                  className={`mx-2 px-5 py-1.5 rounded-md text-[13px] leading-snug cursor-pointer transition-all flex justify-between items-center ${
                     isSelected 
                       ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold shadow-xs' 
                       : 'hover:bg-slate-100 text-slate-800 font-medium'
@@ -162,7 +162,7 @@ export default function MasterSelection() {
             })}
           </div>
 
-          <div className="bg-[#0f2942] text-sky-200 px-4 py-1.5 text-center text-[10px] font-mono border-t border-slate-200">
+          <div className="bg-[#0f2942] text-sky-200 px-4 py-1.5 text-center text-[10px] font-mono border-t border-slate-200 shrink-0">
             Press Esc to return to Gateway
           </div>
         </div>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { 
@@ -30,7 +31,9 @@ import {
   Activity, 
   Grid2X2,
   X,
-  Download
+  Download,
+  ArrowLeft,
+  RotateCcw
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -106,6 +109,7 @@ interface PayRun {
 
 export default function Payroll() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { activeCompany } = useCompany();
   const [activeTab, setActiveTab] = useState<'employees' | 'attendance' | 'generate'>('employees');
 
@@ -793,35 +797,46 @@ export default function Payroll() {
   };
 
   return (
-    <div className="p-6 bg-[#e8eef5] min-h-full font-sans text-slate-800 space-y-6">
+    <div className="min-h-full font-sans text-slate-800 space-y-5">
       
       {/* Executive Header Banner */}
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4 no-print shadow-sm">
-        <div>
-          <h1 className="text-lg font-extrabold uppercase tracking-tight text-white flex items-center gap-2.5">
-            <Users size={20} className="text-amber-300" />
-            Payroll &amp; Salary Ledger
-          </h1>
-          <p className="text-xs text-sky-200 mt-1">
-            Manage Employee profiles, log Attendance cycles, auto-process pay components, and view detailed salary calculations.
-          </p>
+      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-4 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print shadow-sm">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
+            title="Back to Gateway (Esc)"
+          >
+            <ArrowLeft size={14} />
+            <span>Esc</span>
+          </button>
+          <div>
+            <h1 className="text-lg font-extrabold uppercase tracking-tight text-amber-300 flex items-center gap-2">
+              <Users size={19} className="text-amber-300" />
+              Payroll &amp; Salary Ledger
+            </h1>
+            <p className="text-xs text-sky-200 mt-0.5">
+              Manage Employee profiles, log Attendance cycles, auto-process pay components, and view detailed salary calculations.
+            </p>
+          </div>
         </div>
-        <div className="flex bg-[#0f2942]/80 border border-white/20 p-1 rounded-lg text-xs leading-none font-bold gap-1">
+        <div className="flex bg-[#091b2e]/80 border border-white/20 p-1 rounded-lg text-xs leading-none font-bold gap-1 overflow-x-auto">
           <button 
             onClick={() => setActiveTab('employees')}
-            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer ${activeTab === 'employees' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
+            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer whitespace-nowrap ${activeTab === 'employees' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
           >
             [1] Employees
           </button>
           <button 
             onClick={() => setActiveTab('attendance')}
-            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer ${activeTab === 'attendance' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
+            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer whitespace-nowrap ${activeTab === 'attendance' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
           >
             [2] Attendance
           </button>
           <button 
             onClick={() => setActiveTab('generate')}
-            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer ${activeTab === 'generate' ? 'bg-blue-600 text-white shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
+            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer whitespace-nowrap ${activeTab === 'generate' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
           >
             [3] Process Wages
           </button>
@@ -829,8 +844,8 @@ export default function Payroll() {
       </div>
 
       {loading ? (
-        <div className="text-center py-12 bg-white rounded-xl border border-slate-200">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
+        <div className="text-center py-12 bg-white rounded-xl border border-slate-200 shadow-xs">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-[#0f2942] mx-auto"></div>
           <p className="text-xs text-slate-500 mt-2">Loading payroll modules...</p>
         </div>
       ) : (
@@ -838,14 +853,14 @@ export default function Payroll() {
           {/* TAB 1: EMPLOYEES LIST & FORM */}
           {activeTab === 'employees' && (
             <div className="space-y-5 no-print">
-              <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200/80 shadow-sm">
+              <div className="flex items-center justify-between bg-white px-5 py-3.5 rounded-xl border border-slate-200 shadow-xs">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0f2942] flex items-center gap-2">
-                  <UsersRound size={16} className="text-blue-600" />
+                  <UsersRound size={16} className="text-[#0f2942]" />
                   Employee Master Records ({employees.length})
                 </h3>
                 <button
                   onClick={() => setShowEmployeeForm(true)}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-bold uppercase inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  className="bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-4 py-2 rounded-lg text-xs font-extrabold uppercase inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
                 >
                   <UserPlus size={14} />
                   <span>Create Employee</span>
@@ -853,10 +868,10 @@ export default function Payroll() {
               </div>
 
               {/* Employee table */}
-              <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-sm">
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#0f2942] text-white text-[11px] uppercase tracking-wider font-bold">
+                    <tr className="bg-[#0f2942] text-amber-300 text-[11px] uppercase tracking-wider font-bold">
                       <th className="p-3.5">ID</th>
                       <th className="p-3.5">Employee Name</th>
                       <th className="p-3.5">Department</th>
@@ -866,7 +881,7 @@ export default function Payroll() {
                       <th className="p-3.5 text-center">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 text-xs">
+                  <tbody className="divide-y divide-slate-200/80 text-xs">
                     {employees.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="p-8 text-center text-sans text-slate-500">
@@ -875,33 +890,33 @@ export default function Payroll() {
                       </tr>
                     ) : (
                       employees.map(emp => (
-                        <tr key={emp.id} className="hover:bg-[#fafcfd]">
-                          <td className="p-3 font-bold text-slate-800">{emp.employeeId}</td>
+                        <tr key={emp.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
+                          <td className="p-3 font-bold text-[#0f2942] font-mono">{emp.employeeId}</td>
                           <td className="p-3">
-                            <div className="font-bold">{emp.name}</div>
+                            <div className="font-bold text-slate-800">{emp.name}</div>
                             {emp.pfNumber && <span className="text-[10px] text-slate-400 font-mono block">PF: {emp.pfNumber}</span>}
                           </td>
                           <td className="p-3 text-slate-600">{emp.department || '-'}</td>
                           <td className="p-3 text-slate-600">{emp.designation || '-'}</td>
-                          <td className="p-3 text-right font-bold text-[#146e85]">{formatCurrency(emp.basicPay)}</td>
+                          <td className="p-3 text-right font-bold text-[#0f2942] font-mono tabular-nums">{formatCurrency(emp.basicPay)}</td>
                           <td className="p-3 text-slate-500">{emp.dateOfJoining ? new Date(emp.dateOfJoining).toLocaleDateString() : '-'}</td>
                           <td className="p-3 text-center">
-                            <div className="inline-flex gap-2">
+                            <div className="inline-flex gap-1.5">
                               {empDeleteConfirmId === emp.id ? (
-                                <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 p-1 rounded-sm">
-                                  <span className="text-[9px] text-rose-700 font-bold uppercase">Confirm?</span>
+                                <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 p-1 rounded-lg">
+                                  <span className="text-[9px] text-rose-700 font-bold uppercase px-1">Confirm?</span>
                                   <button
                                     onClick={() => {
                                       deleteEmployee(emp.id!, emp.name);
                                       setEmpDeleteConfirmId(null);
                                     }}
-                                    className="bg-rose-600 text-white hover:bg-rose-700 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold"
+                                    className="bg-rose-600 text-white hover:bg-rose-700 px-2 py-0.5 rounded-md text-[10px] uppercase font-bold cursor-pointer"
                                   >
                                     Yes
                                   </button>
                                   <button
                                     onClick={() => setEmpDeleteConfirmId(null)}
-                                    className="bg-slate-200 text-slate-800 hover:bg-slate-300 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold"
+                                    className="bg-slate-200 text-slate-800 hover:bg-slate-300 px-2 py-0.5 rounded-md text-[10px] uppercase font-bold cursor-pointer"
                                   >
                                     No
                                   </button>
@@ -910,17 +925,17 @@ export default function Payroll() {
                                 <>
                                   <button
                                     onClick={() => startEditEmployee(emp)}
-                                    className="p-1 hover:bg-slate-100 text-slate-600 hover:text-cyan-700"
+                                    className="p-1.5 rounded-lg hover:bg-blue-100/70 text-slate-600 hover:text-[#0f2942] transition-colors cursor-pointer"
                                     title="Edit"
                                   >
-                                    <Edit2 size={13} />
+                                    <Edit2 size={14} />
                                   </button>
                                   <button
                                     onClick={() => setEmpDeleteConfirmId(emp.id || null)}
-                                    className="p-1 hover:bg-rose-50 text-slate-600 hover:text-rose-600"
+                                    className="p-1.5 rounded-lg hover:bg-rose-50 text-slate-600 hover:text-rose-600 transition-colors cursor-pointer"
                                     title="Delete"
                                   >
-                                    <Trash2 size={13} />
+                                    <Trash2 size={14} />
                                   </button>
                                 </>
                               )}
@@ -937,19 +952,19 @@ export default function Payroll() {
 
           {/* TAB 2: ATTENDANCE ENTRY GRID */}
           {activeTab === 'attendance' && (
-            <div className="space-y-6 no-print">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b-2 border-slate-200 pb-4">
+            <div className="space-y-5 no-print">
+              <div className="bg-white border border-slate-200 rounded-xl px-5 py-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[#004d5a] flex items-center gap-1.5">
-                    <Clipboard size={15} />
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#0f2942] flex items-center gap-1.5">
+                    <Clipboard size={15} className="text-[#0f2942]" />
                     Monthly Attendance &amp; Overtime Sheets
                   </h3>
-                  <p className="text-[10px] text-sans text-slate-500 mt-1">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     Present days and overtime logs specified here directly dictate monthly calculations.
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="text-[10px] uppercase font-bold text-slate-500">Period:</label>
+                  <label className="text-[11px] uppercase font-bold text-[#0f2942]">Period:</label>
                   <input
                     type="month"
                     value={attendanceMonth}
@@ -958,16 +973,16 @@ export default function Payroll() {
                       setAttendanceMonth(e.target.value);
                       setSelectedPayMonth(e.target.value);
                     }}
-                    className="px-2 py-1 text-xs border border-slate-300 focus:border-[#146e85] outline-none font-bold"
+                    className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:border-[#0f2942] outline-none font-bold"
                   />
                 </div>
               </div>
 
               {/* Attendance Table */}
-              <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-sm">
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#0f2942] text-white text-[11px] uppercase tracking-wider font-bold">
+                    <tr className="bg-[#0f2942] text-amber-300 text-[11px] uppercase tracking-wider font-bold">
                       <th className="p-3.5 w-32">Emp ID</th>
                       <th className="p-3.5">Employee Name</th>
                       <th className="p-3.5 w-40 text-center">Present Days</th>
@@ -975,7 +990,7 @@ export default function Payroll() {
                       <th className="p-3.5">Remarks</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 text-xs">
+                  <tbody className="divide-y divide-slate-200/80 text-xs">
                     {employees.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="p-8 text-center text-sans text-slate-500">
@@ -992,10 +1007,10 @@ export default function Payroll() {
                         };
 
                         return (
-                          <tr key={emp.id} className="hover:bg-[#fafcfd]">
-                            <td className="p-3 font-bold text-slate-800 uppercase">{emp.employeeId}</td>
+                          <tr key={emp.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
+                            <td className="p-3 font-bold text-[#0f2942] font-mono uppercase">{emp.employeeId}</td>
                             <td className="p-3">
-                              <div className="font-bold">{emp.name}</div>
+                              <div className="font-bold text-slate-800">{emp.name}</div>
                               <div className="text-[10px] text-slate-400 font-sans">{emp.designation || 'Staff'}</div>
                             </td>
                             <td className="p-3 text-center">
@@ -1006,7 +1021,7 @@ export default function Payroll() {
                                   max="31"
                                   value={rec.presentDays}
                                   onChange={(e) => updateAttendanceCell(emp.id!, 'presentDays', e.target.value)}
-                                  className="w-16 text-center py-1 border border-slate-300 focus:border-[#146e85] outline-none font-bold px-1"
+                                  className="w-16 text-center py-1 bg-white border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none font-bold px-1.5 font-mono"
                                 />
                                 <span className="text-[10px] text-slate-400 font-sans uppercase">Days</span>
                               </div>
@@ -1018,7 +1033,7 @@ export default function Payroll() {
                                   min="0"
                                   value={rec.overtimeHours}
                                   onChange={(e) => updateAttendanceCell(emp.id!, 'overtimeHours', e.target.value)}
-                                  className="w-16 text-center py-1 border border-slate-300 focus:border-[#146e85] outline-none font-bold px-1"
+                                  className="w-16 text-center py-1 bg-white border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none font-bold px-1.5 font-mono"
                                 />
                                 <span className="text-[10px] text-slate-400 font-sans uppercase">Hrs</span>
                               </div>
@@ -1029,7 +1044,7 @@ export default function Payroll() {
                                 placeholder="..."
                                 value={rec.remarks}
                                 onChange={(e) => updateAttendanceCell(emp.id!, 'remarks', e.target.value)}
-                                className="w-full px-2 py-1 text-xs border border-slate-200 outline-none focus:border-slate-400"
+                                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg outline-none focus:border-[#0f2942]"
                               />
                             </td>
                           </tr>
@@ -1047,7 +1062,7 @@ export default function Payroll() {
                       setActiveTab('generate');
                       toast.success("Attendance synced. Please review wage parameters before posting.");
                     }}
-                    className="bg-[#146e85] hover:bg-[#0f5466] text-white px-5 py-2 text-xs font-bold uppercase shadow-sm inline-flex items-center gap-1.5"
+                    className="bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-5 py-2.5 rounded-xl text-xs font-extrabold uppercase shadow-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <span>Proceed to Wages calculation</span>
                   </button>
@@ -1059,16 +1074,16 @@ export default function Payroll() {
           {/* TAB 3: GENERATE PAYROLL & HISTORIC PAY RUNS */}
           {activeTab === 'generate' && (
             <div className="space-y-6 no-print">
-              <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-4 gap-5">
 
                 {/* Processing Panel & Customizable Rules */}
-                <div className="lg:col-span-1 bg-white border border-slate-200 p-4 space-y-4 shadow-sm h-fit">
-                  <h3 className="text-xs font-black uppercase tracking-wider text-[#004d5a] border-b border-slate-200 pb-1 flex items-center gap-1.5">
-                    <Activity size={14} className="text-green-600" />
-                    Process Wages Period
-                  </h3>
+                <div className="lg:col-span-1 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs h-fit">
+                  <div className="bg-[#0f2942] px-4 py-3 text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-2">
+                    <Activity size={14} className="text-amber-300" />
+                    <span>Process Wages Period</span>
+                  </div>
                   
-                  <div className="space-y-4">
+                  <div className="p-4 space-y-4">
                     <div>
                       <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Target payroll month</label>
                       <input
@@ -1078,7 +1093,7 @@ export default function Payroll() {
                           setSelectedPayMonth(e.target.value);
                           setAttendanceMonth(e.target.value);
                         }}
-                        className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 font-bold outline-none focus:bg-white focus:border-[#146e85]"
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-bold outline-none focus:bg-white focus:border-[#0f2942]"
                       />
                     </div>
 
@@ -1089,58 +1104,58 @@ export default function Payroll() {
                         placeholder="e.g. Salary processing for June 2026. Paid via commercial bank online."
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
-                        className="w-full p-2 text-xs bg-slate-50 border border-slate-300 outline-none focus:bg-white resize-none"
+                        className="w-full p-2 text-xs bg-slate-50 border border-slate-300 rounded-lg outline-none focus:bg-white focus:border-[#0f2942] resize-none"
                       />
                     </div>
 
                     {/* Customizable Invariants Base Coefficients */}
-                    <div className="border border-slate-200 rounded p-3 bg-slate-50 space-y-3">
-                      <div className="font-bold text-slate-700 uppercase text-[10px] tracking-wide border-b border-slate-200 pb-1">
+                    <div className="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-3">
+                      <div className="font-bold text-[#0f2942] uppercase text-[10px] tracking-wide border-b border-slate-200 pb-1">
                         Default Rates Matrix (Manual rules)
                       </div>
                       
                       <div className="grid grid-cols-2 gap-2 text-[11px]">
                         <div>
-                          <label className="text-[9px] uppercase font-bold text-slate-400 block mb-0.5">HRA (%)</label>
+                          <label className="text-[9px] uppercase font-bold text-slate-500 block mb-0.5">HRA (%)</label>
                           <input
                             type="number"
                             min="0"
                             max="100"
                             value={hraRate}
                             onChange={(e) => setHraRate(Number(e.target.value) || 0)}
-                            className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-bold outline-none bg-white focus:border-[#146e85] text-center"
+                            className="w-full px-1.5 py-1 border border-slate-300 rounded-lg font-bold outline-none bg-white focus:border-[#0f2942] text-center"
                           />
                         </div>
                         <div>
-                          <label className="text-[9px] uppercase font-bold text-slate-400 block mb-0.5">DA (%)</label>
+                          <label className="text-[9px] uppercase font-bold text-slate-500 block mb-0.5">DA (%)</label>
                           <input
                             type="number"
                             min="0"
                             max="100"
                             value={daRate}
                             onChange={(e) => setDaRate(Number(e.target.value) || 0)}
-                            className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-bold outline-none bg-white focus:border-[#146e85] text-center"
+                            className="w-full px-1.5 py-1 border border-slate-300 rounded-lg font-bold outline-none bg-white focus:border-[#0f2942] text-center"
                           />
                         </div>
                         <div>
-                          <label className="text-[9px] uppercase font-bold text-slate-400 block mb-0.5">PF (%)</label>
+                          <label className="text-[9px] uppercase font-bold text-slate-500 block mb-0.5">PF (%)</label>
                           <input
                             type="number"
                             min="0"
                             max="100"
                             value={pfRate}
                             onChange={(e) => setPfRate(Number(e.target.value) || 0)}
-                            className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-bold outline-none bg-white focus:border-[#146e85] text-center"
+                            className="w-full px-1.5 py-1 border border-slate-300 rounded-lg font-bold outline-none bg-white focus:border-[#0f2942] text-center"
                           />
                         </div>
                         <div>
-                          <label className="text-[9px] uppercase font-bold text-slate-400 block mb-0.5">PT Flat (Rs)</label>
+                          <label className="text-[9px] uppercase font-bold text-slate-500 block mb-0.5">PT Flat (Rs)</label>
                           <input
                             type="number"
                             min="0"
                             value={ptFlat}
                             onChange={(e) => setPtFlat(Number(e.target.value) || 0)}
-                            className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-bold outline-none bg-white focus:border-[#146e85] text-center"
+                            className="w-full px-1.5 py-1 border border-slate-300 rounded-lg font-bold outline-none bg-white focus:border-[#0f2942] text-center"
                           />
                         </div>
                         <div className="col-span-2">
@@ -1151,7 +1166,7 @@ export default function Payroll() {
                             min="1"
                             value={otMultiplier}
                             onChange={(e) => setOtMultiplier(Number(e.target.value) || 0)}
-                            className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-bold outline-none bg-white focus:border-[#146e85] text-center"
+                            className="w-full px-1.5 py-1 border border-slate-300 rounded-lg font-bold outline-none bg-white focus:border-[#0f2942] text-center"
                           />
                         </div>
                       </div>
@@ -1162,7 +1177,7 @@ export default function Payroll() {
 
                     <button
                       onClick={handleGeneratePayroll}
-                      className="w-full bg-[#146e85] hover:bg-[#0f5466] text-white py-2 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+                      className="w-full bg-[#0f2942] hover:bg-[#163d66] text-amber-300 py-2.5 rounded-lg text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
                     >
                       <CheckCircle2 size={14} />
                       Post Wage Run Voucher
@@ -1171,9 +1186,10 @@ export default function Payroll() {
                     <button
                       type="button"
                       onClick={handleResetToDefaultFormulas}
-                      className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-1.5 text-[10px] font-bold uppercase border border-slate-300 flex items-center justify-center gap-1.5 transition-colors"
+                      className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 py-2 rounded-lg text-[10px] font-bold uppercase border border-slate-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <span>🔄 Reset to Default Formulas</span>
+                      <RotateCcw size={12} />
+                      <span>Reset to Default Formulas</span>
                     </button>
 
                     <button
@@ -1186,7 +1202,7 @@ export default function Payroll() {
                         setPayHeadDefaultValue(0);
                         setShowPayHeadsModal(true);
                       }}
-                      className="w-full bg-amber-500 hover:bg-amber-400 text-[#0f2942] py-2 rounded-lg text-[10px] font-bold uppercase flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+                      className="w-full bg-amber-400 hover:bg-amber-300 text-slate-950 py-2 rounded-lg text-[10px] font-extrabold uppercase flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
                     >
                       <span>Custom Pay Heads Master</span>
                     </button>
@@ -1197,26 +1213,26 @@ export default function Payroll() {
                 <div className="lg:col-span-3 space-y-6">
                   
                   {/* Wages Calculation Spreadsheet */}
-                  <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-sm space-y-3">
-                    <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                    <div className="bg-[#0f2942] px-4 py-3 flex items-center justify-between gap-3">
                       <div>
-                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0f2942] flex items-center gap-1.5">
-                          <Grid2X2 size={14} className="text-amber-500" />
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                          <Grid2X2 size={14} className="text-amber-300" />
                           Wages Calculation Ledger (Interactive Override Sheet)
                         </h4>
-                        <p className="text-[10px] uppercase font-sans text-slate-500 font-bold tracking-tight">
+                        <p className="text-[10px] text-sky-200 mt-0.5">
                           Type custom amounts in any cell to configure custom salaries or manually adjust calculation rules.
                         </p>
                       </div>
-                      <span className="bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold px-2.5 py-1 rounded-md uppercase tracking-wider font-mono">
+                      <span className="bg-white/15 border border-white/20 text-amber-300 text-[10px] font-bold px-2.5 py-1 rounded-md uppercase tracking-wider font-mono whitespace-nowrap">
                         Active Voucher Editor
                       </span>
                     </div>
 
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
+                    <div className="overflow-x-auto p-3">
+                      <table className="w-full text-left border-collapse rounded-lg overflow-hidden">
                         <thead>
-                          <tr className="bg-[#0f2942] text-white text-[10px] uppercase tracking-tight font-bold">
+                          <tr className="bg-[#0f2942] text-amber-300 text-[10px] uppercase tracking-tight font-bold">
                             <th className="p-2 min-w-[130px]">Employee details</th>
                             <th className="p-2 text-center min-w-[70px]">Attendance</th>
                             <th className="p-2 text-right min-w-[80px]">Basic Earned</th>
@@ -1226,7 +1242,7 @@ export default function Payroll() {
                             
                             {/* Custom Earning heads columns */}
                             {customEarningHeads.map(ph => (
-                              <th key={ph.id} className="p-2 text-right min-w-[80px] bg-emerald-50 text-emerald-800 border-x border-slate-200">
+                              <th key={ph.id} className="p-2 text-right min-w-[80px] bg-emerald-900/40 text-emerald-200 border-x border-slate-700">
                                 {ph.name} (Earn)
                               </th>
                             ))}
@@ -1236,7 +1252,7 @@ export default function Payroll() {
 
                             {/* Custom Deduction heads columns */}
                             {customDeductionHeads.map(ph => (
-                              <th key={ph.id} className="p-2 text-right min-w-[80px] bg-rose-50 text-rose-800 border-x border-slate-200">
+                              <th key={ph.id} className="p-2 text-right min-w-[80px] bg-rose-900/40 text-rose-200 border-x border-slate-700">
                                 {ph.name} (Ded)
                               </th>
                             ))}
@@ -1253,13 +1269,13 @@ export default function Payroll() {
                             </tr>
                           ) : (
                             draftRecords.map(rec => (
-                              <tr key={rec.employeeId} className="hover:bg-slate-50/60">
+                              <tr key={rec.employeeId} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
                                 <td className="p-2 text-sans">
-                                  <div className="font-bold text-slate-800">{rec.name}</div>
+                                  <div className="font-bold text-[#0f2942]">{rec.name}</div>
                                   <div className="text-[9px] text-slate-400 font-mono uppercase">{rec.employeeCode} | {rec.designation || 'Staff'}</div>
                                 </td>
                                 <td className="p-2 text-center text-[10px]">
-                                  <span className="font-bold text-cyan-700">{rec.presentDays} Days</span>
+                                  <span className="font-bold text-[#0f2942]">{rec.presentDays} Days</span>
                                   {rec.overtimeHours > 0 && <span className="text-[9px] text-amber-600 block font-mono">+{rec.overtimeHours} hrs OT</span>}
                                 </td>
                                 
@@ -1269,7 +1285,7 @@ export default function Payroll() {
                                     type="number"
                                     value={rec.earnings.basic}
                                     onChange={(e) => updateDraftCell(rec.employeeId, 'earnings', 'basic', e.target.value)}
-                                    className="w-full p-1 text-right bg-white border border-slate-300 focus:border-cyan-700 outline-none text-xs font-bold"
+                                    className="w-full p-1 text-right bg-white border border-slate-300 rounded focus:border-[#0f2942] outline-none text-xs font-bold"
                                   />
                                   <span className="text-[8px] text-slate-400 font-sans block mt-0.5">Base: {Math.round(rec.basicPay)}</span>
                                 </td>
@@ -1280,7 +1296,7 @@ export default function Payroll() {
                                     type="number"
                                     value={rec.earnings.hra}
                                     onChange={(e) => updateDraftCell(rec.employeeId, 'earnings', 'hra', e.target.value)}
-                                    className="w-full p-1 text-right bg-white border border-slate-300 focus:border-cyan-700 outline-none text-xs font-bold"
+                                    className="w-full p-1 text-right bg-white border border-slate-300 rounded focus:border-[#0f2942] outline-none text-xs font-bold"
                                   />
                                 </td>
 
@@ -1290,7 +1306,7 @@ export default function Payroll() {
                                     type="number"
                                     value={rec.earnings.da}
                                     onChange={(e) => updateDraftCell(rec.employeeId, 'earnings', 'da', e.target.value)}
-                                    className="w-full p-1 text-right bg-white border border-slate-300 focus:border-cyan-700 outline-none text-xs font-bold"
+                                    className="w-full p-1 text-right bg-white border border-slate-300 rounded focus:border-[#0f2942] outline-none text-xs font-bold"
                                   />
                                 </td>
 
@@ -1300,7 +1316,7 @@ export default function Payroll() {
                                     type="number"
                                     value={rec.earnings.overtime}
                                     onChange={(e) => updateDraftCell(rec.employeeId, 'earnings', 'overtime', e.target.value)}
-                                    className="w-full p-1 text-right bg-white border border-slate-300 focus:border-cyan-700 outline-none text-xs font-bold"
+                                    className="w-full p-1 text-right bg-white border border-slate-300 rounded focus:border-[#0f2942] outline-none text-xs font-bold"
                                   />
                                 </td>
 
@@ -1311,7 +1327,7 @@ export default function Payroll() {
                                       type="number"
                                       value={(rec.customEarnings && rec.customEarnings[ph.name]) ?? 0}
                                       onChange={(e) => updateDraftCustomCell(rec.employeeId, 'earnings', ph.name, e.target.value)}
-                                      className="w-full p-1 text-right bg-white border border-emerald-200 focus:border-emerald-600 outline-none text-xs font-bold text-emerald-800"
+                                      className="w-full p-1 text-right bg-white border border-emerald-200 rounded focus:border-emerald-600 outline-none text-xs font-bold text-emerald-800"
                                     />
                                   </td>
                                 ))}
@@ -1322,7 +1338,7 @@ export default function Payroll() {
                                     type="number"
                                     value={rec.deductions.pf}
                                     onChange={(e) => updateDraftCell(rec.employeeId, 'deductions', 'pf', e.target.value)}
-                                    className="w-full p-1 text-right bg-white border border-slate-300 focus:border-rose-700 outline-none text-xs font-bold text-rose-700"
+                                    className="w-full p-1 text-right bg-white border border-slate-300 rounded focus:border-rose-700 outline-none text-xs font-bold text-rose-700"
                                   />
                                 </td>
 
@@ -1332,7 +1348,7 @@ export default function Payroll() {
                                     type="number"
                                     value={rec.deductions.pt}
                                     onChange={(e) => updateDraftCell(rec.employeeId, 'deductions', 'pt', e.target.value)}
-                                    className="w-full p-1 text-right bg-white border border-slate-300 focus:border-rose-700 outline-none text-xs font-bold text-rose-700"
+                                    className="w-full p-1 text-right bg-white border border-slate-300 rounded focus:border-rose-700 outline-none text-xs font-bold text-rose-700"
                                   />
                                 </td>
 
@@ -1343,13 +1359,13 @@ export default function Payroll() {
                                       type="number"
                                       value={(rec.customDeductions && rec.customDeductions[ph.name]) ?? 0}
                                       onChange={(e) => updateDraftCustomCell(rec.employeeId, 'deductions', ph.name, e.target.value)}
-                                      className="w-full p-1 text-right bg-white border border-rose-200 focus:border-rose-600 outline-none text-xs font-bold text-rose-700"
+                                      className="w-full p-1 text-right bg-white border border-rose-200 rounded focus:border-rose-600 outline-none text-xs font-bold text-rose-700"
                                     />
                                   </td>
                                 ))}
 
                                 {/* Dynamic row net take-home */}
-                                <td className="p-2 text-right font-black text-[#146e85] text-xs">
+                                <td className="p-2 text-right font-black text-[#0f2942] text-xs tabular-nums">
                                   {formatCurrency(rec.netPay)}
                                   <div className="text-[8px] text-slate-400 tracking-tighter">
                                     {rec.earnings.total} - {rec.deductions.total}
@@ -1365,59 +1381,59 @@ export default function Payroll() {
 
                   {/* History & Generated Slip List */}
                   <div className="space-y-4">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#004d5a] flex items-center gap-1.5 border-b border-slate-200 pb-1.5">
+                    <div className="bg-[#0f2942] px-4 py-2.5 rounded-xl flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-300 shadow-xs">
                       <Grid2X2 size={15} />
-                      Posted Payroll Registers / Closed Wage Slips
-                    </h3>
+                      <span>Posted Payroll Registers / Closed Wage Slips</span>
+                    </div>
 
                     {payruns.length === 0 ? (
-                      <div className="bg-white border border-slate-200 p-8 text-center text-sans text-slate-500 text-xs shadow-sm">
+                      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sans text-slate-500 text-xs shadow-xs">
                         No salary runs registered or posted yet. Modify active cells above and click "Post Wage Run Voucher" to save entries.
                       </div>
                     ) : (
                       payruns.map(run => (
-                        <div key={run.id} className="bg-white border border-slate-200 p-3 shadow-sm space-y-3">
-                          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                            <div>
-                              <span className="bg-[#ffeb3b] text-slate-900 border border-[#fdd835] text-[10px] font-bold px-2 py-0.5 uppercase tracking-wide">
+                        <div key={run.id} className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs space-y-3">
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                            <div className="flex items-center gap-2">
+                              <span className="bg-amber-400 text-slate-950 text-[10px] font-extrabold px-2.5 py-0.5 rounded-md uppercase tracking-wide">
                                 Wage Voucher Log
                               </span>
-                              <span className="ml-2 font-bold text-xs">{formatMonthYearLabel(run.month)}</span>
+                              <span className="font-bold text-xs text-[#0f2942]">{formatMonthYearLabel(run.month)}</span>
                             </div>
                             <span className="text-[10px] text-slate-400 font-mono">Created: {new Date(run.createdAt || '').toLocaleDateString()}</span>
                           </div>
 
                           <p className="text-[11px] text-slate-600 font-sans italic">
-                            " {run.notes || 'Monthly Salary Distribution Run'} "
+                            "{run.notes || 'Monthly Salary Distribution Run'}"
                           </p>
 
-                          <div className="bg-slate-50 border border-slate-200 overflow-hidden">
+                          <div className="bg-slate-50 border border-slate-200 rounded-lg overflow-hidden">
                             <table className="w-full text-left">
                               <thead>
-                                <tr className="bg-slate-100 text-[9px] uppercase font-bold text-slate-500 border-b border-slate-200">
-                                  <th className="p-2">Emp Code</th>
-                                  <th className="p-2">Name</th>
-                                  <th className="p-2 text-right">Earnings</th>
-                                  <th className="p-2 text-right">Deductions</th>
-                                  <th className="p-2 text-right">Net Wages</th>
-                                  <th className="p-2 text-center">Payslip</th>
+                                <tr className="bg-[#0f2942] text-[9px] uppercase font-bold text-amber-300">
+                                  <th className="p-2.5">Emp Code</th>
+                                  <th className="p-2.5">Name</th>
+                                  <th className="p-2.5 text-right">Earnings</th>
+                                  <th className="p-2.5 text-right">Deductions</th>
+                                  <th className="p-2.5 text-right">Net Wages</th>
+                                  <th className="p-2.5 text-center">Payslip</th>
                                 </tr>
                               </thead>
-                              <tbody className="text-[11px] font-mono">
+                              <tbody className="text-[11px] font-mono divide-y divide-slate-200/70 bg-white">
                                 {run.records.map(rec => (
-                                  <tr key={rec.employeeId} className="border-b border-slate-200/60 hover:bg-white">
-                                    <td className="p-2 font-bold uppercase">{rec.employeeCode}</td>
-                                    <td className="p-2 font-sans">{rec.name}</td>
-                                    <td className="p-2 text-right font-bold text-slate-600">{formatCurrency(rec.earnings.total)}</td>
-                                    <td className="p-2 text-right font-bold text-rose-600">{formatCurrency(rec.deductions.total)}</td>
-                                    <td className="p-2 text-right font-bold text-[#146e85]">{formatCurrency(rec.netPay)}</td>
-                                    <td className="p-2 text-center">
+                                  <tr key={rec.employeeId} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
+                                    <td className="p-2.5 font-bold uppercase text-[#0f2942]">{rec.employeeCode}</td>
+                                    <td className="p-2.5 font-sans font-semibold text-slate-800">{rec.name}</td>
+                                    <td className="p-2.5 text-right font-bold text-slate-600 tabular-nums">{formatCurrency(rec.earnings.total)}</td>
+                                    <td className="p-2.5 text-right font-bold text-rose-600 tabular-nums">{formatCurrency(rec.deductions.total)}</td>
+                                    <td className="p-2.5 text-right font-bold text-[#0f2942] tabular-nums">{formatCurrency(rec.netPay)}</td>
+                                    <td className="p-2.5 text-center">
                                       <button
                                         onClick={() => {
                                           setSelectedPayslip(rec);
                                           setPayslipRunMonth(run.month);
                                         }}
-                                        className="bg-white hover:bg-[#146e85] hover:text-white text-[#146e85] border border-[#146e85] px-2 py-0.5 rounded text-[9px] font-bold uppercase transition"
+                                        className="bg-blue-50 hover:bg-[#0f2942] hover:text-amber-300 text-[#0f2942] border border-blue-200 px-2.5 py-1 rounded-lg text-[9px] font-bold uppercase transition cursor-pointer"
                                       >
                                         Open Slip
                                       </button>
@@ -1440,89 +1456,93 @@ export default function Payroll() {
 
       {/* MODAL 1: ADD / ALTER EMPLOYEE */}
       {showEmployeeForm && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 no-print">
-          <div className="bg-white border-2 border-[#146e85] shadow-2xl max-w-lg w-full overflow-hidden">
-            <div className="bg-[#146e85] text-white p-3.5 flex items-center justify-between">
-              <span className="text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 no-print">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-lg w-full overflow-hidden">
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-3.5 flex items-center justify-between">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-2">
                 <UserPlus size={15} />
                 {editingEmployee ? 'Alter Employee Wages Profile (Alter)' : 'Create Employee Wages Profile (Create)'}
               </span>
-              <button onClick={resetFormState} className="text-white hover:text-[#ffcb2b]">
-                <X size={15} />
+              <button
+                onClick={resetFormState}
+                className="inline-flex items-center gap-1 px-2 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded-md text-[11px] font-bold text-white cursor-pointer"
+              >
+                <X size={13} />
+                <span>Esc</span>
               </button>
             </div>
 
-            <form onSubmit={handleEmployeeSubmit} className="p-4 space-y-4 text-xs">
+            <form onSubmit={handleEmployeeSubmit} className="p-5 space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 {/* ID & Name */}
                 <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">Employee ID / Code *</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Employee ID / Code *</label>
                   <input
                     type="text"
                     placeholder="e.g. EMP-001"
                     value={empCode}
                     onChange={(e) => setEmpCode(e.target.value)}
-                    className="w-full px-2 py-1.5 border border-slate-300 font-bold outline-none focus:border-[#146e85] uppercase"
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-bold outline-none focus:border-[#0f2942] uppercase"
                     disabled={!!editingEmployee}
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">Employee Name *</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Employee Name *</label>
                   <input
                     type="text"
                     placeholder="Full Human Name"
                     value={empName}
                     onChange={(e) => setEmpName(e.target.value)}
-                    className="w-full px-2 py-1.5 border border-slate-300 font-bold outline-none focus:border-[#146e85]"
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-bold outline-none focus:border-[#0f2942]"
                   />
                 </div>
 
                 {/* Designation & Department */}
                 <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">Designation</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Designation</label>
                   <input
                     type="text"
                     placeholder="e.g. Accounts Executive"
                     value={empDesignation}
                     onChange={(e) => setEmpDesignation(e.target.value)}
-                    className="w-full px-2 py-1.5 border border-slate-300 outline-none focus:border-[#146e85]"
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg outline-none focus:border-[#0f2942]"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">Department</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Department</label>
                   <input
                     type="text"
                     placeholder="e.g. Finance &amp; Admin"
                     value={empDepartment}
                     onChange={(e) => setEmpDepartment(e.target.value)}
-                    className="w-full px-2 py-1.5 border border-slate-300 outline-none focus:border-[#146e85]"
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg outline-none focus:border-[#0f2942]"
                   />
                 </div>
 
                 {/* Join Date & Salary */}
                 <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">Date of Joining</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Date of Joining</label>
                   <input
                     type="date"
                     value={empDateOfJoining}
                     onChange={(e) => setEmpDateOfJoining(e.target.value)}
-                    className="w-full px-2 py-1 border border-slate-300 outline-none focus:border-[#146e85]"
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg outline-none focus:border-[#0f2942]"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">Monthly Basic Wages *</label>
+                  <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Monthly Basic Wages *</label>
                   <input
                     type="number"
                     value={empBasicPay}
                     onChange={(e) => setEmpBasicPay(Number(e.target.value))}
-                    className="w-full px-2 py-1.5 border border-slate-300 font-bold outline-none focus:border-[#146e85]"
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-bold outline-none focus:border-[#0f2942]"
                   />
                 </div>
               </div>
 
               {/* Bank Details Block */}
-              <div className="bg-slate-50 p-3 border border-slate-200 rounded grid grid-cols-3 gap-2">
-                <div className="col-span-3 font-semibold text-[10px] uppercase text-[#146e85] border-b pb-0.5 mb-1 flex items-center gap-1.5">
+              <div className="bg-slate-50 p-3.5 border border-slate-200 rounded-xl grid grid-cols-3 gap-2.5">
+                <div className="col-span-3 font-bold text-[10px] uppercase text-[#0f2942] border-b border-slate-200 pb-1 mb-0.5 flex items-center gap-1.5">
                   <Building size={12} />
                   Bank &amp; Institutional details
                 </div>
@@ -1533,7 +1553,7 @@ export default function Payroll() {
                     placeholder="e.g. ICICI Bank"
                     value={empBankName}
                     onChange={(e) => setEmpBankName(e.target.value)}
-                    className="w-full px-2 py-1 border border-slate-200 outline-none bg-white focus:border-slate-400"
+                    className="w-full px-2 py-1.5 border border-slate-300 rounded-lg outline-none bg-white focus:border-[#0f2942]"
                   />
                 </div>
                 <div>
@@ -1543,7 +1563,7 @@ export default function Payroll() {
                     placeholder="Account digit string"
                     value={empBankAccount}
                     onChange={(e) => setEmpBankAccount(e.target.value)}
-                    className="w-full px-2 py-1 border border-slate-200 outline-none bg-white focus:border-slate-400"
+                    className="w-full px-2 py-1.5 border border-slate-300 rounded-lg outline-none bg-white focus:border-[#0f2942]"
                   />
                 </div>
                 <div>
@@ -1553,22 +1573,22 @@ export default function Payroll() {
                     placeholder="UAN digit string"
                     value={empPfNumber}
                     onChange={(e) => setEmpPfNumber(e.target.value)}
-                    className="w-full px-2 py-1 border border-slate-200 outline-none bg-white focus:border-slate-400"
+                    className="w-full px-2 py-1.5 border border-slate-300 rounded-lg outline-none bg-white focus:border-[#0f2942]"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end space-x-2 pt-3 border-t border-slate-100">
+              <div className="flex justify-end space-x-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={resetFormState}
-                  className="px-4 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 uppercase font-bold"
+                  className="px-4 py-2 border border-slate-300 rounded-lg hover:bg-slate-100 text-slate-700 uppercase font-bold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="bg-[#146e85] hover:bg-[#0f5466] text-white px-5 py-1.5 uppercase font-bold"
+                  className="bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-5 py-2 rounded-lg uppercase font-extrabold cursor-pointer"
                 >
                   {editingEmployee ? 'Apply Alter' : 'Create Record'}
                 </button>
@@ -1580,28 +1600,28 @@ export default function Payroll() {
 
       {/* MODAL 2: BEAUTIFUL PRINT-FRIENDLY PAYSLIP */}
       {selectedPayslip && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div id="payslip-print-area" className="bg-white border-4 border-double border-slate-800 shadow-2xl max-w-4xl w-full p-6 space-y-4 my-8 relative printable-payslip">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 overflow-y-auto print:p-0 print:bg-white">
+          <div id="payslip-print-area" className="bg-white border border-slate-200 rounded-xl print:rounded-none print:border-2 print:border-slate-800 shadow-2xl max-w-4xl w-full p-6 space-y-4 my-8 relative printable-payslip">
             
             {/* Close / Action bar - visible on screen but strictly high focus no-print */}
             <div className="absolute top-4 right-4 flex items-center gap-2 no-print">
               <button
                 onClick={handleDownloadPDF}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-bold uppercase flex items-center gap-1.5 shadow transition"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold uppercase flex items-center gap-1.5 shadow-xs transition cursor-pointer"
               >
                 <Download size={13} />
                 Download PDF
               </button>
               <button
                 onClick={handlePrint}
-                className="bg-[#146e85] hover:bg-[#0f5466] text-white px-3 py-1.5 text-xs font-bold uppercase flex items-center gap-1.5 shadow transition"
+                className="bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase flex items-center gap-1.5 shadow-xs transition cursor-pointer"
               >
                 <Printer size={13} />
                 Print Pay Slip
               </button>
               <button
                 onClick={() => setSelectedPayslip(null)}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 p-1.5 rounded-sm transition"
+                className="bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 p-1.5 rounded-lg transition cursor-pointer"
               >
                 <X size={15} />
               </button>
@@ -1612,12 +1632,12 @@ export default function Payroll() {
               <div className="flex items-start justify-between gap-4">
                 <div className="flex items-start gap-4 text-left">
                   {activeCompany?.logoUrl && (
-                    <div className="w-20 h-20 border border-slate-200 rounded overflow-hidden flex-shrink-0 bg-white shadow-sm flex items-center justify-center p-0.5">
+                    <div className="w-20 h-20 border border-slate-200 rounded-lg overflow-hidden flex-shrink-0 bg-white shadow-xs flex items-center justify-center p-0.5">
                       <img src={activeCompany.logoUrl} alt="Logo" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
                     </div>
                   )}
                   <div>
-                    <h2 className="text-[#146e85] font-black text-lg uppercase tracking-wider">{activeCompany?.name}</h2>
+                    <h2 className="text-[#0f2942] print:text-black font-black text-lg uppercase tracking-wider">{activeCompany?.name}</h2>
                     <p className="text-[10px] text-slate-500 font-sans mt-0.5 max-w-xl">{activeCompany?.address || 'Corporate Headquarters branch'}</p>
                     <div className="flex gap-4 mt-1">
                       {activeCompany?.phone && <span className="text-[9px] text-slate-400 font-sans">Phone: {activeCompany.phone}</span>}
@@ -1726,7 +1746,7 @@ export default function Payroll() {
                     </div>
                   ))}
                 </div>
-                <div className="grid grid-cols-3 bg-slate-50 p-2 font-bold border-t border-slate-300 text-xs text-[#002f3c]">
+                <div className="grid grid-cols-3 bg-slate-50 p-2 font-bold border-t border-slate-300 text-xs text-[#0f2942] print:text-black">
                   <span className="col-span-2 uppercase">Gross Earnings</span>
                   <span className="text-right">{formatCurrency(selectedPayslip.earnings.total)}</span>
                 </div>
@@ -1754,7 +1774,7 @@ export default function Payroll() {
                     </div>
                   ))}
                 </div>
-                <div className="grid grid-cols-3 bg-slate-50 p-2 font-bold border-t border-slate-300 text-xs text-[#002f3c]">
+                <div className="grid grid-cols-3 bg-slate-50 p-2 font-bold border-t border-slate-300 text-xs text-[#0f2942] print:text-black">
                   <span className="col-span-2 uppercase">Total Deductions</span>
                   <span className="text-right text-rose-700">{formatCurrency(selectedPayslip.deductions.total)}</span>
                 </div>
@@ -1762,12 +1782,12 @@ export default function Payroll() {
             </div>
 
             {/* Net Amount Summary */}
-            <div className="bg-[#146e85]/10 p-4 border border-[#146e85]/20 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="bg-blue-50/70 print:bg-slate-50 p-4 rounded-xl print:rounded-none border border-blue-200 print:border-slate-400 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div>
                 <div className="text-[10px] uppercase font-bold text-slate-500">Net Take-Home Salary (Wages)</div>
-                <div className="text-lg font-black text-[#146e85] shrink-0">{formatCurrency(selectedPayslip.netPay)}</div>
+                <div className="text-lg font-black text-[#0f2942] print:text-black shrink-0">{formatCurrency(selectedPayslip.netPay)}</div>
               </div>
-              <div className="text-right sm:text-right font-sans text-[11px] text-slate-600 font-semibold italic text-sans max-w-md uppercase">
+              <div className="text-right sm:text-right font-sans text-[11px] text-slate-600 font-semibold italic max-w-md uppercase">
                 {convertNumberToWords(selectedPayslip.netPay)}
               </div>
             </div>
@@ -1789,202 +1809,205 @@ export default function Payroll() {
       {/* MODAL 3: CUSTOM PAY HEADS MASTER */}
       {showPayHeadsModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 overflow-y-auto">
-          <div className="bg-white border-4 border-double border-slate-800 shadow-2xl max-w-4xl w-full p-6 space-y-4 my-8 relative">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-4xl w-full my-8 overflow-hidden">
             
-            {/* Close button */}
-            <button
-              onClick={() => {
-                setShowPayHeadsModal(false);
-                setEditingPayHead(null);
-                setPayHeadName('');
-                setPayHeadDefaultValue(0);
-              }}
-              className="absolute top-4 right-4 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 p-1.5 rounded-sm"
-            >
-              <X size={15} />
-            </button>
-
-            {/* Header */}
-            <div className="border-b border-slate-200 pb-2 flex items-center gap-2">
-              <span className="bg-[#ffcb2b] text-slate-900 border border-[#e4b31a] text-xs font-black px-2.5 py-0.5 uppercase tracking-wide">
-                ERP Master
-              </span>
-              <h3 className="text-sm font-black uppercase text-slate-800">
-                Custom Pay Heads Master Configuration
-              </h3>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
-              {/* Part 1: Form to Add/Edit */}
-              <form onSubmit={handlePayHeadSubmit} className="space-y-4 border-r border-slate-100 pr-0 md:pr-6">
-                <div className="bg-slate-50 border border-slate-200 p-3 rounded font-sans text-xs space-y-3">
-                  <div className="text-[10px] font-black uppercase text-[#146e85] border-b border-slate-200 pb-1">
-                    {editingPayHead ? "Alter Pay Head Definition" : "Create New Custom Pay Head"}
-                  </div>
-
-                  {/* Name */}
-                  <div>
-                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">Pay Head Name (Unique)</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Travel Allowance, Bonus, EPF-Voluntary"
-                      value={payHeadName}
-                      onChange={(e) => setPayHeadName(e.target.value)}
-                      className="w-full px-2 py-1.5 border border-slate-300 font-bold outline-none focus:border-[#146e85] uppercase text-xs"
-                    />
-                  </div>
-
-                  {/* Type */}
-                  <div>
-                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">Pay Head Type</label>
-                    <select
-                      value={payHeadType}
-                      onChange={(e) => setPayHeadType(e.target.value as 'earning' | 'deduction')}
-                      className="w-full px-2 py-1.5 bg-white border border-slate-300 outline-none focus:border-[#146e85] text-xs font-semibold"
-                    >
-                      <option value="earning">Earning for Employees (Increases Salary)</option>
-                      <option value="deduction">Deduction for Employees (Decreases Salary)</option>
-                    </select>
-                  </div>
-
-                  {/* Calculation Type */}
-                  <div>
-                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">Calculation Basis</label>
-                    <select
-                      value={payHeadCalcType}
-                      onChange={(e) => setPayHeadCalcType(e.target.value as 'flat' | 'percentage')}
-                      className="w-full px-2 py-1.5 bg-white border border-slate-300 outline-none focus:border-[#146e85] text-xs font-semibold"
-                    >
-                      <option value="flat">Flat Amount (Direct Ledger Value)</option>
-                      <option value="percentage">On Earned Basic Percentage (%)</option>
-                    </select>
-                  </div>
-
-                  {/* Default Value */}
-                  <div>
-                    <label className="text-[10px] font-bold uppercase text-slate-500 block mb-0.5">
-                      {payHeadCalcType === 'percentage' ? "Default Percentage rate (%)" : "Default Flat Amount (Rs)"}
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={payHeadDefaultValue}
-                      onChange={(e) => setPayHeadDefaultValue(Number(e.target.value) || 0)}
-                      className="w-full px-2 py-1.5 border border-slate-300 font-bold outline-none focus:border-[#146e85] text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-2 justify-end">
-                  {editingPayHead && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingPayHead(null);
-                        setPayHeadName('');
-                        setPayHeadDefaultValue(0);
-                      }}
-                      className="px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-100 border border-slate-200 uppercase font-bold"
-                    >
-                      Clear Alter
-                    </button>
-                  )}
-                  
-                  <button
-                    type="submit"
-                    className="bg-[#146e85] hover:bg-[#0f5466] text-white px-5 py-1.5 text-xs uppercase font-bold text-center"
-                  >
-                    {editingPayHead ? "Apply Master Alter" : "Register Pay Head"}
-                  </button>
-                </div>
-              </form>
-
-              {/* Part 2: Read List of Current Custom Payheads */}
-              <div className="space-y-3 font-sans">
-                <div className="text-[10px] font-black uppercase text-slate-500 border-b border-slate-200 pb-1 flex items-center justify-between">
-                  <span>Registered Accounts / Ledger Heads ({payHeads.length})</span>
-                  <span className="text-[9px] lowercase text-slate-400 font-normal italic">click to edit or delete</span>
-                </div>
-
-                {payHeads.length === 0 ? (
-                  <div className="text-center p-8 bg-slate-50 text-slate-400 text-xs border border-dashed border-slate-200 rounded">
-                    No custom pay heads configured yet. Fill out the ledger creation form to register allowances or deductions.
-                  </div>
-                ) : (
-                  <div className="max-h-[300px] overflow-y-auto border border-slate-200 divide-y divide-slate-100">
-                    {payHeads.map(ph => (
-                      <div key={ph.id} className="p-3 hover:bg-slate-50 flex items-center justify-between text-xs transition-colors">
-                        <div>
-                          <div className="font-bold text-slate-800 uppercase flex items-center gap-1.5">
-                            {ph.name}
-                            <span className={`text-[8px] font-bold px-1.5 rounded-full ${ph.type === 'earning' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
-                              {ph.type === 'earning' ? 'EARNING' : 'DEDUCTION'}
-                            </span>
-                          </div>
-                          <div className="text-[10px] text-slate-500 mt-1">
-                            Type: {ph.calculationType === 'percentage' ? `${ph.defaultValue}% of Earned Basic` : `Flat ${formatCurrency(ph.defaultValue)}`}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          {deleteConfirmId === ph.id ? (
-                            <div className="flex items-center gap-1 bg-rose-50 border border-rose-200 p-1 rounded">
-                              <span className="text-[9px] text-rose-700 font-bold uppercase mr-1">Confirm?</span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  deletePayHead(ph.id!, ph.name);
-                                  setDeleteConfirmId(null);
-                                }}
-                                className="bg-rose-600 text-white hover:bg-rose-700 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold"
-                              >
-                                Yes
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteConfirmId(null)}
-                                className="bg-slate-200 text-slate-800 hover:bg-slate-300 px-1.5 py-0.5 rounded text-[10px] uppercase font-bold"
-                              >
-                                No
-                              </button>
-                            </div>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingPayHead(ph);
-                                  setPayHeadName(ph.name);
-                                  setPayHeadType(ph.type);
-                                  setPayHeadCalcType(ph.calculationType);
-                                  setPayHeadDefaultValue(ph.defaultValue);
-                                }}
-                                className="bg-sky-50 text-sky-800 hover:bg-sky-100 p-1 rounded border border-sky-200 text-[10px] uppercase font-bold"
-                                title="Edit / Alter Head"
-                              >
-                                Alter
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDeleteConfirmId(ph.id || null)}
-                                className="bg-rose-50 text-rose-800 hover:bg-rose-100 p-1 rounded border border-rose-200 text-[10px] uppercase font-bold"
-                                title="Delete Head"
-                              >
-                                Delete
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+            {/* Navy Gradient Header */}
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="bg-amber-400 text-slate-950 text-[10px] font-extrabold px-2.5 py-0.5 rounded-md uppercase tracking-wide">
+                  Pay Master
+                </span>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                  Custom Pay Heads Master Configuration
+                </h3>
               </div>
+              <button
+                onClick={() => {
+                  setShowPayHeadsModal(false);
+                  setEditingPayHead(null);
+                  setPayHeadName('');
+                  setPayHeadDefaultValue(0);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded-md text-[11px] font-bold text-white cursor-pointer"
+              >
+                <X size={13} />
+                <span>Esc</span>
+              </button>
             </div>
 
-            <div className="border-t border-slate-200 pt-2 text-[10px] text-slate-400 italic">
-              * Active custom pay heads automatically dynamically map columns inside the interactive Wages Calculation Ledger.
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                
+                {/* Part 1: Form to Add/Edit */}
+                <form onSubmit={handlePayHeadSubmit} className="space-y-4 border-r border-slate-100 pr-0 md:pr-6">
+                  <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-xl font-sans text-xs space-y-3">
+                    <div className="text-[10px] font-extrabold uppercase text-[#0f2942] border-b border-slate-200 pb-1">
+                      {editingPayHead ? "Alter Pay Head Definition" : "Create New Custom Pay Head"}
+                    </div>
+
+                    {/* Name */}
+                    <div>
+                      <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Pay Head Name (Unique)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Travel Allowance, Bonus, EPF-Voluntary"
+                        value={payHeadName}
+                        onChange={(e) => setPayHeadName(e.target.value)}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold outline-none focus:border-[#0f2942] uppercase text-xs"
+                      />
+                    </div>
+
+                    {/* Type */}
+                    <div>
+                      <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Pay Head Type</label>
+                      <select
+                        value={payHeadType}
+                        onChange={(e) => setPayHeadType(e.target.value as 'earning' | 'deduction')}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg outline-none focus:border-[#0f2942] text-xs font-semibold"
+                      >
+                        <option value="earning">Earning for Employees (Increases Salary)</option>
+                        <option value="deduction">Deduction for Employees (Decreases Salary)</option>
+                      </select>
+                    </div>
+
+                    {/* Calculation Type */}
+                    <div>
+                      <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">Calculation Basis</label>
+                      <select
+                        value={payHeadCalcType}
+                        onChange={(e) => setPayHeadCalcType(e.target.value as 'flat' | 'percentage')}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg outline-none focus:border-[#0f2942] text-xs font-semibold"
+                      >
+                        <option value="flat">Flat Amount (Direct Ledger Value)</option>
+                        <option value="percentage">On Earned Basic Percentage (%)</option>
+                      </select>
+                    </div>
+
+                    {/* Default Value */}
+                    <div>
+                      <label className="text-[10px] font-bold uppercase text-slate-500 block mb-1">
+                        {payHeadCalcType === 'percentage' ? "Default Percentage rate (%)" : "Default Flat Amount (Rs)"}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={payHeadDefaultValue}
+                        onChange={(e) => setPayHeadDefaultValue(Number(e.target.value) || 0)}
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-bold outline-none focus:border-[#0f2942] text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2 justify-end">
+                    {editingPayHead && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPayHead(null);
+                          setPayHeadName('');
+                          setPayHeadDefaultValue(0);
+                        }}
+                        className="px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-100 border border-slate-300 rounded-lg uppercase font-bold cursor-pointer"
+                      >
+                        Clear Alter
+                      </button>
+                    )}
+                    
+                    <button
+                      type="submit"
+                      className="bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-5 py-2 rounded-lg text-xs uppercase font-extrabold text-center cursor-pointer"
+                    >
+                      {editingPayHead ? "Apply Master Alter" : "Register Pay Head"}
+                    </button>
+                  </div>
+                </form>
+
+                {/* Part 2: Read List of Current Custom Payheads */}
+                <div className="space-y-3 font-sans">
+                  <div className="text-[10px] font-extrabold uppercase text-[#0f2942] border-b border-slate-200 pb-1 flex items-center justify-between">
+                    <span>Registered Accounts / Ledger Heads ({payHeads.length})</span>
+                    <span className="text-[9px] lowercase text-slate-400 font-normal italic">click to edit or delete</span>
+                  </div>
+
+                  {payHeads.length === 0 ? (
+                    <div className="text-center p-8 bg-slate-50 text-slate-400 text-xs border border-dashed border-slate-200 rounded-xl">
+                      No custom pay heads configured yet. Fill out the ledger creation form to register allowances or deductions.
+                    </div>
+                  ) : (
+                    <div className="max-h-[300px] overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-200/80">
+                      {payHeads.map(ph => (
+                        <div key={ph.id} className="p-3 even:bg-slate-50/70 hover:bg-blue-50/60 flex items-center justify-between text-xs transition-colors">
+                          <div>
+                            <div className="font-bold text-[#0f2942] uppercase flex items-center gap-1.5">
+                              {ph.name}
+                              <span className={`text-[9px] font-bold px-2 py-0.5 rounded-md ${ph.type === 'earning' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                                {ph.type === 'earning' ? 'EARNING' : 'DEDUCTION'}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-500 mt-1">
+                              Type: {ph.calculationType === 'percentage' ? `${ph.defaultValue}% of Earned Basic` : `Flat ${formatCurrency(ph.defaultValue)}`}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {deleteConfirmId === ph.id ? (
+                              <div className="flex items-center gap-1 bg-rose-50 border border-rose-200 p-1 rounded-lg">
+                                <span className="text-[9px] text-rose-700 font-bold uppercase mr-1">Confirm?</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    deletePayHead(ph.id!, ph.name);
+                                    setDeleteConfirmId(null);
+                                  }}
+                                  className="bg-rose-600 text-white hover:bg-rose-700 px-2 py-0.5 rounded-md text-[10px] uppercase font-bold cursor-pointer"
+                                >
+                                  Yes
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteConfirmId(null)}
+                                  className="bg-slate-200 text-slate-800 hover:bg-slate-300 px-2 py-0.5 rounded-md text-[10px] uppercase font-bold cursor-pointer"
+                                >
+                                  No
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingPayHead(ph);
+                                    setPayHeadName(ph.name);
+                                    setPayHeadType(ph.type);
+                                    setPayHeadCalcType(ph.calculationType);
+                                    setPayHeadDefaultValue(ph.defaultValue);
+                                  }}
+                                  className="bg-blue-50 text-[#0f2942] hover:bg-blue-100 px-2 py-1 rounded-lg border border-blue-200 text-[10px] uppercase font-bold cursor-pointer"
+                                  title="Edit / Alter Head"
+                                >
+                                  Alter
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteConfirmId(ph.id || null)}
+                                  className="bg-rose-50 text-rose-800 hover:bg-rose-100 px-2 py-1 rounded-lg border border-rose-200 text-[10px] uppercase font-bold cursor-pointer"
+                                  title="Delete Head"
+                                >
+                                  Delete
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="border-t border-slate-200 pt-2.5 text-[10px] text-slate-500 italic">
+                * Active custom pay heads automatically dynamically map columns inside the interactive Wages Calculation Ledger.
+              </div>
             </div>
           </div>
         </div>
@@ -1993,42 +2016,47 @@ export default function Payroll() {
       {/* MODAL 4: IFRAME-SAFE PAYROLL OVERWRITE CONFIRMATION */}
       {showOverwriteConfirm && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
-          <div className="bg-white border-4 border-double border-slate-800 shadow-2xl max-w-md w-full p-6 space-y-4 relative">
-            <button
-              onClick={() => setShowOverwriteConfirm(false)}
-              className="absolute top-4 right-4 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-[#b2bec3] p-1 rounded-sm"
-            >
-              <X size={14} />
-            </button>
-            <div className="border-b border-slate-200 pb-2 flex items-center gap-2">
-              <span className="bg-[#146e85] text-white border border-[#0f5466] text-[9px] font-black px-2 py-0.5 uppercase tracking-wide">
-                Posting Voucher
-              </span>
-              <h3 className="text-xs font-black uppercase text-slate-800">
-                Overwrite Payroll Warning
-              </h3>
-            </div>
-            <p className="text-xs text-slate-600 font-sans leading-relaxed">
-              Payroll for <span className="font-bold text-slate-900">{selectedPayMonth}</span> is already processed and saved in the ledger. 
-              Are you sure you want to completely overwrite and recalculate this month's payslips with current draft spreadsheet records?
-            </p>
-            <div className="flex gap-2 justify-end pt-2">
+          <div className="bg-white border border-slate-200 rounded-xl shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] px-5 py-3.5 flex items-center justify-between text-white">
+              <div className="flex items-center gap-2">
+                <span className="bg-amber-400 text-slate-950 text-[10px] font-extrabold px-2 py-0.5 rounded-md uppercase tracking-wide">
+                  Posting Voucher
+                </span>
+                <h3 className="text-xs font-extrabold uppercase text-amber-300">
+                  Overwrite Payroll Warning
+                </h3>
+              </div>
               <button
-                type="button"
                 onClick={() => setShowOverwriteConfirm(false)}
-                className="px-4 py-1.5 text-xs text-slate-800 hover:bg-slate-100 border border-slate-300 uppercase font-bold"
+                className="inline-flex items-center gap-1 px-2 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded-md text-[11px] font-bold text-white cursor-pointer"
               >
-                No, Cancel
+                <X size={13} />
+                <span>Esc</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  executeSavePayroll();
-                }}
-                className="bg-amber-500 hover:bg-amber-600 text-slate-950 px-5 py-1.5 text-xs uppercase font-bold text-center border border-amber-600 rounded-sm"
-              >
-                Yes, Recalculate & Overwrite
-              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-600 font-sans leading-relaxed">
+                Payroll for <span className="font-bold text-[#0f2942]">{selectedPayMonth}</span> is already processed and saved in the ledger. 
+                Are you sure you want to completely overwrite and recalculate this month's payslips with current draft spreadsheet records?
+              </p>
+              <div className="flex gap-2 justify-end pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowOverwriteConfirm(false)}
+                  className="px-4 py-2 text-xs text-slate-700 hover:bg-slate-100 border border-slate-300 rounded-lg uppercase font-bold cursor-pointer"
+                >
+                  No, Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    executeSavePayroll();
+                  }}
+                  className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-5 py-2 rounded-lg text-xs uppercase font-extrabold text-center cursor-pointer"
+                >
+                  Yes, Recalculate &amp; Overwrite
+                </button>
+              </div>
             </div>
           </div>
         </div>

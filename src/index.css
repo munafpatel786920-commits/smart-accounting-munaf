@@ -38,52 +38,6 @@
   }
 }
 
-/* Harmonized accounting workspace background & executive brand palette for legacy views */
-.bg-\[\#fdfcf0\],
-.bg-\[\#fcfaef\],
-.bg-\[\#f5f5dc\],
-.bg-\[\#fcfcf0\],
-.bg-\[\#fafcfd\] {
-  background-color: #eef3f8;
-}
-
-.bg-\[\#004d5a\],
-.bg-\[\#004b36\] {
-  background-color: #0f2942;
-}
-
-.bg-\[\#003c46\],
-.bg-\[\#003828\],
-.bg-\[\#002f3c\] {
-  background-color: #091b2e;
-}
-
-.bg-\[\#146e85\] {
-  background-color: #164e63;
-}
-
-.hover\:bg-\[\#0f5466\]:hover,
-.hover\:bg-\[\#105a6e\]:hover,
-.hover\:bg-\[\#003c46\]:hover {
-  background-color: #13395d;
-}
-
-.bg-\[\#ffeb3b\],
-.bg-\[\#ffcb2b\] {
-  background-color: #f59e0b;
-  color: #091b2e;
-}
-
-.text-\[\#146e85\],
-.text-\[\#004d5a\],
-.text-\[\#004b36\] {
-  color: #0f4c5c;
-}
-
-.text-\[\#002f3c\] {
-  color: #0f2942;
-}
-
 /* Crisp monospace keyboard badges */
 kbd {
   font-family: var(--font-mono);

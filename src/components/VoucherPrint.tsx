@@ -107,7 +107,7 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                   <span className="w-1/5 text-right font-bold">{formatCurrency(item.amount)}</span>
                 </div>
                 {item.discount !== undefined && item.discount > 0 && (
-                  <div className="text-[9px] text-emerald-705 font-bold pl-2">
+                  <div className="text-[9px] text-emerald-700 font-bold pl-2">
                     - Discount {item.discount}% applied
                   </div>
                 )}
@@ -124,7 +124,7 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
             <span>SUB TOTAL:</span>
             <span>{formatCurrency(voucher.amount)}</span>
           </div>
-          {voucher.withTax !== false && (
+          {voucher.withTax !== false && !['Payment', 'Receipt', 'Contra'].includes(voucher.type) && (
             <>
               {voucher.igst !== undefined && voucher.igst > 0 ? (
                 <div className="flex justify-between">
@@ -299,8 +299,8 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
             </p>
           )}
           {voucher.type === 'Manufacturing Journal' && (
-            <div className="mt-2 bg-teal-50 border border-teal-200 px-3 py-1.5 text-xs text-left rounded-sm font-mono shadow-sm">
-              <span className="font-bold text-teal-800 text-[10px] block uppercase tracking-wider">Cost of 1 {products.find(p => p.id === voucher.manufacturedProductId)?.unit || 'Pc'}:</span>
+            <div className="mt-2 bg-blue-50 border border-blue-200 px-3 py-1.5 text-xs text-left rounded-md font-mono shadow-sm">
+              <span className="font-bold text-[#0f2942] text-[10px] block uppercase tracking-wider">Cost of 1 {products.find(p => p.id === voucher.manufacturedProductId)?.unit || 'Pc'}:</span>
               <p className="text-sm font-black text-rose-600 mt-0.5">
                 {formatCurrency((voucher.totalAmount || 0) / (Number(voucher.manufacturedQuantity) || 1))} / {products.find(p => p.id === voucher.manufacturedProductId)?.unit || 'Pc'}
               </p>
@@ -516,7 +516,7 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                 <span>{voucher.mode === 'Double Entry' ? 'Total Amount:' : isStockJournal ? 'Total Transfer Value:' : isPhysicalStock ? 'Total Verified Value:' : 'Sub Total:'}</span>
                 <span>{formatCurrency(voucher.amount)}</span>
               </div>
-              {!isStockJournal && !isPhysicalStock && voucher.mode !== 'Double Entry' && voucher.withTax !== false && (
+              {!isStockJournal && !isPhysicalStock && !['Payment', 'Receipt', 'Contra'].includes(voucher.type) && voucher.mode !== 'Double Entry' && voucher.withTax !== false && (
                 <>
                   {(!voucher.taxType || voucher.taxType === 'GST') && (
                     <>

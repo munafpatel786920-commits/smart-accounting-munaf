@@ -360,10 +360,17 @@ function AppContent() {
 
   if (loading) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-gray-50 font-mono">
-        <div className="flex flex-col items-center space-y-3">
-          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#146e85]"></div>
-          <span className="text-xs uppercase font-bold text-[#146e85] tracking-wider">Loading Smart Accounting...</span>
+      <div className="h-screen w-screen flex items-center justify-center bg-[#e8eef5] font-sans">
+        <div className="bg-white border border-slate-200 rounded-xl shadow-md overflow-hidden w-72">
+          <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] px-4 py-2.5 text-center">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              Smart Accounting
+            </span>
+          </div>
+          <div className="p-6 flex flex-col items-center space-y-3">
+            <div className="animate-spin rounded-full h-9 w-9 border-2 border-slate-200 border-t-[#0f2942]"></div>
+            <span className="text-xs uppercase font-bold text-[#0f2942] tracking-wider">Loading Workspace...</span>
+          </div>
         </div>
       </div>
     );
