@@ -26,10 +26,8 @@ import {
   ArrowUpRight,
   UserPlus,
   PackagePlus,
-  Compass,
   Menu,
   X,
-  PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,
   Layers,
@@ -47,7 +45,7 @@ import {
 } from 'lucide-react';
 import { useCompany } from '../contexts/CompanyContext';
 import { User } from '../types';
-import { authService } from '../services/dataService';
+import { authService, isDemoMode } from '../services/dataService';
 import { getCountryTaxInfo } from '../constants';
 import { useFullscreen } from '../lib/useFullscreen';
 import { useTheme } from '../lib/useTheme';
@@ -74,14 +72,6 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { isFullscreen, toggleFullscreen } = useFullscreen();
   const { isDark, toggleTheme } = useTheme();
-  const [layoutMode, setLayoutMode] = useState<'classic' | 'sidebar'>(() => {
-    try {
-      const saved = localStorage.getItem('smartAccounting_layoutMode');
-      return saved === 'sidebar' ? 'sidebar' : 'classic';
-    } catch {
-      return 'classic';
-    }
-  });
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('smartAccounting_sidebarCollapsed') === 'true';
@@ -89,14 +79,6 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       return false;
     }
   });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('smartAccounting_layoutMode', layoutMode);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [layoutMode]);
 
   useEffect(() => {
     try {
@@ -134,7 +116,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       }
       if (e.altKey && e.key.toLowerCase() === 'm') {
         e.preventDefault();
-        navigate('/');
+        navigate('/dashboard');
       }
       if (e.altKey && e.key === 'F11') {
         e.preventDefault();
@@ -162,7 +144,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         if (isGoToOpen || isCalculatorOpen || isShortcutsHelpOpen) {
           return;
         }
-        if (location.pathname === '/' || location.pathname === '/gateway') {
+        if (location.pathname === '/' || location.pathname === '/dashboard') {
           return;
         }
         if (document.querySelector('[data-global-modal="true"], [data-easy-picker-dropdown="true"], .fixed.inset-0')) {
@@ -192,20 +174,11 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   };
 
   const isActiveRoute = (path: string) => {
-    if (path === '/') {
-      return location.pathname === '/' || location.pathname === '/gateway';
+    if (path === '/dashboard') {
+      return location.pathname === '/' || location.pathname === '/dashboard';
     }
     return location.pathname === path || location.pathname.startsWith(`${path}/`);
   };
-
-  const topNavLinks = [
-    { path: '/', label: 'Classic Menu', icon: Compass },
-    { path: '/vouchers', label: t('vouchers', 'Vouchers'), icon: FileText },
-    { path: '/ledgers', label: t('ledgers', 'Ledgers'), icon: BookOpen },
-    { path: '/inventory', label: t('inventory', 'Inventory'), icon: Package },
-    { path: '/reports', label: t('reports', 'Reports'), icon: BarChart3 },
-    { path: '/dashboard', label: t('dashboard', 'Dashboard'), icon: LayoutGrid },
-  ];
 
   const sidebarSections: {
     title: string;
@@ -215,7 +188,6 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       title: 'Overview',
       items: [
         { path: '/dashboard', label: t('dashboard', 'Dashboard'), icon: LayoutGrid },
-        { path: '/', label: 'Classic Menu', icon: Compass },
       ]
     },
     {
@@ -335,9 +307,9 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         {/* Zone 1: Brand + Company Switcher */}
         <div className="flex items-center gap-3 min-w-0 shrink-0">
           <Link
-            to="/"
+            to="/dashboard"
             className="flex items-center gap-2.5 whitespace-nowrap shrink-0 group"
-            title="Go to Gateway of Smart Accounting (Alt+M)"
+            title="Go to Dashboard (Alt+M)"
           >
             <img
               src="/assets/aistudio/global_software_square.png"
@@ -452,72 +424,20 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
           </div>
         </div>
 
-        {/* Zone 2: Classic Single-Line Top Navigation Links (Classic Mode on Desktop) */}
-        {layoutMode === 'classic' ? (
-          <nav className="hidden lg:flex items-center gap-1 min-w-0">
-            {topNavLinks.map((item) => {
-              const active = isActiveRoute(item.path);
-              return (
-                <button
-                  key={item.path}
-                  type="button"
-                  onClick={() => navigate(item.path)}
-                  className={`px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border-b-2 ${
-                    active
-                      ? 'text-amber-300 border-amber-300'
-                      : 'text-sky-100 border-transparent hover:text-white hover:border-white/40'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-        ) : (
-          <div className="hidden lg:flex items-center">
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed(prev => !prev)}
-              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 border border-white/15 transition-colors cursor-pointer"
-              title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
-            >
-              {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-            </button>
-          </div>
-        )}
-
-        {/* Zone 3: Layout Switcher, Quick Entry, Go To Search, Utilities & Logout */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Classic Menu vs Sidebar Mode Toggle */}
-          <div
-            className="hidden sm:flex items-center bg-white/10 border border-white/15 rounded-lg p-0.5 shrink-0"
-            title="Switch between Classic Menu and Sidebar style"
+        {/* Zone 2: Sidebar Collapse Toggle on Desktop */}
+        <div className="hidden lg:flex items-center">
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(prev => !prev)}
+            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 border border-white/15 transition-colors cursor-pointer"
+            title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
           >
-            <button
-              type="button"
-              onClick={() => setLayoutMode('classic')}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                layoutMode === 'classic'
-                  ? 'bg-amber-400 text-slate-950 shadow-2xs'
-                  : 'text-sky-100 hover:text-white'
-              }`}
-            >
-              <Compass size={12} />
-              <span className="hidden md:inline">Classic</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setLayoutMode('sidebar')}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                layoutMode === 'sidebar'
-                  ? 'bg-amber-400 text-slate-950 shadow-2xs'
-                  : 'text-sky-100 hover:text-white'
-              }`}
-            >
-              <PanelLeft size={12} />
-              <span className="hidden md:inline">Sidebar</span>
-            </button>
-          </div>
+            {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+          </button>
+        </div>
+
+        {/* Zone 3: Quick Entry, Go To Search, Utilities & Logout */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
 
           {/* 1-Click Quick Entry Dropdown */}
           <div className="relative">
@@ -658,6 +578,19 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
             </select>
           </div>
 
+          {isDemoMode() && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 text-[11px] font-bold border border-amber-400/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Demo Mode active (1st & 2nd of every month only). Click to activate full license."
+            >
+              <span>DEMO MODE</span>
+              <span className="text-white/50">·</span>
+              <span className="underline">Activate</span>
+            </button>
+          )}
+
           {onReturnToSuperAdmin && (
             <button
               type="button"
@@ -692,161 +625,33 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         </div>
       </header>
 
-      {/* Mobile Navigation Drawer / Dropdown (< lg) */}
+      {/* Mobile Navigation Drawer (< lg) */}
       {mobileNavOpen && (
-        layoutMode === 'sidebar' ? (
-          <div className="lg:hidden fixed inset-0 z-50 flex no-print">
-            <div
-              className="fixed inset-0 bg-slate-900/50 backdrop-blur-2xs"
-              onClick={() => setMobileNavOpen(false)}
-            />
-            <aside className="relative w-68 max-w-[85vw] h-full bg-gradient-to-b from-[#0b1f35] via-[#0f2942] to-[#0a1c2e] text-white border-r border-amber-400/20 flex flex-col shadow-2xl z-10">
-              <div className="px-4 h-14 border-b border-white/10 flex items-center justify-between shrink-0">
-                <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                  Navigation Menu
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMobileNavOpen(false)}
-                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <div className="px-3 py-2 border-b border-white/10 flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLayoutMode('classic');
-                    setMobileNavOpen(false);
-                  }}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold bg-white/10 text-sky-100 hover:bg-white/20 cursor-pointer"
-                >
-                  <Compass size={13} />
-                  <span>Classic</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLayoutMode('sidebar')}
-                  className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold bg-amber-400 text-slate-950 cursor-pointer"
-                >
-                  <PanelLeft size={13} />
-                  <span>Sidebar</span>
-                </button>
-              </div>
-              <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3 custom-scrollbar">
-                {sidebarSections.map((section) => (
-                  <div key={section.title}>
-                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-amber-300/80">
-                      {section.title}
-                    </div>
-                    <div className="space-y-0.5 mt-0.5">
-                      {section.items.map((item) => {
-                        const active = isSidebarItemActive(item);
-                        const Icon = item.icon;
-                        return (
-                          <button
-                            key={item.path}
-                            type="button"
-                            onClick={() => {
-                              navigate(item.path);
-                              setMobileNavOpen(false);
-                            }}
-                            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
-                                : 'text-sky-100 hover:bg-white/10 hover:text-white'
-                            }`}
-                          >
-                            <Icon size={15} className="shrink-0" />
-                            <span className="truncate">{item.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </nav>
-            </aside>
-          </div>
-        ) : (
-          <div className="lg:hidden bg-[#0f2942] text-white border-b border-white/15 px-3 py-2.5 space-y-2 z-20 no-print">
-            <div className="flex items-center gap-1.5 pb-1 border-b border-white/10">
+        <div className="lg:hidden fixed inset-0 z-50 flex no-print">
+          <div
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-2xs"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative w-68 max-w-[85vw] h-full bg-gradient-to-b from-[#0b1f35] via-[#0f2942] to-[#0a1c2e] text-white border-r border-amber-400/20 flex flex-col shadow-2xl z-10">
+            <div className="px-4 h-14 border-b border-white/10 flex items-center justify-between shrink-0">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                Navigation Menu
+              </span>
               <button
                 type="button"
-                onClick={() => setLayoutMode('classic')}
-                className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold bg-amber-400 text-slate-950 cursor-pointer"
+                onClick={() => setMobileNavOpen(false)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
               >
-                <Compass size={13} />
-                <span>Classic Menu</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setLayoutMode('sidebar')}
-                className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold bg-white/10 text-sky-100 hover:bg-white/20 cursor-pointer"
-              >
-                <PanelLeft size={13} />
-                <span>Sidebar View</span>
+                <X size={16} />
               </button>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-              {topNavLinks.map((item) => {
-                const active = isActiveRoute(item.path);
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.path}
-                    type="button"
-                    onClick={() => navigate(item.path)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-                      active ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-sky-100 hover:bg-white/15'
-                    }`}
-                  >
-                    <Icon size={14} />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => navigate('/company')}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-white/10 text-sky-100 hover:bg-white/15 cursor-pointer"
-              >
-                <Building2 size={14} />
-                <span>Company</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/settings')}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold bg-white/10 text-sky-100 hover:bg-white/15 cursor-pointer"
-              >
-                <Settings size={14} />
-                <span>Settings</span>
-              </button>
-            </div>
-          </div>
-        )
-      )}
-
-      {/* Workspace Shell (Sidebar + Main Canvas) */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        {layoutMode === 'sidebar' && (
-          <aside
-            className={`hidden lg:flex flex-col shrink-0 bg-gradient-to-b from-[#0b1f35] via-[#0f2942] to-[#091a2d] text-white border-r border-amber-400/20 transition-all duration-200 no-print ${
-              sidebarCollapsed ? 'w-16' : 'w-60'
-            }`}
-          >
-            <nav className="flex-1 min-h-0 overflow-y-auto px-2 py-3 space-y-3 custom-scrollbar">
+            <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3 custom-scrollbar">
               {sidebarSections.map((section) => (
                 <div key={section.title}>
-                  {!sidebarCollapsed ? (
-                    <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-widest text-amber-300/80">
-                      {section.title}
-                    </div>
-                  ) : (
-                    <div className="mx-2 my-1 border-t border-white/10" />
-                  )}
-                  <div className="space-y-0.5">
+                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-amber-300/80">
+                    {section.title}
+                  </div>
+                  <div className="space-y-0.5 mt-0.5">
                     {section.items.map((item) => {
                       const active = isSidebarItemActive(item);
                       const Icon = item.icon;
@@ -854,18 +659,18 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
                         <button
                           key={item.path}
                           type="button"
-                          onClick={() => navigate(item.path)}
-                          title={sidebarCollapsed ? item.label : undefined}
-                          className={`w-full flex items-center ${
-                            sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-2.5 px-3 py-2'
-                          } rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          onClick={() => {
+                            navigate(item.path);
+                            setMobileNavOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                             active
                               ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
-                              : 'text-sky-100/90 hover:bg-white/10 hover:text-white'
+                              : 'text-sky-100 hover:bg-white/10 hover:text-white'
                           }`}
                         >
                           <Icon size={15} className="shrink-0" />
-                          {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                          <span className="truncate">{item.label}</span>
                         </button>
                       );
                     })}
@@ -873,44 +678,79 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
                 </div>
               ))}
             </nav>
-
-            {/* Bottom Sidebar Toggle & Classic Quick Link */}
-            <div className="p-2 border-t border-white/10 shrink-0 space-y-1">
-              {!sidebarCollapsed && (
-                <button
-                  type="button"
-                  onClick={() => setLayoutMode('classic')}
-                  className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-amber-200 transition-colors cursor-pointer"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Compass size={13} />
-                    <span>Switch to Classic</span>
-                  </span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSidebarCollapsed(prev => !prev)}
-                className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-sky-200 text-[11px] font-semibold transition-colors cursor-pointer"
-                title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
-              >
-                {sidebarCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
-                {!sidebarCollapsed && <span>Collapse</span>}
-              </button>
-            </div>
           </aside>
-        )}
+        </div>
+      )}
+
+      {/* Workspace Shell (Sidebar + Main Canvas) */}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <aside
+          className={`hidden lg:flex flex-col shrink-0 bg-gradient-to-b from-[#0b1f35] via-[#0f2942] to-[#091a2d] text-white border-r border-amber-400/20 transition-all duration-200 no-print ${
+            sidebarCollapsed ? 'w-16' : 'w-60'
+          }`}
+        >
+          <nav className="flex-1 min-h-0 overflow-y-auto px-2 py-3 space-y-3 custom-scrollbar">
+            {sidebarSections.map((section) => (
+              <div key={section.title}>
+                {!sidebarCollapsed ? (
+                  <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-widest text-amber-300/80">
+                    {section.title}
+                  </div>
+                ) : (
+                  <div className="mx-2 my-1 border-t border-white/10" />
+                )}
+                <div className="space-y-0.5">
+                  {section.items.map((item) => {
+                    const active = isSidebarItemActive(item);
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.path}
+                        type="button"
+                        onClick={() => navigate(item.path)}
+                        title={sidebarCollapsed ? item.label : undefined}
+                        className={`w-full flex items-center ${
+                          sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-2.5 px-3 py-2'
+                        } rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
+                            : 'text-sky-100/90 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        <Icon size={15} className="shrink-0" />
+                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
+
+          {/* Bottom Sidebar Collapse Toggle */}
+          <div className="p-2 border-t border-white/10 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(prev => !prev)}
+              className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-sky-200 text-[11px] font-semibold transition-colors cursor-pointer"
+              title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
+              {!sidebarCollapsed && <span>Collapse</span>}
+            </button>
+          </div>
+        </aside>
 
         {/* Main Workspace Canvas */}
-        <main className={`flex-1 min-w-0 min-h-0 overflow-y-auto bg-[#e8eef5] ${isActiveRoute('/') ? 'p-3 sm:p-4' : 'p-4 sm:p-5'} print:p-0 print:overflow-visible print:bg-white`}>
+        <main className={`flex-1 min-w-0 min-h-0 overflow-y-auto bg-[#e8eef5] ${isActiveRoute('/dashboard') ? 'p-3 sm:p-4' : 'p-4 sm:p-5'} print:p-0 print:overflow-visible print:bg-white`}>
           <Outlet />
         </main>
       </div>
 
-      {/* Classic Menu Bottom Quick Function Bar */}
+      {/* Bottom Quick Function Bar */}
       <footer className="bg-[#0f2942] text-white py-1.5 px-3 sm:px-5 flex items-center justify-between gap-3 text-[11px] font-mono no-print border-t border-slate-700/60 shrink-0">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {!isActiveRoute('/') && (
+          {!isActiveRoute('/dashboard') && (
             <button
               type="button"
               onClick={goBack}
@@ -922,12 +762,12 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
           )}
           <button
             type="button"
-            onClick={() => navigate('/')}
+            onClick={() => navigate('/dashboard')}
             className={`px-2.5 py-1 rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              isActiveRoute('/') ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white/10 hover:bg-blue-600 text-white'
+              isActiveRoute('/dashboard') ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white/10 hover:bg-blue-600 text-white'
             }`}
           >
-            Alt+M: Classic Menu
+            Alt+M: Dashboard
           </button>
           <button
             type="button"
@@ -990,9 +830,9 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
             {user?.displayName || user?.email?.split('@')[0]}
           </span>
           <span className="text-white/30">·</span>
-          <span className={`inline-flex items-center gap-1 font-semibold ${isOfflineMode ? 'text-amber-300' : 'text-emerald-300'}`}>
-            {isOfflineMode ? <WifiOff size={12} /> : <Wifi size={12} />}
-            <span>{isOfflineMode ? 'Offline' : 'Cloud'}</span>
+          <span className={`inline-flex items-center gap-1 font-semibold ${isDemoMode() ? 'text-amber-300' : isOfflineMode ? 'text-amber-300' : 'text-emerald-300'}`}>
+            {isOfflineMode || isDemoMode() ? <WifiOff size={12} /> : <Wifi size={12} />}
+            <span>{isDemoMode() ? 'Demo Mode (1st & 2nd Dates)' : isOfflineMode ? 'Offline' : 'Cloud'}</span>
           </span>
         </div>
       </footer>

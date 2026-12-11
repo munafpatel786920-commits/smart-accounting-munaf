@@ -41,10 +41,13 @@ declare global {
 }
 
 const LOCAL_STORAGE_SQLITE_KEY = 'smart_accounting_sqlite_db_v1';
+const LOCAL_STORAGE_JSON_KEY = 'smart_accounting_local_json_v1';
 const LOCAL_STORAGE_USER_KEY = 'smart_accounting_local_auth_user';
 
 export class LocalSqliteService implements IDataService {
   private db: Database | null = null;
+  private jsonStore: Record<string, Record<string, any>> = {};
+  private useJsonFallback = false;
   private isInitialized = false;
   private initPromise: Promise<void> | null = null;
   private listeners: Map<string, Set<(docs: any[]) => void>> = new Map();
@@ -92,11 +95,53 @@ export class LocalSqliteService implements IDataService {
     return typeof window !== 'undefined' && !!window.electronAPI?.isElectron;
   }
 
+  private loadJsonStore() {
+    try {
+      const saved = localStorage.getItem(LOCAL_STORAGE_JSON_KEY);
+      if (saved) {
+        this.jsonStore = JSON.parse(saved);
+      } else {
+        this.jsonStore = {};
+      }
+    } catch {
+      this.jsonStore = {};
+    }
+  }
+
+  private saveJsonStore() {
+    try {
+      localStorage.setItem(LOCAL_STORAGE_JSON_KEY, JSON.stringify(this.jsonStore));
+    } catch (e) {
+      console.warn('Failed to persist local JSON store to localStorage:', e);
+    }
+  }
+
+  private async loadSqlJsEngine() {
+    const wasmPaths = ['/sql-wasm-browser.wasm', './sql-wasm-browser.wasm'];
+    for (const wasmPath of wasmPaths) {
+      try {
+        const res = await fetch(wasmPath);
+        if (res.ok) {
+          const buffer = await res.arrayBuffer();
+          const bytes = new Uint8Array(buffer);
+          if (bytes.length > 4 && bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d) {
+            return await initSqlJs({ wasmBinary: bytes });
+          }
+        }
+      } catch {
+        // Try next path
+      }
+    }
+    return await initSqlJs({
+      locateFile: () => '/sql-wasm-browser.wasm'
+    });
+  }
+
   private async ensureInitialized(): Promise<void> {
     if (this.isElectron()) {
       return;
     }
-    if (this.isInitialized && this.db) {
+    if (this.isInitialized && (this.db || this.useJsonFallback)) {
       return;
     }
     if (this.initPromise) {
@@ -105,9 +150,7 @@ export class LocalSqliteService implements IDataService {
 
     this.initPromise = (async () => {
       try {
-        const SQL = await initSqlJs({
-          locateFile: (file) => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.12.0/${file}`
-        });
+        const SQL = await this.loadSqlJsEngine();
 
         const savedDb = localStorage.getItem(LOCAL_STORAGE_SQLITE_KEY);
         if (savedDb) {
@@ -123,13 +166,13 @@ export class LocalSqliteService implements IDataService {
         }
 
         this.createTablesIfNotExist();
+        this.useJsonFallback = false;
         this.isInitialized = true;
       } catch (err) {
-        console.error('Failed to initialize sql.js in browser:', err);
-        // Create in-memory fallback if sql.js CDN fails
-        const SQL = await initSqlJs({});
-        this.db = new SQL.Database();
-        this.createTablesIfNotExist();
+        console.warn('SQLite WASM unavailable in this browser; using localStorage document engine instead:', err);
+        this.db = null;
+        this.useJsonFallback = true;
+        this.loadJsonStore();
         this.isInitialized = true;
       }
     })();
@@ -393,6 +436,27 @@ export class LocalSqliteService implements IDataService {
         updatedAt TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS stockGroups (
+        id TEXT PRIMARY KEY,
+        name TEXT,
+        parentGroup TEXT,
+        companyId TEXT,
+        createdBy TEXT,
+        createdAt TEXT,
+        raw_json TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS groups (
+        id TEXT PRIMARY KEY,
+        name TEXT,
+        parentGroup TEXT,
+        nature TEXT,
+        companyId TEXT,
+        createdBy TEXT,
+        createdAt TEXT,
+        raw_json TEXT
+      );
+
       CREATE INDEX IF NOT EXISTS idx_ledgers_company ON ledgers(companyId);
       CREATE INDEX IF NOT EXISTS idx_vouchers_company ON vouchers(companyId);
       CREATE INDEX IF NOT EXISTS idx_products_company ON products(companyId);
@@ -400,6 +464,8 @@ export class LocalSqliteService implements IDataService {
       CREATE INDEX IF NOT EXISTS idx_costCenters_company ON costCenters(companyId);
       CREATE INDEX IF NOT EXISTS idx_employees_company ON employees(companyId);
       CREATE INDEX IF NOT EXISTS idx_payruns_company ON payruns(companyId);
+      CREATE INDEX IF NOT EXISTS idx_stockGroups_company ON stockGroups(companyId);
+      CREATE INDEX IF NOT EXISTS idx_groups_company ON groups(companyId);
     `;
 
     this.db.run(schema);
@@ -442,6 +508,39 @@ export class LocalSqliteService implements IDataService {
     }
 
     await this.ensureInitialized();
+
+    if (this.useJsonFallback) {
+      const col = this.jsonStore[collectionName] || {};
+      let docs = Object.values(col) as any[];
+      if (conditions && conditions.length > 0) {
+        docs = docs.filter((item) =>
+          conditions.every((cond) => {
+            const val = item?.[cond.field];
+            if (cond.operator === '==') return val === cond.value;
+            if (cond.operator === '!=') return val !== cond.value;
+            if (cond.operator === '<') return val < cond.value;
+            if (cond.operator === '<=') return val <= cond.value;
+            if (cond.operator === '>') return val > cond.value;
+            if (cond.operator === '>=') return val >= cond.value;
+            return true;
+          })
+        );
+      }
+      if (order) {
+        docs.sort((a, b) => {
+          const av = a?.[order.field] ?? '';
+          const bv = b?.[order.field] ?? '';
+          if (av === bv) return 0;
+          const cmp = av > bv ? 1 : -1;
+          return order.direction === 'desc' ? -cmp : cmp;
+        });
+      }
+      if (limitCount && limitCount > 0) {
+        docs = docs.slice(0, limitCount);
+      }
+      return docs as T[];
+    }
+
     if (!this.db) return [];
 
     let sql = `SELECT * FROM ${collectionName}`;
@@ -564,6 +663,10 @@ export class LocalSqliteService implements IDataService {
     }
 
     await this.ensureInitialized();
+    if (this.useJsonFallback) {
+      const doc = this.jsonStore[collectionName]?.[id];
+      return doc ? (doc as T) : null;
+    }
     if (!this.db) return null;
 
     const keyField = collectionName === 'users' ? 'uid' : 'id';
@@ -621,7 +724,7 @@ export class LocalSqliteService implements IDataService {
     }
 
     await this.ensureInitialized();
-    if (!this.db) throw new Error('Database not initialized');
+    if (!this.db && !this.useJsonFallback) throw new Error('Database not initialized');
 
     const generatedId = (data as any).id || (data as any).uid || `local_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const fullData = { ...(data as any), id: generatedId };
@@ -637,9 +740,20 @@ export class LocalSqliteService implements IDataService {
     }
 
     await this.ensureInitialized();
+    const keyField = collectionName === 'users' ? 'uid' : 'id';
+
+    if (this.useJsonFallback) {
+      if (!this.jsonStore[collectionName]) {
+        this.jsonStore[collectionName] = {};
+      }
+      this.jsonStore[collectionName][id] = { ...data, [keyField]: id, id };
+      this.saveJsonStore();
+      this.notifyCollectionChange(collectionName);
+      return;
+    }
+
     if (!this.db) throw new Error('Database not initialized');
 
-    const keyField = collectionName === 'users' ? 'uid' : 'id';
     const rawJson = JSON.stringify({ ...data, [keyField]: id });
 
     const sql = `INSERT OR REPLACE INTO ${collectionName} (${keyField}, raw_json) VALUES (?, ?)`;
@@ -703,6 +817,14 @@ export class LocalSqliteService implements IDataService {
     }
 
     await this.ensureInitialized();
+    if (this.useJsonFallback) {
+      if (this.jsonStore[collectionName]) {
+        delete this.jsonStore[collectionName][id];
+        this.saveJsonStore();
+        this.notifyCollectionChange(collectionName);
+      }
+      return;
+    }
     if (!this.db) return;
 
     const keyField = collectionName === 'users' ? 'uid' : 'id';
@@ -802,6 +924,22 @@ export class LocalSqliteService implements IDataService {
     }
 
     await this.ensureInitialized();
+    if (this.useJsonFallback) {
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      const hh = String(now.getHours()).padStart(2, '0');
+      const min = String(now.getMinutes()).padStart(2, '0');
+      const filename = `SmartAccounting_Backup_${yyyy}-${mm}-${dd}_${hh}-${min}.json`;
+      const exportPayload: Record<string, any[]> = {};
+      for (const [col, map] of Object.entries(this.jsonStore)) {
+        exportPayload[col] = Object.values(map);
+      }
+      const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
+      const dataUrl = URL.createObjectURL(blob);
+      return { success: true, filename, dataUrl };
+    }
     if (!this.db) {
       return { success: false, filename: '', error: 'SQLite Database not initialized' };
     }
@@ -840,9 +978,11 @@ export class LocalSqliteService implements IDataService {
     }
 
     try {
-      const SQL = await initSqlJs({
-        locateFile: (file) => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.12.0/${file}`
-      });
+      if (typeof backupData === 'object' && !(backupData instanceof Uint8Array)) {
+        return this.importFromFirebase(backupData as Record<string, any[]>);
+      }
+
+      const SQL = await this.loadSqlJsEngine();
 
       if (backupData instanceof Uint8Array) {
         this.db = new SQL.Database(backupData);
@@ -851,12 +991,11 @@ export class LocalSqliteService implements IDataService {
         const binaryString = atob(base64);
         const bytes = Uint8Array.from(binaryString, (c) => c.charCodeAt(0));
         this.db = new SQL.Database(bytes);
-      } else if (typeof backupData === 'object') {
-        return this.importFromFirebase(backupData as Record<string, any[]>);
       } else {
         throw new Error('Unsupported backup format. Please provide a .db binary or JSON backup.');
       }
 
+      this.useJsonFallback = false;
       this.createTablesIfNotExist();
       this.saveToStorage();
 
@@ -878,7 +1017,7 @@ export class LocalSqliteService implements IDataService {
     }
 
     await this.ensureInitialized();
-    if (!this.db) throw new Error('Database not initialized');
+    if (!this.db && !this.useJsonFallback) throw new Error('Database not initialized');
 
     let totalImported = 0;
     const details: Record<string, number> = {};

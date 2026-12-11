@@ -12,7 +12,7 @@ import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useCompany } from '../contexts/CompanyContext';
-import { dataService } from '../services/dataService';
+import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { calculateLedgerBalances } from '../lib/voucherUtils';
 
 export default function Ledgers() {
@@ -256,7 +256,7 @@ export default function Ledgers() {
         const ws = wb.Sheets[wsname];
         const data = XLSX.utils.sheet_to_json(ws) as any[];
 
-        const uid = auth.currentUser?.uid;
+        const uid = auth.currentUser?.uid || authService.getUser()?.uid;
         if (!uid) return;
 
         let successCount = 0;
@@ -292,7 +292,11 @@ export default function Ledgers() {
 
             existingNames.add(trimmedName);
 
-            const docRef = await addDoc(collection(db, 'ledgers'), ledger);
+            if (isDemoMode() || isElectronEnvironment()) {
+              await dataService.addDocument('ledgers', ledger);
+            } else {
+              await addDoc(collection(db, 'ledgers'), ledger);
+            }
             successCount++;
           } catch (err) {
             console.error('Error importing row:', err);
@@ -332,7 +336,7 @@ export default function Ledgers() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const uid = auth.currentUser?.uid;
+      const uid = auth.currentUser?.uid || authService.getUser()?.uid;
       if (!uid || !activeCompany?.id) return;
 
       const trimmedName = formData.name?.trim().toLowerCase();
@@ -363,6 +367,7 @@ export default function Ledgers() {
         bankIfscCode: (formData.bankIfscCode || '').toUpperCase().trim(),
       };
 
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (editingId) {
         const oldLedger = ledgers.find(l => l.id === editingId);
         const openingBalanceDiff = openingMagnitude - (oldLedger?.openingBalance || 0);
@@ -372,15 +377,24 @@ export default function Ledgers() {
           currentBalance: (oldLedger?.currentBalance || 0) + openingBalanceDiff
         };
 
-        await updateDoc(doc(db, 'ledgers', editingId), updatedData);
+        if (useLocalStore) {
+          await dataService.updateDocument('ledgers', editingId, updatedData);
+        } else {
+          await updateDoc(doc(db, 'ledgers', editingId), updatedData);
+        }
       } else {
-        await addDoc(collection(db, 'ledgers'), {
+        const newLedgerPayload = {
           ...normalizedPayload,
           currentBalance: openingMagnitude,
           createdBy: uid,
           companyId: activeCompany.id,
           createdAt: new Date().toISOString()
-        });
+        };
+        if (useLocalStore) {
+          await dataService.addDocument('ledgers', newLedgerPayload);
+        } else {
+          await addDoc(collection(db, 'ledgers'), newLedgerPayload);
+        }
       }
       setIsModalOpen(false);
       setEditingId(null);
@@ -403,7 +417,11 @@ export default function Ledgers() {
 
     setSaving(true);
     try {
-      await deleteDoc(doc(db, 'ledgers', ledger.id));
+      if (isDemoMode() || isElectronEnvironment()) {
+        await dataService.deleteDocument('ledgers', ledger.id);
+      } else {
+        await deleteDoc(doc(db, 'ledgers', ledger.id));
+      }
       toast.success('Ledger deleted successfully');
       setDeletingLedger(null);
     } catch (error: any) {

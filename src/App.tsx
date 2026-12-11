@@ -3,7 +3,6 @@ import { BrowserRouter, HashRouter, Routes, Route, Navigate } from 'react-router
 import { User, Ledger } from './types';
 import { getGroupCategory } from './constants';
 import Layout from './components/Layout';
-import Gateway from './pages/Gateway';
 import MasterSelection from './pages/MasterSelection';
 import Dashboard from './pages/Dashboard';
 import Ledgers from './pages/Ledgers';
@@ -69,6 +68,11 @@ function AppContent() {
       }
       setShowLoginSplash(true);
     } else if (prevUid && !currentUid) {
+      try {
+        sessionStorage.removeItem('smartAccounting_splashShown');
+      } catch {
+        // Ignore storage errors
+      }
       setShowLoginSplash(false);
     }
 
@@ -461,9 +465,9 @@ function AppContent() {
             )
           }
         >
-          <Route index element={<Gateway />} />
+          <Route index element={<Dashboard />} />
           <Route path="dashboard" element={<Dashboard />} />
-          <Route path="gateway" element={<Gateway />} />
+          <Route path="gateway" element={<Navigate to="/dashboard" replace />} />
           <Route path="masters" element={<MasterSelection />} />
           <Route path="ledgers" element={<Ledgers />} />
           <Route path="groups" element={<Groups />} />

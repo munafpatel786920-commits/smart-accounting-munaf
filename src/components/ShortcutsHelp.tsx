@@ -23,7 +23,7 @@ export default function ShortcutsHelp({ isOpen, onClose }: ShortcutsHelpProps) {
 
   const shortcuts = [
     { key: 'Ctrl + K / Alt + G', description: 'Quick Search (Pages, Parties, Items, Reports)' },
-    { key: 'Alt + M', description: 'Go to Classic Menu (Gateway of Smart Accounting)' },
+    { key: 'Alt + M', description: 'Go to Dashboard' },
     { key: 'Alt + C', description: 'Calculator' },
     { key: 'Alt + H', description: 'Keyboard Shortcuts Help' },
     { key: 'Ctrl + A', description: 'Quick Save (Voucher/Ledger)' },

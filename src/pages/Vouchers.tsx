@@ -16,7 +16,7 @@ import VoucherPrint from '../components/VoucherPrint';
 import ShortcutBar from '../components/ShortcutBar';
 import EasyPicker, { EasyPickerOption } from '../components/EasyPicker';
 import { useCompany } from '../contexts/CompanyContext';
-import { dataService, authService } from '../services/dataService';
+import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { getNarrationSuggestions } from '../services/geminiService';
 
 const DEFAULT_UNIT_OPTIONS = [
@@ -30,7 +30,24 @@ const DEFAULT_UNIT_OPTIONS = [
 
 const getLocalDateString = () => {
   const tzoffset = (new Date()).getTimezoneOffset() * 60000;
-  return (new Date(Date.now() - tzoffset)).toISOString().split('T')[0];
+  const iso = (new Date(Date.now() - tzoffset)).toISOString().split('T')[0];
+  if (isDemoMode()) {
+    const parts = iso.split('-');
+    const day = Number(parts[2]);
+    if (day !== 1 && day !== 2) {
+      return `${parts[0]}-${parts[1]}-01`;
+    }
+  }
+  return iso;
+};
+
+const isAllowedDemoVoucherDate = (dateStr?: string): boolean => {
+  if (!isDemoMode()) return true;
+  if (!dateStr) return false;
+  const parts = dateStr.split('-');
+  if (parts.length !== 3) return false;
+  const day = Number(parts[2]);
+  return day === 1 || day === 2;
 };
 
 const FLATTENED_OTHER_VOUCHERS = [
@@ -67,6 +84,7 @@ export default function Vouchers() {
   const [products, setProducts] = useState<Product[]>([]);
   const [godowns, setGodowns] = useState<Godown[]>([]);
   const [units, setUnits] = useState<UnitMaster[]>([]);
+  const [stockGroups, setStockGroups] = useState<any[]>([]);
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
   const [costCategories, setCostCategories] = useState<CostCategory[]>([]);
   const [templates, setTemplates] = useState<VoucherTemplate[]>([]);
@@ -78,6 +96,10 @@ export default function Vouchers() {
   const [newUnitData, setNewUnitData] = useState({ symbol: '', formalName: '', decimalPlaces: 0 });
   const [savingNewUnit, setSavingNewUnit] = useState(false);
   const newUnitSymbolRef = useRef<HTMLInputElement>(null);
+  const [isCreatingStockGroupInline, setIsCreatingStockGroupInline] = useState(false);
+  const [newStockGroupName, setNewStockGroupName] = useState('');
+  const [savingNewStockGroup, setSavingNewStockGroup] = useState(false);
+  const newStockGroupRef = useRef<HTMLInputElement>(null);
   const [quickLedgerTarget, setQuickLedgerTarget] = useState<'ledgerId' | 'debitLedgerId' | 'creditLedgerId' | 'salesPurchaseLedgerId' | 'additionalCharge' | null>(null);
   const [quickProductTargetIndex, setQuickProductTargetIndex] = useState<number | null>(null);
   const [quickLedgerTargetIndex, setQuickLedgerTargetIndex] = useState<number | null>(null);
@@ -93,6 +115,8 @@ export default function Vouchers() {
     if (!isQuickProductModalOpen) {
       setIsCreatingUnitInline(false);
       setNewUnitData({ symbol: '', formalName: '', decimalPlaces: 0 });
+      setIsCreatingStockGroupInline(false);
+      setNewStockGroupName('');
     }
   }, [isQuickProductModalOpen]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -234,6 +258,7 @@ export default function Vouchers() {
 
   const [quickProductData, setQuickProductData] = useState<Partial<Product>>({
     name: '',
+    stockGroup: 'Primary',
     hsnCode: '',
     unit: 'Pcs',
     openingStock: 0,
@@ -625,20 +650,36 @@ export default function Vouchers() {
           additionalCharges: v.additionalCharges ? v.additionalCharges.map(charge => ({ ...charge, amount: 0 })) : [],
           narration: `[Cancelled] ${v.narration || ''}`.trim()
         };
-        // Subtract old balance
-        await updateBalances(db, v, -1);
-        await updateDoc(doc(db, 'vouchers', v.id), {
-          status: 'Cancelled',
-          amount: 0,
-          totalAmount: 0,
-          cgst: 0,
-          sgst: 0,
-          igst: 0,
-          items: cancelledVoucher.items,
-          additionalCharges: cancelledVoucher.additionalCharges,
-          narration: cancelledVoucher.narration,
-          updatedAt: new Date().toISOString()
-        } as any);
+        const isLocalStorageMode = isDemoMode() || isElectronEnvironment();
+        if (!isLocalStorageMode) {
+          // Subtract old balance
+          await updateBalances(db, v, -1);
+          await updateDoc(doc(db, 'vouchers', v.id), {
+            status: 'Cancelled',
+            amount: 0,
+            totalAmount: 0,
+            cgst: 0,
+            sgst: 0,
+            igst: 0,
+            items: cancelledVoucher.items,
+            additionalCharges: cancelledVoucher.additionalCharges,
+            narration: cancelledVoucher.narration,
+            updatedAt: new Date().toISOString()
+          } as any);
+        } else {
+          await dataService.updateDocument('vouchers', v.id, {
+            status: 'Cancelled',
+            amount: 0,
+            totalAmount: 0,
+            cgst: 0,
+            sgst: 0,
+            igst: 0,
+            items: cancelledVoucher.items,
+            additionalCharges: cancelledVoucher.additionalCharges,
+            narration: cancelledVoucher.narration,
+            updatedAt: new Date().toISOString()
+          } as any);
+        }
         toast.success("Voucher cancelled successfully.");
         setIsEditing(false);
         setEditingId(null);
@@ -836,10 +877,14 @@ export default function Vouchers() {
 
     console.log('confirmDelete initiated for voucher:', voucherToDelete.id);
     try {
-      // Reverse balances
-      await updateBalances(db, voucherToDelete, -1);
-      // Delete document
-      await deleteDoc(doc(db, 'vouchers', voucherToDelete.id));
+      if (isDemoMode() || isElectronEnvironment()) {
+        await dataService.deleteDocument('vouchers', voucherToDelete.id);
+      } else {
+        // Reverse balances
+        await updateBalances(db, voucherToDelete, -1);
+        // Delete document
+        await deleteDoc(doc(db, 'vouchers', voucherToDelete.id));
+      }
       console.log('Voucher document deleted successfully');
       setIsDeleteModalOpen(false);
       setVoucherToDelete(null);
@@ -983,6 +1028,17 @@ export default function Vouchers() {
       }
     );
 
+    const unsubscribeSG = dataService.onSnapshotCollection<any>(
+      'stockGroups',
+      conditions,
+      (fetchedSG) => {
+        setStockGroups(fetchedSG || []);
+      },
+      (error: any) => {
+        if (error?.code === 'permission-denied' || error?.message?.includes('insufficient permissions')) return;
+      }
+    );
+
     return () => {
       unsubscribeV();
       unsubscribeL();
@@ -992,6 +1048,7 @@ export default function Vouchers() {
       unsubscribeCategories();
       unsubscribeT();
       unsubscribeU();
+      unsubscribeSG();
     };
   }, [activeCompany?.id]);
 
@@ -1044,6 +1101,10 @@ export default function Vouchers() {
       if (isDeleteModalOpen || isQuickLedgerModalOpen || isQuickProductModalOpen || showPrintPreview) {
         if (e.key === 'Escape') {
           e.preventDefault();
+          if (isQuickProductModalOpen && isCreatingStockGroupInline) {
+            setIsCreatingStockGroupInline(false);
+            return;
+          }
           if (isQuickProductModalOpen && isCreatingUnitInline) {
             setIsCreatingUnitInline(false);
             return;
@@ -1402,7 +1463,7 @@ export default function Vouchers() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
     };
-  }, [activeCompany?.id, isDeleteModalOpen, isQuickLedgerModalOpen, isQuickProductModalOpen, isCreatingUnitInline, showPrintPreview, filteredVouchers, selectedIndex, formData, navigate, handleDelete, handleEdit, setPrintingVoucher, setShowPrintPreview, setQuickLedgerTarget, setIsQuickLedgerModalOpen, setIsEditing, setEditingId, setFormData, setSelectedIndex, confirmDelete, vouchers, isEditing, editingId, viewMode, isOtherVouchersOpen, selectedOtherIdx, filteredOtherList, otherVoucherSearch]);
+  }, [activeCompany?.id, isDeleteModalOpen, isQuickLedgerModalOpen, isQuickProductModalOpen, isCreatingUnitInline, isCreatingStockGroupInline, showPrintPreview, filteredVouchers, selectedIndex, formData, navigate, handleDelete, handleEdit, setPrintingVoucher, setShowPrintPreview, setQuickLedgerTarget, setIsQuickLedgerModalOpen, setIsEditing, setEditingId, setFormData, setSelectedIndex, confirmDelete, vouchers, isEditing, editingId, viewMode, isOtherVouchersOpen, selectedOtherIdx, filteredOtherList, otherVoucherSearch]);
 
   useEffect(() => {
     if (filteredVouchers.length > 0 && selectedIndex >= filteredVouchers.length) {
@@ -1448,7 +1509,8 @@ export default function Vouchers() {
 
 
   const handleSaveTemplate = async () => {
-    if (!auth.currentUser || !activeCompany?.id) return;
+    const activeUid = auth.currentUser?.uid || authService.getUser()?.uid;
+    if (!activeUid || !activeCompany?.id) return;
     const templateName = prompt('Enter a name for this template:');
     if (!templateName) return;
 
@@ -1467,11 +1529,15 @@ export default function Vouchers() {
         narration: formData.narration || '',
         items: formData.items || [],
         companyId: activeCompany.id,
-        createdBy: auth.currentUser.uid,
+        createdBy: activeUid,
         createdAt: new Date().toISOString()
       };
 
-      await addDoc(collection(db, 'voucher_templates'), templateData);
+      if (isDemoMode() || isElectronEnvironment()) {
+        await dataService.addDocument('voucher_templates', templateData);
+      } else {
+        await addDoc(collection(db, 'voucher_templates'), templateData);
+      }
       toast.success('Template saved successfully');
     } catch (error) {
       console.error('Error saving template:', error);
@@ -1510,7 +1576,13 @@ export default function Vouchers() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!auth.currentUser || !activeCompany?.id) return;
+    const activeUid = auth.currentUser?.uid || authService.getUser()?.uid;
+    if (!activeUid || !activeCompany?.id) return;
+
+    if (!isAllowedDemoVoucherDate(formData.date)) {
+      toast.error('Demo Mode restriction: Voucher date must be the 1st or 2nd of any month.');
+      return;
+    }
 
     if (formData.mode === 'Double Entry') {
       const drTotal = (formData.items || []).filter(i => i.type === 'Dr').reduce((s, i) => s + (Number(i.amount) || 0), 0);
@@ -1613,7 +1685,7 @@ export default function Vouchers() {
         additionalCharges: normalizedCharges,
         gstRate: Number(formData.gstRate) || 0,
         skipStockUpdate: shouldSkip,
-        createdBy: auth.currentUser.uid,
+        createdBy: activeUid,
         companyId: activeCompany.id,
         updatedAt: new Date().toISOString()
       };
@@ -1701,25 +1773,38 @@ export default function Vouchers() {
       delete cleanVoucherData.id;
 
       let savedId = '';
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (isEditing && editingId) {
-        // Reverse old balances
-        const oldVoucher = vouchers.find(v => v.id === editingId);
-        if (oldVoucher) {
-          await updateBalances(db, oldVoucher, -1);
+        if (useLocalStore) {
+          await dataService.updateDocument('vouchers', editingId, cleanVoucherData);
+        } else {
+          // Reverse old balances
+          const oldVoucher = vouchers.find(v => v.id === editingId);
+          if (oldVoucher) {
+            await updateBalances(db, oldVoucher, -1);
+          }
+
+          // Update voucher
+          await updateDoc(doc(db, 'vouchers', editingId), cleanVoucherData);
+          await updateBalances(db, { ...cleanVoucherData, id: editingId }, 1);
         }
-        
-        // Update voucher
-        await updateDoc(doc(db, 'vouchers', editingId), cleanVoucherData);
-        await updateBalances(db, { ...cleanVoucherData, id: editingId }, 1);
         savedId = editingId;
       } else {
-        // Create new voucher
-        const docRef = await addDoc(collection(db, 'vouchers'), {
-          ...cleanVoucherData,
-          createdAt: new Date().toISOString()
-        });
-        await updateBalances(db, { ...cleanVoucherData, id: docRef.id }, 1);
-        savedId = docRef.id;
+        if (useLocalStore) {
+          const docRef = await dataService.addDocument('vouchers', {
+            ...cleanVoucherData,
+            createdAt: new Date().toISOString()
+          });
+          savedId = docRef.id;
+        } else {
+          // Create new voucher
+          const docRef = await addDoc(collection(db, 'vouchers'), {
+            ...cleanVoucherData,
+            createdAt: new Date().toISOString()
+          });
+          await updateBalances(db, { ...cleanVoucherData, id: docRef.id }, 1);
+          savedId = docRef.id;
+        }
       }
 
       const isPosSaved = formData.isPos;
@@ -1783,7 +1868,7 @@ export default function Vouchers() {
 
   const handleQuickLedgerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const uid = auth.currentUser?.uid;
+    const uid = auth.currentUser?.uid || authService.getUser()?.uid;
     if (!uid || !activeCompany?.id) return;
 
     const trimmedName = quickLedgerData.name?.trim().toLowerCase();
@@ -1802,10 +1887,15 @@ export default function Vouchers() {
     }
 
     try {
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (quickLedgerData.id) {
         // Edit existing ledger
         const { id, createdBy, createdAt, ...updateData } = quickLedgerData as any;
-        await updateDoc(doc(db, 'ledgers', id), updateData);
+        if (useLocalStore) {
+          await dataService.updateDocument('ledgers', id, updateData);
+        } else {
+          await updateDoc(doc(db, 'ledgers', id), updateData);
+        }
         
         if (quickLedgerTarget === 'additionalCharge' && quickLedgerTargetIndex !== null) {
           setFormData(prev => {
@@ -1828,18 +1918,18 @@ export default function Vouchers() {
         toast.success('Ledger updated successfully');
       } else {
         // Create new ledger
-        const docRef = await addDoc(collection(db, 'ledgers'), {
+        const payload = {
           ...quickLedgerData,
           createdBy: uid,
           companyId: activeCompany.id,
           createdAt: new Date().toISOString()
-        });
+        };
+        const docRef = useLocalStore
+          ? await dataService.addDocument('ledgers', payload)
+          : await addDoc(collection(db, 'ledgers'), payload);
         const createdLedger = {
-          ...quickLedgerData,
+          ...payload,
           id: docRef.id,
-          createdBy: uid,
-          companyId: activeCompany.id,
-          createdAt: new Date().toISOString()
         } as Ledger;
         setLedgers(prev => {
           const exists = prev.some(l => l.id === docRef.id);
@@ -1928,7 +2018,7 @@ export default function Vouchers() {
       }
       
       setIsQuickProductModalOpen(false);
-      setQuickProductData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
+      setQuickProductData({ name: '', stockGroup: 'Primary', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
       setQuickProductTargetIndex(null);
       toast.success('Product created successfully');
     } catch (error) {
@@ -1990,6 +2080,62 @@ export default function Vouchers() {
       toast.error('Failed to create unit');
     } finally {
       setSavingNewUnit(false);
+    }
+  };
+
+  const handleCreateQuickInlineStockGroup = async () => {
+    const groupName = newStockGroupName.trim();
+    if (!groupName) {
+      toast.error('Stock group name likhein (e.g. Electronics)');
+      newStockGroupRef.current?.focus();
+      return;
+    }
+    if (!activeCompany?.id) return;
+
+    if (groupName.toLowerCase() === 'primary') {
+      setQuickProductData(prev => ({ ...prev, stockGroup: 'Primary' }));
+      setIsCreatingStockGroupInline(false);
+      setNewStockGroupName('');
+      toast.success('Stock Group "Primary" selected');
+      return;
+    }
+
+    const existingGroup = stockGroups.find(
+      (g: any) => (g.name || '').trim().toLowerCase() === groupName.toLowerCase()
+    );
+    if (existingGroup) {
+      setQuickProductData(prev => ({ ...prev, stockGroup: existingGroup.name }));
+      setIsCreatingStockGroupInline(false);
+      setNewStockGroupName('');
+      toast.success(`Stock Group "${existingGroup.name}" selected`);
+      return;
+    }
+
+    setSavingNewStockGroup(true);
+    try {
+      const uid = auth.currentUser?.uid || authService.getUser()?.uid || 'user';
+      const payload = {
+        name: groupName,
+        parentGroup: 'Primary',
+        companyId: activeCompany.id,
+        createdBy: uid,
+        createdAt: new Date().toISOString()
+      };
+      const res = await dataService.addDocument('stockGroups', payload);
+      const createdGroup = { ...payload, id: res.id };
+      setStockGroups(prev => {
+        const exists = prev.some((g: any) => g.id === res.id || (g.name || '').trim().toLowerCase() === groupName.toLowerCase());
+        return exists ? prev : [...prev, createdGroup];
+      });
+      setQuickProductData(prev => ({ ...prev, stockGroup: createdGroup.name }));
+      setIsCreatingStockGroupInline(false);
+      setNewStockGroupName('');
+      toast.success(`Stock Group "${createdGroup.name}" created & selected`);
+    } catch (err: any) {
+      console.error('Error creating stock group inline:', err);
+      toast.error('Failed to create stock group: ' + (err?.message || 'Unknown error'));
+    } finally {
+      setSavingNewStockGroup(false);
     }
   };
 
@@ -2627,7 +2773,14 @@ export default function Vouchers() {
                   type="date"
                   data-tally-field="date"
                   value={formData.date}
-                  onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                  onChange={(e) => {
+                    const newDateStr = e.target.value;
+                    if (!isAllowedDemoVoucherDate(newDateStr)) {
+                      toast.error('Demo Mode restriction: Voucher date must be either 1st or 2nd of the month.');
+                      return;
+                    }
+                    setFormData({ ...formData, date: newDateStr });
+                  }}
                   className="bg-transparent border-none text-xs font-mono font-bold focus:ring-0 p-0 w-28 outline-none text-amber-300 focus:text-amber-200 [color-scheme:dark]"
                 />
               </div>
@@ -4085,10 +4238,10 @@ export default function Vouchers() {
                                             const newGodown = {
                                               name: currentVal,
                                               companyId: activeCompany!.id,
-                                              createdBy: auth.currentUser!.uid,
+                                              createdBy: auth.currentUser?.uid || authService.getUser()?.uid || 'demo_user',
                                               createdAt: new Date().toISOString()
                                             };
-                                            const docRef = await addDoc(collection(db, 'godowns'), newGodown);
+                                            const docRef = await dataService.addDocument('godowns', newGodown);
                                             updateItem(index, 'godownId', docRef.id);
                                             toast.success(`Godown '${currentVal}' created.`);
                                           } catch {
@@ -4141,10 +4294,10 @@ export default function Vouchers() {
                                             const newGodown = {
                                               name: currentVal,
                                               companyId: activeCompany!.id,
-                                              createdBy: auth.currentUser!.uid,
+                                              createdBy: auth.currentUser?.uid || authService.getUser()?.uid || 'demo_user',
                                               createdAt: new Date().toISOString()
                                             };
-                                            const docRef = await addDoc(collection(db, 'godowns'), newGodown);
+                                            const docRef = await dataService.addDocument('godowns', newGodown);
                                             updateItem(index, 'destinationGodownId', docRef.id);
                                             toast.success(`Godown '${currentVal}' created.`);
                                           } catch {
@@ -5280,7 +5433,7 @@ export default function Vouchers() {
                 <X size={13} />
               </button>
             </div>
-            <form onSubmit={handleQuickProductSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleQuickProductSubmit} className="p-6 space-y-4 max-h-[85vh] overflow-y-auto">
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('product_name')}</label>
                 <input
@@ -5293,6 +5446,76 @@ export default function Vouchers() {
                   placeholder="Enter product name"
                 />
               </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-bold text-slate-500 uppercase">Stock Group</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCreatingStockGroupInline(prev => !prev);
+                      setTimeout(() => newStockGroupRef.current?.focus(), 60);
+                    }}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded transition-colors cursor-pointer"
+                  >
+                    <Plus size={12} />
+                    <span>{isCreatingStockGroupInline ? 'Close' : 'New Group'}</span>
+                  </button>
+                </div>
+                <select
+                  value={quickProductData.stockGroup || 'Primary'}
+                  onChange={(e) => setQuickProductData({ ...quickProductData, stockGroup: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:border-[#0f2942] outline-none"
+                >
+                  <option value="Primary">Primary</option>
+                  {stockGroups
+                    .filter((sg: any) => (sg.name || '').trim().toLowerCase() !== 'primary')
+                    .map((sg: any) => (
+                      <option key={sg.id || sg.name} value={sg.name}>
+                        {sg.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              {isCreatingStockGroupInline && (
+                <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#0f2942]">Create New Stock Group (Direct Add)</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatingStockGroupInline(false)}
+                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={newStockGroupRef}
+                      type="text"
+                      placeholder="e.g. Electronics, Garments"
+                      value={newStockGroupName}
+                      onChange={(e) => setNewStockGroupName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleCreateQuickInlineStockGroup();
+                        }
+                      }}
+                      className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-[#0f2942]"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingNewStockGroup}
+                      onClick={handleCreateQuickInlineStockGroup}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-extrabold text-amber-300 bg-[#0f2942] hover:bg-[#163d66] rounded-lg disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      <Check size={13} />
+                      <span>{savingNewStockGroup ? 'Saving...' : 'Save & Select'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('hsn_code')}</label>
                 <input

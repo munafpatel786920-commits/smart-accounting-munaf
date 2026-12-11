@@ -26,7 +26,7 @@ import Markdown from 'react-markdown';
 import { getGroupCategory } from '../constants';
 import { useCompany } from '../contexts/CompanyContext';
 import { getFinancialInsights } from '../services/geminiService';
-import { dataService } from '../services/dataService';
+import { dataService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import ProductSummaryModal from '../components/ProductSummaryModal';
 import VoucherPrint from '../components/VoucherPrint';
 
@@ -57,8 +57,12 @@ export default function Reports() {
   const confirmDelete = async () => {
     if (!voucherToDelete) return;
     try {
-      await updateBalances(db, voucherToDelete, -1);
-      await deleteDoc(doc(db, 'vouchers', voucherToDelete.id));
+      if (isDemoMode() || isElectronEnvironment()) {
+        await dataService.deleteDocument('vouchers', voucherToDelete.id);
+      } else {
+        await updateBalances(db, voucherToDelete, -1);
+        await deleteDoc(doc(db, 'vouchers', voucherToDelete.id));
+      }
       toast.success('Voucher deleted successfully');
       setIsDeleteModalOpen(false);
       setVoucherToDelete(null);

@@ -559,14 +559,6 @@ export default function Dashboard() {
             <h3 className="text-xs font-bold text-amber-300">Quick Tasks — 1-Click Start</h3>
             <p className="text-[11px] text-sky-200 hidden sm:block">Jump straight into daily billing, payments, or adding accounts</p>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate('/gateway')}
-            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors"
-          >
-            <span>Classic Menu</span>
-            <ArrowRight size={13} />
-          </button>
         </div>
         <div className="p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           <button

@@ -10,7 +10,7 @@ import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileTex
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { useCompany } from '../contexts/CompanyContext';
-import { dataService } from '../services/dataService';
+import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import ProductSummaryModal from '../components/ProductSummaryModal';
 
 const DEFAULT_UNIT_OPTIONS = [
@@ -404,7 +404,7 @@ export default function Inventory() {
         const ws = wb.Sheets[wsname];
         const data = XLSX.utils.sheet_to_json(ws) as any[];
 
-        const uid = auth.currentUser?.uid;
+        const uid = auth.currentUser?.uid || authService.getUser()?.uid;
         if (!uid) return;
 
         let successCount = 0;
@@ -442,7 +442,11 @@ export default function Inventory() {
 
             existingNames.add(trimmedName);
 
-            const docRef = await addDoc(collection(db, 'products'), product);
+            if (isDemoMode() || isElectronEnvironment()) {
+              await dataService.addDocument('products', product);
+            } else {
+              await addDoc(collection(db, 'products'), product);
+            }
             successCount++;
           } catch (err) {
             console.error('Error importing row:', err);
@@ -486,7 +490,7 @@ export default function Inventory() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const uid = auth.currentUser?.uid;
+      const uid = auth.currentUser?.uid || authService.getUser()?.uid;
       if (!uid || !activeCompany?.id) return;
 
       const trimmedName = formData.name?.trim().toLowerCase();
@@ -504,8 +508,9 @@ export default function Inventory() {
         return;
       }
 
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (editingId) {
-        await updateDoc(doc(db, 'products', editingId), {
+        const updatePayload = {
           ...formData,
           openingStock: Number(formData.openingStock) || 0,
           stockQuantity: Number(formData.stockQuantity) || 0,
@@ -515,9 +520,14 @@ export default function Inventory() {
           decimalPlaces: Number(formData.decimalPlaces) || 0,
           enableBom: !!formData.enableBom,
           bom: formData.enableBom ? (formData.bom || []).filter(b => b.productId && b.quantity > 0) : null
-        });
+        };
+        if (useLocalStore) {
+          await dataService.updateDocument('products', editingId, updatePayload);
+        } else {
+          await updateDoc(doc(db, 'products', editingId), updatePayload);
+        }
       } else {
-        await addDoc(collection(db, 'products'), {
+        const newPayload = {
           ...formData,
           stockQuantity: formData.openingStock || 0,
           openingStock: Number(formData.openingStock) || 0,
@@ -530,7 +540,12 @@ export default function Inventory() {
           createdAt: new Date().toISOString(),
           enableBom: !!formData.enableBom,
           bom: formData.enableBom ? (formData.bom || []).filter(b => b.productId && b.quantity > 0) : null
-        });
+        };
+        if (useLocalStore) {
+          await dataService.addDocument('products', newPayload);
+        } else {
+          await addDoc(collection(db, 'products'), newPayload);
+        }
       }
       setIsModalOpen(false);
       setEditingId(null);
@@ -547,7 +562,11 @@ export default function Inventory() {
     
     setSaving(true);
     try {
-      await deleteDoc(doc(db, 'products', product.id));
+      if (isDemoMode() || isElectronEnvironment()) {
+        await dataService.deleteDocument('products', product.id);
+      } else {
+        await deleteDoc(doc(db, 'products', product.id));
+      }
       toast.success('Product deleted successfully');
       setDeletingProduct(null);
     } catch (error: any) {

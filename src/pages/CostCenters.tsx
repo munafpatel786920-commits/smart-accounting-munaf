@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import * as XLSX from 'xlsx';
 import { useCompany } from '../contexts/CompanyContext';
-import { dataService } from '../services/dataService';
+import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 
 export default function CostCenters() {
   const { t } = useTranslation();
@@ -71,22 +71,33 @@ export default function CostCenters() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const uid = auth.currentUser?.uid;
+    const uid = auth.currentUser?.uid || authService.getUser()?.uid;
     if (!uid || !activeCompany) return;
 
     try {
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (editingId) {
-        await updateDoc(doc(db, 'costCenters', editingId), { 
+        const updatePayload = {
           name: formData.name,
-          categoryId: formData.categoryId 
-        });
+          categoryId: formData.categoryId
+        };
+        if (useLocalStore) {
+          await dataService.updateDocument('costCenters', editingId, updatePayload);
+        } else {
+          await updateDoc(doc(db, 'costCenters', editingId), updatePayload);
+        }
       } else {
-        await addDoc(collection(db, 'costCenters'), {
+        const newPayload = {
           ...formData,
           companyId: activeCompany.id,
           createdBy: uid,
           createdAt: new Date().toISOString()
-        });
+        };
+        if (useLocalStore) {
+          await dataService.addDocument('costCenters', newPayload);
+        } else {
+          await addDoc(collection(db, 'costCenters'), newPayload);
+        }
       }
       setIsModalOpen(false);
       setEditingId(null);
@@ -100,16 +111,19 @@ export default function CostCenters() {
 
   const handleCategorySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const uid = auth.currentUser?.uid;
+    const uid = auth.currentUser?.uid || authService.getUser()?.uid;
     if (!uid || !activeCompany) return;
 
     try {
-      const docRef = await addDoc(collection(db, 'costCategories'), {
+      const catPayload = {
         ...categoryFormData,
         companyId: activeCompany.id,
         createdBy: uid,
         createdAt: new Date().toISOString()
-      });
+      };
+      const docRef = (isDemoMode() || isElectronEnvironment())
+        ? await dataService.addDocument('costCategories', catPayload)
+        : await addDoc(collection(db, 'costCategories'), catPayload);
       setFormData(prev => ({ ...prev, categoryId: docRef.id }));
       setIsCategoryModalOpen(false);
       setCategoryFormData({ name: '' });
@@ -123,7 +137,11 @@ export default function CostCenters() {
   const handleDelete = async () => {
     if (!itemToDelete) return;
     try {
-      await deleteDoc(doc(db, 'costCenters', itemToDelete));
+      if (isDemoMode() || isElectronEnvironment()) {
+        await dataService.deleteDocument('costCenters', itemToDelete);
+      } else {
+        await deleteDoc(doc(db, 'costCenters', itemToDelete));
+      }
       toast.success('Cost Centre deleted');
       setIsDeleteOpen(false);
       setItemToDelete(null);

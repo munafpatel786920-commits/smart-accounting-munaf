@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Edit2, Trash2, X, AlertTriangle } from 'lucide-react';
 import { useCompany } from '../contexts/CompanyContext';
-import { dataService } from '../services/dataService';
+import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { auth, db } from '../firebase';
@@ -78,7 +78,8 @@ export default function StockGroups() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeCompany?.id || !auth.currentUser?.uid) return;
+    const activeUid = auth.currentUser?.uid || authService.getUser()?.uid;
+    if (!activeCompany?.id || !activeUid) return;
     const trimmedName = formData.name.trim();
     if (!trimmedName) {
       toast.error('Stock group name cannot be empty');
@@ -93,22 +94,33 @@ export default function StockGroups() {
 
     try {
       setSaving(true);
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (editingId) {
-        await updateDoc(doc(db, 'stockGroups', editingId), {
+        const updatePayload = {
           name: trimmedName,
           alias: formData.alias.trim(),
           parentGroup: formData.parentGroup
-        });
+        };
+        if (useLocalStore) {
+          await dataService.updateDocument('stockGroups', editingId, updatePayload);
+        } else {
+          await updateDoc(doc(db, 'stockGroups', editingId), updatePayload);
+        }
         toast.success('Stock Group updated successfully');
       } else {
-        await addDoc(collection(db, 'stockGroups'), {
+        const newPayload = {
           name: trimmedName,
           alias: formData.alias.trim(),
           parentGroup: formData.parentGroup,
           companyId: activeCompany.id,
-          createdBy: auth.currentUser.uid,
+          createdBy: activeUid,
           createdAt: new Date().toISOString()
-        });
+        };
+        if (useLocalStore) {
+          await dataService.addDocument('stockGroups', newPayload);
+        } else {
+          await addDoc(collection(db, 'stockGroups'), newPayload);
+        }
         toast.success('Stock Group created successfully');
       }
       setIsModalOpen(false);
@@ -140,7 +152,11 @@ export default function StockGroups() {
     }
     try {
       setSaving(true);
-      await deleteDoc(doc(db, 'stockGroups', group.id));
+      if (isDemoMode() || isElectronEnvironment()) {
+        await dataService.deleteDocument('stockGroups', group.id);
+      } else {
+        await deleteDoc(doc(db, 'stockGroups', group.id));
+      }
       toast.success('Stock Group deleted successfully');
       setDeletingGroup(null);
     } catch (err: any) {

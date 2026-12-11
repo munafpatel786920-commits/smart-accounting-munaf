@@ -1,6 +1,9 @@
-import { IDataService, AuthUser, QueryCondition, QueryOrder, BatchOperation } from './types';
+import { IDataService, AuthUser } from './types';
 import { FirebaseDataService } from './firebaseService';
 import { LocalSqliteService } from './localSqliteService';
+
+const DEMO_MODE_KEY = 'smartAccounting_demoMode';
+const AUTH_MODE_EVENT = 'smartAccounting-auth-mode-change';
 
 // Determine environment
 function detectIsElectron(): boolean {
@@ -12,6 +15,15 @@ function detectIsElectron(): boolean {
   return false;
 }
 
+export function isDemoMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(DEMO_MODE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 // Singleton instances
 const firebaseInstance = new FirebaseDataService();
 const sqliteInstance = new LocalSqliteService();
@@ -21,7 +33,7 @@ export function isElectronEnvironment(): boolean {
 }
 
 export function getDataService(): IDataService {
-  if (isElectronEnvironment()) {
+  if (isElectronEnvironment() || isDemoMode()) {
     return sqliteInstance;
   }
   return firebaseInstance;
@@ -39,13 +51,146 @@ export const dataService: IDataService = new Proxy({} as IDataService, {
   }
 });
 
+async function seedDemoWorkspaceIfEmpty(demoUid: string) {
+  try {
+    const existingCompanies = await sqliteInstance.getDocuments('companies');
+    if (existingCompanies && existingCompanies.length > 0) return;
+
+    const now = new Date().toISOString();
+    const companyId = 'demo_company_01';
+
+    await sqliteInstance.setDocument('companies', companyId, {
+      id: companyId,
+      name: 'Demo Enterprise (Educational)',
+      address: '101 Business Park, Demo City',
+      phone: '9999999999',
+      email: 'demo@smartaccounting.local',
+      gstNumber: '24DEMOG1234F1Z5',
+      country: 'India',
+      state: 'Gujarat',
+      currencySymbol: '₹',
+      currencyCode: 'INR',
+      taxType: 'GST',
+      taxLabel: 'GSTIN',
+      defaultTaxRate: 18,
+      financialYear: '2025-2026',
+      enableGst: true,
+      enableDiscount: true,
+      enableGodowns: true,
+      enableBatches: false,
+      enableCostCenters: true,
+      enableBudgetsAndScenarios: true,
+      createdBy: demoUid,
+      createdAt: now
+    });
+
+    await sqliteInstance.setDocument('ledgers', `default_cash_${companyId}`, {
+      name: 'Cash',
+      group: 'Cash-in-Hand',
+      openingBalance: 50000,
+      balanceType: 'Dr',
+      currentBalance: 50000,
+      companyId,
+      createdBy: demoUid,
+      createdAt: now
+    });
+
+    await sqliteInstance.setDocument('ledgers', `default_sales_${companyId}`, {
+      name: 'Sales A/c',
+      group: 'Sales Accounts',
+      openingBalance: 0,
+      currentBalance: 0,
+      companyId,
+      createdBy: demoUid,
+      createdAt: now
+    });
+
+    await sqliteInstance.setDocument('ledgers', `default_purchase_${companyId}`, {
+      name: 'Purchase A/c',
+      group: 'Purchase Accounts',
+      openingBalance: 0,
+      currentBalance: 0,
+      companyId,
+      createdBy: demoUid,
+      createdAt: now
+    });
+
+    await sqliteInstance.setDocument('ledgers', `demo_customer_${companyId}`, {
+      name: 'Walk-in Demo Customer',
+      group: 'Sundry Debtors',
+      openingBalance: 0,
+      balanceType: 'Dr',
+      currentBalance: 0,
+      state: 'Gujarat',
+      companyId,
+      createdBy: demoUid,
+      createdAt: now
+    });
+
+    await sqliteInstance.setDocument('ledgers', `demo_supplier_${companyId}`, {
+      name: 'Demo Wholesale Supplier',
+      group: 'Sundry Creditors',
+      openingBalance: 0,
+      balanceType: 'Cr',
+      currentBalance: 0,
+      state: 'Gujarat',
+      companyId,
+      createdBy: demoUid,
+      createdAt: now
+    });
+
+    await sqliteInstance.setDocument('products', `demo_prod_${companyId}`, {
+      name: 'Demo Sample Product',
+      hsnCode: '8471',
+      unit: 'Pcs',
+      openingStock: 100,
+      stockQuantity: 100,
+      purchasePrice: 500,
+      salesPrice: 750,
+      gstRate: 18,
+      decimalPlaces: 0,
+      companyId,
+      createdBy: demoUid,
+      createdAt: now
+    });
+
+    localStorage.setItem('activeCompanyId', companyId);
+  } catch (err) {
+    console.warn('Demo workspace seed notice:', err);
+  }
+}
+
 // Primary exported AuthService
 export const authService = {
   getUser(): AuthUser | null {
     return getDataService().getAuthUser();
   },
   onAuthStateChanged(callback: (user: AuthUser | null) => void): () => void {
-    return getDataService().onAuthStateChanged(callback);
+    let activeUnsub = getDataService().onAuthStateChanged(callback);
+
+    const handleModeChange = () => {
+      try {
+        activeUnsub();
+      } catch {
+        // Ignore cleanup errors
+      }
+      activeUnsub = getDataService().onAuthStateChanged(callback);
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener(AUTH_MODE_EVENT, handleModeChange);
+    }
+
+    return () => {
+      try {
+        activeUnsub();
+      } catch {
+        // Ignore cleanup errors
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener(AUTH_MODE_EVENT, handleModeChange);
+      }
+    };
   },
   signInWithGoogle(): Promise<AuthUser> {
     return getDataService().signInWithGoogle();
@@ -53,8 +198,29 @@ export const authService = {
   signInLocal(email?: string, password?: string): Promise<AuthUser> {
     return getDataService().signInLocal(email, password);
   },
-  signOut(): Promise<void> {
-    return getDataService().signOut();
+  async enterDemoMode(): Promise<AuthUser> {
+    localStorage.setItem(DEMO_MODE_KEY, 'true');
+    const demoUser = await sqliteInstance.signInLocal('demo@smartaccounting.local', 'demo');
+    await seedDemoWorkspaceIfEmpty(demoUser.uid);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(AUTH_MODE_EVENT));
+    }
+    return demoUser;
+  },
+  async signOut(): Promise<void> {
+    const wasDemo = isDemoMode();
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(DEMO_MODE_KEY);
+    }
+    if (wasDemo) {
+      await sqliteInstance.signOut().catch(() => {});
+      await firebaseInstance.signOut().catch(() => {});
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event(AUTH_MODE_EVENT));
+      }
+      return;
+    }
+    await getDataService().signOut();
   }
 };
 

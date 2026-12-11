@@ -11,7 +11,7 @@ import {
   doc 
 } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { dataService } from '../services/dataService';
+import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { useCompany } from '../contexts/CompanyContext';
 import { 
   Users, 
@@ -256,7 +256,7 @@ export default function Payroll() {
   // Add/Edit Employee handle
   const handleEmployeeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const uid = auth.currentUser?.uid;
+    const uid = auth.currentUser?.uid || authService.getUser()?.uid;
     if (!uid || !activeCompany?.id) return;
 
     if (!empName.trim() || !empCode.trim()) {
@@ -290,11 +290,20 @@ export default function Payroll() {
     };
 
     try {
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (editingEmployee?.id) {
-        await updateDoc(doc(db, 'employees', editingEmployee.id), payload);
+        if (useLocalStore) {
+          await dataService.updateDocument('employees', editingEmployee.id, payload);
+        } else {
+          await updateDoc(doc(db, 'employees', editingEmployee.id), payload);
+        }
         toast.success(`Employee '${empName}' updated successfully!`);
       } else {
-        await addDoc(collection(db, 'employees'), payload);
+        if (useLocalStore) {
+          await dataService.addDocument('employees', payload);
+        } else {
+          await addDoc(collection(db, 'employees'), payload);
+        }
         toast.success(`Employee '${empName}' created successfully!`);
       }
       resetFormState();
@@ -321,7 +330,11 @@ export default function Payroll() {
   // Remove Employee
   const deleteEmployee = async (id: string, name: string) => {
     try {
-      await deleteDoc(doc(db, 'employees', id));
+      if (isDemoMode() || isElectronEnvironment()) {
+        await dataService.deleteDocument('employees', id);
+      } else {
+        await deleteDoc(doc(db, 'employees', id));
+      }
       toast.success(`Employee '${name}' deleted successfully!`);
     } catch (error: any) {
       toast.error(`Failed to delete employee: ${error.message}`);
@@ -533,7 +546,7 @@ export default function Payroll() {
   // Submit / Save custom Pay Head
   const handlePayHeadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const uid = auth.currentUser?.uid;
+    const uid = auth.currentUser?.uid || authService.getUser()?.uid;
     if (!uid || !activeCompany?.id) return;
 
     if (!payHeadName.trim()) {
@@ -569,11 +582,20 @@ export default function Payroll() {
     };
 
     try {
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (editingPayHead?.id) {
-        await updateDoc(doc(db, 'payheads', editingPayHead.id), payload);
+        if (useLocalStore) {
+          await dataService.updateDocument('payheads', editingPayHead.id, payload);
+        } else {
+          await updateDoc(doc(db, 'payheads', editingPayHead.id), payload);
+        }
         toast.success(`Pay Head '${nameNormalized}' updated successfully!`);
       } else {
-        await addDoc(collection(db, 'payheads'), payload);
+        if (useLocalStore) {
+          await dataService.addDocument('payheads', payload);
+        } else {
+          await addDoc(collection(db, 'payheads'), payload);
+        }
         toast.success(`Pay Head '${nameNormalized}' added successfully!`);
       }
       setEditingPayHead(null);
@@ -587,7 +609,11 @@ export default function Payroll() {
   // Delete Custom Pay Head
   const deletePayHead = async (id: string, name: string) => {
     try {
-      await deleteDoc(doc(db, 'payheads', id));
+      if (isDemoMode() || isElectronEnvironment()) {
+        await dataService.deleteDocument('payheads', id);
+      } else {
+        await deleteDoc(doc(db, 'payheads', id));
+      }
       toast.success(`Pay Head '${name}' deleted successfully!`);
     } catch (err: any) {
       toast.error(`Failed to delete Pay Head: ${err.message}`);
@@ -596,7 +622,7 @@ export default function Payroll() {
 
   // Perform actual write/recalculation for payroll to firestore
   const executeSavePayroll = async () => {
-    const uid = auth.currentUser?.uid;
+    const uid = auth.currentUser?.uid || authService.getUser()?.uid;
     if (!uid || !activeCompany?.id) return;
 
     if (employees.length === 0) {
@@ -621,17 +647,27 @@ export default function Payroll() {
     const existingRun = payruns.find(run => run.month === selectedPayMonth);
 
     try {
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (existingRun?.id) {
         // Update existing run
-        await updateDoc(doc(db, 'payruns', existingRun.id), {
+        const updatePayload = {
           ...payload,
           createdAt: existingRun.createdAt,
           updatedAt: new Date().toISOString()
-        });
+        };
+        if (useLocalStore) {
+          await dataService.updateDocument('payruns', existingRun.id, updatePayload);
+        } else {
+          await updateDoc(doc(db, 'payruns', existingRun.id), updatePayload);
+        }
         toast.success(`Payroll for ${selectedPayMonth} recalculated & updated successfully!`);
       } else {
         // Create new
-        await addDoc(collection(db, 'payruns'), payload);
+        if (useLocalStore) {
+          await dataService.addDocument('payruns', payload);
+        } else {
+          await addDoc(collection(db, 'payruns'), payload);
+        }
         toast.success(`Payroll for ${selectedPayMonth} posted successfully!`);
       }
       setNotes('');
