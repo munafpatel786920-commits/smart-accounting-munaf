@@ -372,7 +372,11 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
                             onClick={() => {
                               setActiveCompany(comp);
                               if (comp.id) {
-                                localStorage.setItem('activeCompanyId', comp.id);
+                                try {
+                                  localStorage.setItem('activeCompanyId', comp.id);
+                                } catch {
+                                  // Ignore storage errors
+                                }
                               }
                               setCompanyDropdownOpen(false);
                             }}

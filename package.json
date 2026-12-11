@@ -8,7 +8,7 @@
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "electron:start": "NODE_ENV=development electron electron/main.cjs",
-    "electron:build": "vite build && electron-builder",
+    "electron:build": "ELECTRON_BUILD=true vite build && electron-builder",
     "clean": "rm -rf dist",
     "postinstall": "node scripts/patch-firestore.cjs",
     "lint": "tsc --noEmit"

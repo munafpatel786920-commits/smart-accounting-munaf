@@ -116,25 +116,50 @@ export class LocalSqliteService implements IDataService {
     }
   }
 
+  private async fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
+    if (typeof AbortController === 'undefined') {
+      return fetch(url, { credentials: 'same-origin' });
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { credentials: 'same-origin', signal: controller.signal });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
   private async loadSqlJsEngine() {
-    const wasmPaths = ['/sql-wasm-browser.wasm', './sql-wasm-browser.wasm'];
-    for (const wasmPath of wasmPaths) {
+    const candidateUrls: string[] = ['/sql-wasm-browser.wasm', './sql-wasm-browser.wasm'];
+    try {
+      if (typeof window !== 'undefined' && window.location?.origin) {
+        const rootUrl = new URL('/sql-wasm-browser.wasm', window.location.origin).href;
+        if (!candidateUrls.includes(rootUrl)) {
+          candidateUrls.unshift(rootUrl);
+        }
+      }
+    } catch {
+      // Ignore URL errors
+    }
+
+    for (const wasmPath of candidateUrls) {
       try {
-        const res = await fetch(wasmPath);
+        const res = await this.fetchWithTimeout(wasmPath, 3000);
         if (res.ok) {
           const buffer = await res.arrayBuffer();
           const bytes = new Uint8Array(buffer);
           if (bytes.length > 4 && bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d) {
-            return await initSqlJs({ wasmBinary: bytes });
+            return await Promise.race([
+              initSqlJs({ wasmBinary: bytes }),
+              new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('SQLite init timeout')), 4000))
+            ]);
           }
         }
       } catch {
         // Try next path
       }
     }
-    return await initSqlJs({
-      locateFile: () => '/sql-wasm-browser.wasm'
-    });
+    throw new Error('SQLite WASM binary unavailable at local static paths');
   }
 
   private async ensureInitialized(): Promise<void> {
@@ -152,7 +177,12 @@ export class LocalSqliteService implements IDataService {
       try {
         const SQL = await this.loadSqlJsEngine();
 
-        const savedDb = localStorage.getItem(LOCAL_STORAGE_SQLITE_KEY);
+        let savedDb: string | null = null;
+        try {
+          savedDb = localStorage.getItem(LOCAL_STORAGE_SQLITE_KEY);
+        } catch {
+          savedDb = null;
+        }
         if (savedDb) {
           try {
             const binaryArray = Uint8Array.from(atob(savedDb), (c) => c.charCodeAt(0));
@@ -902,7 +932,11 @@ export class LocalSqliteService implements IDataService {
       isLocalUser: true
     };
     this.currentLocalUser = user;
-    localStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify(user));
+    try {
+      localStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify(user));
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
     this.authListeners.forEach((cb) => cb(user));
     return user;
   }
@@ -914,7 +948,11 @@ export class LocalSqliteService implements IDataService {
     }
 
     this.currentLocalUser = null;
-    localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
+    try {
+      localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
     this.authListeners.forEach((cb) => cb(null));
   }
 

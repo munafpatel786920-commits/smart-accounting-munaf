@@ -4,6 +4,27 @@ import { LocalSqliteService } from './localSqliteService';
 
 const DEMO_MODE_KEY = 'smartAccounting_demoMode';
 const AUTH_MODE_EVENT = 'smartAccounting-auth-mode-change';
+let demoModeMemoryFlag = false;
+
+function safeSetStorage(key: string, value: string) {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function safeRemoveStorage(key: string) {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 // Determine environment
 function detectIsElectron(): boolean {
@@ -16,6 +37,7 @@ function detectIsElectron(): boolean {
 }
 
 export function isDemoMode(): boolean {
+  if (demoModeMemoryFlag) return true;
   if (typeof window === 'undefined') return false;
   try {
     return localStorage.getItem(DEMO_MODE_KEY) === 'true';
@@ -154,7 +176,7 @@ async function seedDemoWorkspaceIfEmpty(demoUid: string) {
       createdAt: now
     });
 
-    localStorage.setItem('activeCompanyId', companyId);
+    safeSetStorage('activeCompanyId', companyId);
   } catch (err) {
     console.warn('Demo workspace seed notice:', err);
   }
@@ -199,9 +221,19 @@ export const authService = {
     return getDataService().signInLocal(email, password);
   },
   async enterDemoMode(): Promise<AuthUser> {
-    localStorage.setItem(DEMO_MODE_KEY, 'true');
+    demoModeMemoryFlag = true;
+    safeSetStorage(DEMO_MODE_KEY, 'true');
     const demoUser = await sqliteInstance.signInLocal('demo@smartaccounting.local', 'demo');
-    await seedDemoWorkspaceIfEmpty(demoUser.uid);
+    await Promise.race([
+      seedDemoWorkspaceIfEmpty(demoUser.uid),
+      new Promise<void>((resolve) => {
+        if (typeof window !== 'undefined') {
+          window.setTimeout(resolve, 1500);
+        } else {
+          setTimeout(resolve, 1500);
+        }
+      })
+    ]);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event(AUTH_MODE_EVENT));
     }
@@ -209,9 +241,8 @@ export const authService = {
   },
   async signOut(): Promise<void> {
     const wasDemo = isDemoMode();
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem(DEMO_MODE_KEY);
-    }
+    demoModeMemoryFlag = false;
+    safeRemoveStorage(DEMO_MODE_KEY);
     if (wasDemo) {
       await sqliteInstance.signOut().catch(() => {});
       await firebaseInstance.signOut().catch(() => {});

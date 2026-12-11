@@ -44,7 +44,12 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
             setCompanies(companiesData);
 
             // Try to restore active company from localStorage
-            const savedCompanyId = localStorage.getItem('activeCompanyId');
+            let savedCompanyId: string | null = null;
+            try {
+              savedCompanyId = localStorage.getItem('activeCompanyId');
+            } catch {
+              savedCompanyId = null;
+            }
             if (savedCompanyId) {
               const savedCompany = companiesData.find((c) => c.id === savedCompanyId);
               if (savedCompany && !savedCompany.useSecurity) {
@@ -64,14 +69,26 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
 
               if (preferredCompany) {
                 setActiveCompanyState(preferredCompany);
-                localStorage.setItem('activeCompanyId', preferredCompany.id!);
+                try {
+                  localStorage.setItem('activeCompanyId', preferredCompany.id!);
+                } catch {
+                  // Ignore storage errors
+                }
               } else {
                 setActiveCompanyState(null);
-                localStorage.removeItem('activeCompanyId');
+                try {
+                  localStorage.removeItem('activeCompanyId');
+                } catch {
+                  // Ignore storage errors
+                }
               }
             } else {
               setActiveCompanyState(null);
-              localStorage.removeItem('activeCompanyId');
+              try {
+                localStorage.removeItem('activeCompanyId');
+              } catch {
+                // Ignore storage errors
+              }
             }
             setLoading(false);
           },
@@ -96,10 +113,14 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
 
   const setActiveCompany = (company: Company | null) => {
     setActiveCompanyState(company);
-    if (company?.id) {
-      localStorage.setItem('activeCompanyId', company.id);
-    } else {
-      localStorage.removeItem('activeCompanyId');
+    try {
+      if (company?.id) {
+        localStorage.setItem('activeCompanyId', company.id);
+      } else {
+        localStorage.removeItem('activeCompanyId');
+      }
+    } catch {
+      // Ignore storage errors
     }
   };
 

@@ -454,14 +454,14 @@ function AppContent() {
   return (
     <AppRouter>
       <Routes>
-        <Route path="/login" element={user ? <Navigate to="/" /> : <Login />} />
+        <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
         <Route
           path="/"
           element={
             user ? (
               <Layout user={user} onReturnToSuperAdmin={isSuperAdmin ? () => setViewingSuperAdminAccounting(false) : undefined} />
             ) : (
-              <Navigate to="/login" />
+              <Navigate to="/login" replace />
             )
           }
         >
@@ -483,6 +483,7 @@ function AppContent() {
           <Route path="payroll" element={<Payroll />} />
           <Route path="budgets" element={<BudgetsScenarios />} />
         </Route>
+        <Route path="*" element={<Navigate to={user ? '/' : '/login'} replace />} />
       </Routes>
     </AppRouter>
   );
