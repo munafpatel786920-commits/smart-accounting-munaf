@@ -20,6 +20,7 @@ import Payroll from './pages/Payroll';
 import BudgetsScenarios from './pages/BudgetsScenarios';
 import StockGroups from './pages/StockGroups';
 import Login from './pages/Login';
+import LoginSplash from './components/LoginSplash';
 import SuperAdminPanel from './components/SuperAdminPanel';
 import { CompanyProvider, useCompany } from './contexts/CompanyContext';
 import { dataService, authService, isElectronEnvironment } from './services/dataService';
@@ -34,6 +35,45 @@ function AppContent() {
   const { activeCompany } = useCompany();
   const isOffline = isElectronEnvironment();
   const [viewingSuperAdminAccounting, setViewingSuperAdminAccounting] = useState(false);
+  const [showLoginSplash, setShowLoginSplash] = useState(false);
+  const prevUserUidRef = React.useRef<string | null>(null);
+  const authSettledOnceRef = React.useRef(false);
+
+  useEffect(() => {
+    if (loading) return;
+
+    const currentUid = user?.uid || null;
+    const prevUid = prevUserUidRef.current;
+
+    if (!authSettledOnceRef.current) {
+      authSettledOnceRef.current = true;
+      prevUserUidRef.current = currentUid;
+      if (currentUid) {
+        try {
+          if (sessionStorage.getItem('smartAccounting_splashShown') !== 'true') {
+            sessionStorage.setItem('smartAccounting_splashShown', 'true');
+            setShowLoginSplash(true);
+          }
+        } catch {
+          setShowLoginSplash(true);
+        }
+      }
+      return;
+    }
+
+    if (!prevUid && currentUid) {
+      try {
+        sessionStorage.setItem('smartAccounting_splashShown', 'true');
+      } catch {
+        // Ignore storage errors
+      }
+      setShowLoginSplash(true);
+    } else if (prevUid && !currentUid) {
+      setShowLoginSplash(false);
+    }
+
+    prevUserUidRef.current = currentUid;
+  }, [loading, user?.uid]);
 
   // Prevent mouse-wheel scroll from accidentally changing any manual number/amount input
   useEffect(() => {
@@ -364,7 +404,13 @@ function AppContent() {
     return (
       <div className="h-screen w-screen flex items-center justify-center bg-[#e8eef5] font-sans">
         <div className="bg-white border border-slate-200 rounded-xl shadow-md overflow-hidden w-72">
-          <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] px-4 py-2.5 text-center">
+          <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] px-4 py-2.5 flex items-center justify-center gap-2">
+            <img
+              src="/assets/aistudio/global_software_square.png"
+              alt="Global Software Logo"
+              data-keep-light="true"
+              className="w-6 h-6 rounded-md object-contain bg-white p-0.5 border border-white/30"
+            />
             <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
               Smart Accounting
             </span>
@@ -375,6 +421,15 @@ function AppContent() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (user && showLoginSplash) {
+    return (
+      <LoginSplash
+        userName={user.displayName || user.email?.split('@')[0]}
+        onComplete={() => setShowLoginSplash(false)}
+      />
     );
   }
 

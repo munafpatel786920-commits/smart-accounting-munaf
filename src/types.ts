@@ -311,6 +311,7 @@ export interface Company {
   enablePosInvoice?: boolean;
   enableBOM?: boolean;
   enableBudgetsAndScenarios?: boolean;
+  allowZeroValuedTransactions?: boolean;
   useSecurity?: boolean;
   securityUsername?: string;
   securityPassword?: string;

@@ -1536,6 +1536,62 @@ export default function Vouchers() {
       }
     }
 
+    // Validate zero quantity or zero rate for Purchase / Sales if not explicitly enabled
+    if (['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Sales Order', 'Purchase Order'].includes(formData.type)) {
+      if (!activeCompany?.allowZeroValuedTransactions) {
+        const items = formData.items || [];
+        if (items.length === 0) {
+          toast.error('Please add at least one stock item line.');
+          return;
+        }
+        for (const item of items) {
+          const qty = Number(item.quantity) !== undefined ? Number(item.quantity) : Number(item.billedQuantity);
+          const rate = Number(item.rate) || 0;
+          const amount = Number(item.amount) || 0;
+
+          if (!item.productId || item.productId.trim() === '') {
+            toast.error('Please select a valid product for each item line.');
+            return;
+          }
+          if (!qty || qty <= 0) {
+            toast.error(`Quantity cannot be zero or empty for item '${item.productName || 'Item'}'. Enable 'Allow Zero-Valued Transactions' in Company Settings if needed.`);
+            return;
+          }
+          if (rate <= 0 && amount <= 0) {
+            toast.error(`Rate or amount cannot be zero for item '${item.productName || 'Item'}'. Enable 'Allow Zero-Valued Transactions' in Company Settings if needed.`);
+            return;
+          }
+        }
+      }
+    }
+
+    // Prevent negative stock on Sales / Delivery Note
+    if (['Sales', 'Delivery Note', 'Sales Order'].includes(formData.type)) {
+      const otherVouchers = isEditing && editingId ? vouchers.filter(v => v.id !== editingId) : vouchers;
+      const productStocks = calculateProductStocks(products, otherVouchers, godowns);
+      const items = formData.items || [];
+
+      for (const item of items) {
+        if (!item.productId) continue;
+        const prod = products.find(p => p.id === item.productId);
+        const prodName = prod?.name || item.productName || 'Item';
+        const currentStock = showGodown
+          ? calculateGodownStock(item.productId, item.godownId || 'Main Location', otherVouchers, prod?.openingStock || 0, godowns)
+          : (productStocks[item.productId] ?? (Number(prod?.stockQuantity) || 0));
+
+        const requiredQty = Number(item.quantity) || Number(item.billedQuantity) || 0;
+
+        if (currentStock <= 0) {
+          toast.error(`Cannot sell '${prodName}': Current stock is 0 (Negative stock prevented).`);
+          return;
+        }
+        if (requiredQty > currentStock) {
+          toast.error(`Insufficient stock for '${prodName}': Requested (${requiredQty}), Available (${currentStock}).`);
+          return;
+        }
+      }
+    }
+
     try {
       const shouldSkip = isBillFulfillingNote(formData);
       const normalizedItems = (formData.items || []).map((item: any) => ({

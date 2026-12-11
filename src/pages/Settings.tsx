@@ -32,6 +32,7 @@ export default function Settings() {
   const [enablePosInvoice, setEnablePosInvoice] = useState(false);
   const [enableBOM, setEnableBOM] = useState(false);
   const [enableBudgetsAndScenarios, setEnableBudgetsAndScenarios] = useState(true);
+  const [allowZeroValuedTransactions, setAllowZeroValuedTransactions] = useState(false);
   const [useSeparateQtyColumns, setUseSeparateQtyColumns] = useState(false);
   const [voucherSettings, setVoucherSettings] = useState<any>({});
 
@@ -51,6 +52,7 @@ export default function Settings() {
       setEnablePosInvoice(!!activeCompany.enablePosInvoice);
       setEnableBOM(!!activeCompany.enableBOM);
       setEnableBudgetsAndScenarios(activeCompany.enableBudgetsAndScenarios !== false);
+      setAllowZeroValuedTransactions(!!activeCompany.allowZeroValuedTransactions);
       setUseSeparateQtyColumns(!!activeCompany.useSeparateQtyColumns);
       setVoucherSettings(activeCompany.voucherSettings || {});
     }
@@ -76,6 +78,7 @@ export default function Settings() {
         enablePosInvoice,
         enableBOM,
         enableBudgetsAndScenarios,
+        allowZeroValuedTransactions,
         useSeparateQtyColumns,
         voucherSettings,
         updatedAt: new Date().toISOString()
@@ -486,6 +489,25 @@ export default function Settings() {
                     </label>
                     <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
                       Plan Group/Ledger budgets with variance tracking and run What-If Scenario projections.
+                    </p>
+                  </div>
+                </div>
+
+                {/* ALLOW ZERO VALUED TRANSACTIONS TOGGLE */}
+                <div className="flex items-start space-x-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                  <input
+                    type="checkbox"
+                    id="allowZeroValuedTransactions"
+                    checked={allowZeroValuedTransactions}
+                    onChange={(e) => setAllowZeroValuedTransactions(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#0f2942]"
+                  />
+                  <div className="space-y-0.5">
+                    <label htmlFor="allowZeroValuedTransactions" className="font-bold text-xs cursor-pointer select-none text-slate-800">
+                      Allow Zero-Valued Transactions
+                    </label>
+                    <p className="text-[11px] text-slate-500 font-sans leading-relaxed">
+                      Allow saving Purchase &amp; Sales vouchers with zero quantity or zero rate without restrictions.
                     </p>
                   </div>
                 </div>

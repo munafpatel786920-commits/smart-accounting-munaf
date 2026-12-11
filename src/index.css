@@ -64,6 +64,34 @@ kbd {
   background: #64748b;
 }
 
+@keyframes splashPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes splashProgressFill {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.animate-splash-pop {
+  animation: splashPopIn 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-splash-progress {
+  animation: splashProgressFill 3.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Global Dark Mode Theme Layer (Screen Only - Preserves Print Sheets & White Badges) */
 @media screen {
   html.dark body,
