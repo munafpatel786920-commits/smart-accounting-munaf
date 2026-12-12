@@ -364,7 +364,7 @@ export default function Login() {
               <span className="text-amber-300">Accounting</span>
             </h1>
             <p className="text-xs text-sky-100/90 leading-relaxed mb-6">
-              Professional Tally-style Enterprise License Management &amp; Secure Activation System.
+              Professional Enterprise License Management &amp; Secure Activation System.
             </p>
 
             <div className="space-y-3">
