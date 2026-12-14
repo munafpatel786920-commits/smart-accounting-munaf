@@ -14,6 +14,7 @@ import {
   isNonPostingVoucher,
   calculateBudgetVarianceRows,
   calculateLedgerBalances,
+  calculateFinancialSummary,
   calculateScenarioLedgerBalances,
   getScenarioEffectiveVouchers
 } from '../lib/voucherUtils';
@@ -841,85 +842,8 @@ export default function Reports() {
   };
 
   const financialData = React.useMemo(() => {
-    const isPurchaseLedger = (l: Ledger) => {
-      const g = (l.group || '').toLowerCase();
-      const n = (l.name || '').toLowerCase();
-      return g === 'purchase accounts' || g === 'purchase account' || g === 'purchases' || g === 'purchase' || n.includes('purchase');
-    };
-    const isSalesLedger = (l: Ledger) => {
-      const g = (l.group || '').toLowerCase();
-      const n = (l.name || '').toLowerCase();
-      return g === 'sales accounts' || g === 'sales account' || g === 'sales' || n.includes('sales');
-    };
-    const isDirectExp = (l: Ledger) => {
-      const g = (l.group || '').toLowerCase();
-      return (g === 'direct expenses' || g.includes('direct exp')) && !isPurchaseLedger(l);
-    };
-    const isDirectInc = (l: Ledger) => {
-      const g = (l.group || '').toLowerCase();
-      return (g === 'direct incomes' || g.includes('direct inc')) && !isSalesLedger(l);
-    };
-
-    const isStockLedger = (l: Ledger) => {
-      const g = (l.group || '').toLowerCase();
-      const n = (l.name || '').toLowerCase();
-      return g === 'stock-in-hand' || g.includes('stock') || n === 'stock-in-hand' || n === 'closing stock';
-    };
-    const stockLedgers = reportLedgers.filter(l => getGroupCategory(l.group) === 'Assets' && isStockLedger(l));
-    const stockLedgersOpening = stockLedgers.reduce((s, l) => s + (Number(l.openingBalance) || 0), 0);
-    const stockLedgersBal = stockLedgers.reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to), 0);
-
-    const productsStockValue = products.reduce((sum, p) => {
-      const qty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
-      return sum + (qty * (p.purchasePrice || 0));
-    }, 0);
-    const productsOpeningStock = products.reduce((sum, p) => sum + ((p.openingStock || 0) * (p.purchasePrice || 0)), 0);
-
-    const openingStockValue = stockLedgersOpening > 0 ? stockLedgersOpening : productsOpeningStock;
-    const closingStockValue = productsStockValue > 0 ? productsStockValue : (stockLedgersBal > 0 ? stockLedgersBal : 0);
-
-    const purchaseTotal = reportLedgers.filter(isPurchaseLedger).reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-    const directExpTotal = reportLedgers.filter(isDirectExp).reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-    const salesTotal = -reportLedgers.filter(isSalesLedger).reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-    const directIncTotal = -reportLedgers.filter(isDirectInc).reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-
-    const grossProfit = (salesTotal + directIncTotal + closingStockValue) - (openingStockValue + purchaseTotal + directExpTotal);
-
-    const indirectExpTotal = reportLedgers
-      .filter(l => getGroupCategory(l.group) === 'Expenses' && !isPurchaseLedger(l) && !isDirectExp(l))
-      .reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-
-    const indirectIncTotal = -reportLedgers
-      .filter(l => getGroupCategory(l.group) === 'Income' && !isSalesLedger(l) && !isDirectInc(l))
-      .reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-
-    const isPL = (name: string) => {
-      const n = (name || '').toLowerCase();
-      return n === 'profit & loss a/c' || n === 'profit & loss' || n === 'p & l a/c' || n === 'p&l a/c' || n.includes('profit & loss') || n.includes('p & l') || n.includes('p&l');
-    };
-    const plLedger = reportLedgers.find(l => isPL(l.name));
-    const plOpenSigned = plLedger?.openingBalance 
-      ? ((plLedger.balanceType === 'Dr' || plLedger.openingBalance < 0) ? -Math.abs(plLedger.openingBalance) : Math.abs(plLedger.openingBalance))
-      : 0;
-
-    const currentNetProfit = (grossProfit + indirectIncTotal) - indirectExpTotal;
-    const netProfit = currentNetProfit + plOpenSigned;
-
-    return {
-      openingStockValue,
-      closingStockValue,
-      purchaseTotal,
-      directExpTotal,
-      salesTotal,
-      directIncTotal,
-      grossProfit,
-      indirectExpTotal,
-      indirectIncTotal,
-      currentNetProfit,
-      plOpeningBalance: plOpenSigned,
-      netProfit
-    };
-  }, [vouchers, ledgers, products, dateRange, reportLedgers]);
+    return calculateFinancialSummary(reportLedgers, vouchers, products, godowns, dateRange.to);
+  }, [vouchers, ledgers, products, godowns, dateRange.to, reportLedgers]);
 
   const activeBudget = React.useMemo(() => {
     if (budgets.length === 0) return null;
@@ -2684,14 +2608,14 @@ export default function Reports() {
                           <span className="font-medium">{formatBalance(financialData.openingStockValue)}</span>
                         </div>
                         
-                        {financialData.purchaseTotal > 0 && (
+                        {financialData.purchaseTotal !== 0 && (
                           <div className="pt-2">
                             <span className="font-bold text-gray-800">Purchase Accounts</span>
                             <div className="pl-4 space-y-1 italic text-gray-600 mt-1 pb-1 border-b border-gray-100">
-                              {ledgers.filter(l => l.group === 'Purchase Accounts' && getLedgerBalance(l.id!) !== 0).map(l => (
+                              {financialData.purchaseLedgers.filter(l => (financialData.ledgerBalances[l.id!] || 0) !== 0).map(l => (
                                 <div key={l.id} className="flex justify-between">
                                   <span>{l.name}</span>
-                                  <span>{formatBalance(getLedgerBalance(l.id!))}</span>
+                                  <span>{formatBalance(financialData.ledgerBalances[l.id!] || 0)}</span>
                                 </div>
                               ))}
                             </div>
@@ -2701,14 +2625,14 @@ export default function Reports() {
                           </div>
                         )}
 
-                        {financialData.directExpTotal > 0 && (
+                        {financialData.directExpTotal !== 0 && (
                           <div className="pt-2">
                             <span className="font-bold text-gray-800">Direct Expenses</span>
                             <div className="pl-4 space-y-1 italic text-gray-600 mt-1 pb-1 border-b border-gray-100">
-                              {ledgers.filter(l => l.group === 'Direct Expenses' && getLedgerBalance(l.id!) !== 0).map(l => (
+                              {financialData.directExpLedgers.filter(l => (financialData.ledgerBalances[l.id!] || 0) !== 0).map(l => (
                                 <div key={l.id} className="flex justify-between">
                                   <span>{l.name}</span>
-                                  <span>{formatBalance(getLedgerBalance(l.id!))}</span>
+                                  <span>{formatBalance(financialData.ledgerBalances[l.id!] || 0)}</span>
                                 </div>
                               ))}
                             </div>
@@ -2728,14 +2652,14 @@ export default function Reports() {
 
                       {/* Credit Side - Incomes */}
                       <div className="p-3 space-y-1">
-                        {financialData.salesTotal > 0 && (
+                        {financialData.salesTotal !== 0 && (
                           <div>
                             <span className="font-bold text-gray-800">Sales Accounts</span>
                             <div className="pl-4 space-y-1 italic text-gray-600 mt-1 pb-1 border-b border-gray-100">
-                              {ledgers.filter(l => l.group === 'Sales Accounts' && getLedgerBalance(l.id!) !== 0).map(l => (
+                              {financialData.salesLedgers.filter(l => (financialData.ledgerBalances[l.id!] || 0) !== 0).map(l => (
                                 <div key={l.id} className="flex justify-between">
                                   <span>{l.name}</span>
-                                  <span>{formatBalance(-getLedgerBalance(l.id!))}</span>
+                                  <span>{formatBalance(-(financialData.ledgerBalances[l.id!] || 0))}</span>
                                 </div>
                               ))}
                             </div>
@@ -2745,14 +2669,14 @@ export default function Reports() {
                           </div>
                         )}
 
-                        {financialData.directIncTotal > 0 && (
+                        {financialData.directIncTotal !== 0 && (
                           <div className="pt-2">
                             <span className="font-bold text-gray-800">Direct Incomes</span>
                             <div className="pl-4 space-y-1 italic text-gray-600 mt-1 pb-1 border-b border-gray-100">
-                              {ledgers.filter(l => l.group === 'Direct Incomes' && getLedgerBalance(l.id!) !== 0).map(l => (
+                              {financialData.directIncLedgers.filter(l => (financialData.ledgerBalances[l.id!] || 0) !== 0).map(l => (
                                 <div key={l.id} className="flex justify-between">
                                   <span>{l.name}</span>
-                                  <span>{formatBalance(-getLedgerBalance(l.id!))}</span>
+                                  <span>{formatBalance(-(financialData.ledgerBalances[l.id!] || 0))}</span>
                                 </div>
                               ))}
                             </div>
@@ -2799,14 +2723,14 @@ export default function Reports() {
                           </div>
                         )}
 
-                        {financialData.indirectExpTotal > 0 && (
+                        {financialData.indirectExpTotal !== 0 && (
                           <div className="pt-2">
                             <span className="font-bold text-gray-800">Indirect Expenses</span>
                             <div className="pl-4 space-y-1 italic text-gray-600 mt-1 pb-1 border-b border-gray-100">
-                              {ledgers.filter(l => l.group === 'Indirect Expenses' && getLedgerBalance(l.id!) !== 0).map(l => (
+                              {financialData.indirectExpLedgers.filter(l => (financialData.ledgerBalances[l.id!] || 0) !== 0).map(l => (
                                 <div key={l.id} className="flex justify-between">
                                   <span>{l.name}</span>
-                                  <span>{formatBalance(getLedgerBalance(l.id!))}</span>
+                                  <span>{formatBalance(financialData.ledgerBalances[l.id!] || 0)}</span>
                                 </div>
                               ))}
                             </div>
@@ -2833,14 +2757,14 @@ export default function Reports() {
                           </div>
                         )}
 
-                        {financialData.indirectIncTotal > 0 && (
+                        {financialData.indirectIncTotal !== 0 && (
                           <div className="pt-2">
                             <span className="font-bold text-gray-800">Indirect Incomes</span>
                             <div className="pl-4 space-y-1 italic text-gray-600 mt-1 pb-1 border-b border-gray-100">
-                              {ledgers.filter(l => l.group === 'Indirect Incomes' && getLedgerBalance(l.id!) !== 0).map(l => (
+                              {financialData.indirectIncLedgers.filter(l => (financialData.ledgerBalances[l.id!] || 0) !== 0).map(l => (
                                 <div key={l.id} className="flex justify-between">
                                   <span>{l.name}</span>
-                                  <span>{formatBalance(-getLedgerBalance(l.id!))}</span>
+                                  <span>{formatBalance(-(financialData.ledgerBalances[l.id!] || 0))}</span>
                                 </div>
                               ))}
                             </div>
@@ -2944,16 +2868,11 @@ export default function Reports() {
                   return g.includes('duties') || g.includes('tax') || n.includes('cgst') || n.includes('sgst') || n.includes('igst') || n === 'gst';
                 };
 
-                // Stock calculations
+                // Stock & P&L reuse shared financialData (single source of truth)
                 const stockLedgers = reportLedgers.filter(l => getGroupCategory(l.group) === 'Assets' && isStockLedger(l));
                 const stockLedgersOpening = stockLedgers.reduce((s, l) => s + (Number(l.openingBalance) || 0), 0);
-                const stockLedgersBal = stockLedgers.reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to), 0);
-
-                const productsStockValue = products.reduce((sum, p) => sum + ((p.stockQuantity || 0) * (p.purchasePrice || 0)), 0);
                 const productsOpeningStock = products.reduce((sum, p) => sum + ((p.openingStock || 0) * (p.purchasePrice || 0)), 0);
-
-                const effectiveClosingStock = productsStockValue > 0 ? productsStockValue : (stockLedgersBal > 0 ? stockLedgersBal : 0);
-                const effectiveOpeningStock = stockLedgersOpening > 0 ? stockLedgersOpening : productsOpeningStock;
+                const effectiveClosingStock = financialData.closingStockValue;
 
                 // Liabilities side ledgers
                 const capitalLedgers = reportLedgers.filter(l => getGroupCategory(l.group) === 'Liabilities' && isCapital(l));
@@ -2967,43 +2886,8 @@ export default function Reports() {
                 const investmentLedgers = reportLedgers.filter(l => getGroupCategory(l.group) === 'Assets' && isInvestment(l));
                 const currentAssetLedgers = reportLedgers.filter(l => getGroupCategory(l.group) === 'Assets' && !isFixedAsset(l) && !isInvestment(l) && !isStockLedger(l));
 
-                // 2. Net Profit Calculation across ALL P&L Ledgers (as of dateRange.to)
-                const isPurchaseLedger = (l: Ledger) => {
-                  const g = (l.group || '').toLowerCase();
-                  const n = (l.name || '').toLowerCase();
-                  return g === 'purchase accounts' || g === 'purchase account' || g === 'purchases' || g === 'purchase' || n.includes('purchase');
-                };
-                const isSalesLedger = (l: Ledger) => {
-                  const g = (l.group || '').toLowerCase();
-                  const n = (l.name || '').toLowerCase();
-                  return g === 'sales accounts' || g === 'sales account' || g === 'sales' || n.includes('sales');
-                };
-                const isDirectExp = (l: Ledger) => {
-                  const g = (l.group || '').toLowerCase();
-                  return (g === 'direct expenses' || g.includes('direct exp')) && !isPurchaseLedger(l);
-                };
-                const isDirectInc = (l: Ledger) => {
-                  const g = (l.group || '').toLowerCase();
-                  return (g === 'direct incomes' || g.includes('direct inc')) && !isSalesLedger(l);
-                };
-
-                const purchaseTotal = reportLedgers.filter(isPurchaseLedger).reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-                const directExpTotal = reportLedgers.filter(isDirectExp).reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-                const salesTotal = -reportLedgers.filter(isSalesLedger).reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-                const directIncTotal = -reportLedgers.filter(isDirectInc).reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-
-                const grossProfit = (salesTotal + directIncTotal + effectiveClosingStock) - (effectiveOpeningStock + purchaseTotal + directExpTotal);
-
-                const indirectExpTotal = reportLedgers
-                  .filter(l => getGroupCategory(l.group) === 'Expenses' && !isPurchaseLedger(l) && !isDirectExp(l))
-                  .reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-
-                const indirectIncTotal = -reportLedgers
-                  .filter(l => getGroupCategory(l.group) === 'Income' && !isSalesLedger(l) && !isDirectInc(l))
-                  .reduce((sum, l) => sum + getLedgerBalanceAsOf(l.id!, dateRange.to, true), 0);
-
-                const currentNetProfit = (grossProfit + indirectIncTotal) - indirectExpTotal;
-                const netProfit = currentNetProfit + plOpenSigned;
+                const currentNetProfit = financialData.currentNetProfit;
+                const netProfit = financialData.netProfit;
 
                 // 3. Difference in Opening Balances
                 let totalDrOpening = 0;

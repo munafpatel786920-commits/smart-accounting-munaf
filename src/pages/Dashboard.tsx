@@ -68,7 +68,7 @@ import {
   Legend
 } from 'recharts';
 import { useCompany } from '../contexts/CompanyContext';
-import { calculateLedgerBalances, calculateProductStocks, isNonPostingVoucher } from '../lib/voucherUtils';
+import { calculateFinancialSummary, isNonPostingVoucher } from '../lib/voucherUtils';
 import { dataService } from '../services/dataService';
 import ProductSummaryModal from '../components/ProductSummaryModal';
 import VoucherPrint from '../components/VoucherPrint';
@@ -116,7 +116,6 @@ export default function Dashboard() {
   const [monthlyData, setMonthlyData] = useState<any[]>([]);
   const [productSalesData, setProductSalesData] = useState<any[]>([]);
   const [topCustomersData, setTopCustomersData] = useState<any[]>([]);
-  const [productStocks, setProductStocks] = useState<Record<string, number>>({});
   const [expenseBreakdownData, setExpenseBreakdownData] = useState<any[]>([]);
   const [cashFlowTrendData, setCashFlowTrendData] = useState<any[]>([]);
 
@@ -141,9 +140,12 @@ export default function Dashboard() {
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
   }, [selectedSummaryVoucher, selectedSummaryProduct, activeDetailModal]);
 
-  const ledgerBalances = React.useMemo(() => {
-    return calculateLedgerBalances(ledgers, vouchers);
-  }, [ledgers, vouchers]);
+  const financialSummary = React.useMemo(() => {
+    return calculateFinancialSummary(ledgers, vouchers, products, godowns);
+  }, [ledgers, vouchers, products, godowns]);
+
+  const ledgerBalances = financialSummary.ledgerBalances;
+  const productStocks = financialSummary.productStocks;
 
   const sundryDebtors = React.useMemo(() => {
     return ledgers
@@ -162,13 +164,6 @@ export default function Dashboard() {
   useEffect(() => {
     if (!ledgers.length && !vouchers.length) return;
 
-    const ledgerBalances = calculateLedgerBalances(ledgers, vouchers);
-    const calculatedStocks = calculateProductStocks(products, vouchers);
-    setProductStocks(calculatedStocks);
-
-    const openingStockValue = products.reduce((sum, p) => sum + ((p.openingStock || 0) * (p.purchasePrice || 0)), 0);
-    const closingStockValue = products.reduce((sum, p) => sum + ((calculatedStocks[p.id!] || 0) * (p.purchasePrice || 0)), 0);
-
     const getGroupCurrentBalance = (groupNames: string[], includeCashByName: boolean = false) => {
       return ledgers
         .filter(l => 
@@ -178,51 +173,6 @@ export default function Dashboard() {
         .reduce((sum, l) => sum + (Number(ledgerBalances[l.id!]) || 0), 0);
     };
 
-    // 1. Sales from Ledgers (Normal Cr balance is negative in Dr-positive signed balances, so negate)
-    const salesFromLedgers = -getGroupCurrentBalance(['Sales Accounts', 'Sales Account', 'Sales']);
-    
-    // 2. Direct Incomes from Ledgers
-    const directIncFromLedgers = -getGroupCurrentBalance(['Direct Incomes', 'Direct Income']);
-    
-    // 3. Indirect Incomes from Ledgers
-    const indirectIncFromLedgers = -getGroupCurrentBalance(['Indirect Incomes', 'Indirect Income', 'Income', 'Incomes', 'Revenue', 'Operating Income', 'Other Income']);
-
-    // 4. All Income-categorized Ledgers sum
-    const allIncomeLedgers = ledgers.filter(l => getGroupCategory(l.group) === 'Income');
-    const incomeFromAllIncomeLedgers = allIncomeLedgers.reduce((sum, l) => {
-      const bal = Number(ledgerBalances[l.id!]) || 0;
-      // In double-entry convention, income credit balance is negative -> turn to positive revenue
-      return sum + (bal < 0 ? -bal : Math.abs(bal));
-    }, 0);
-
-    // 5. Total Sales from Vouchers
-    const salesVouchersTotal = vouchers
-      .filter(v => (v.type === 'Sales' || v.type === 'Sales Order') && v.status !== 'Cancelled' && v.status !== 'Optional')
-      .reduce((sum, v) => sum + (Number(v.totalAmount) || Number(v.amount) || 0), 0);
-
-    // 6. Purchases
-    const purchaseFromLedgers = getGroupCurrentBalance(['Purchase Accounts', 'Purchase Account', 'Purchase', 'Purchases']);
-    const purchaseVouchersTotal = vouchers
-      .filter(v => (v.type === 'Purchase' || v.type === 'Purchase Order') && v.status !== 'Cancelled' && v.status !== 'Optional')
-      .reduce((sum, v) => sum + (Number(v.totalAmount) || Number(v.amount) || 0), 0);
-
-    const directExpTotal = getGroupCurrentBalance(['Direct Expenses', 'Direct Expense']);
-    const indirectExpTotal = getGroupCurrentBalance(['Indirect Expenses', 'Indirect Expense']);
-
-    const salesTotal = Math.max(salesFromLedgers > 0 ? salesFromLedgers : 0, salesVouchersTotal);
-    const purchaseTotal = Math.max(purchaseFromLedgers > 0 ? purchaseFromLedgers : 0, purchaseVouchersTotal);
-    const directIncTotal = Math.max(0, directIncFromLedgers);
-    const indirectIncTotal = Math.max(0, indirectIncFromLedgers);
-
-    const grossProfit = (salesTotal + directIncTotal + closingStockValue) - (openingStockValue + purchaseTotal + directExpTotal);
-    const netProfit = (grossProfit + indirectIncTotal) - indirectExpTotal;
-
-    const income = Math.max(
-      salesTotal + directIncTotal + indirectIncTotal,
-      incomeFromAllIncomeLedgers
-    );
-    const expenses = purchaseTotal + directExpTotal + indirectExpTotal;
-
     const receivables = getGroupCurrentBalance(['Sundry Debtors']);
     const payables = Math.abs(getGroupCurrentBalance(['Sundry Creditors']));
     const cashInHand = getGroupCurrentBalance(['Cash-in-Hand', 'Cash in Hand'], true);
@@ -230,20 +180,20 @@ export default function Dashboard() {
     const cashBankBalance = cashInHand + bankBalance;
 
     setStats({
-      income,
-      expenses,
-      profit: netProfit,
-      grossProfit,
+      income: financialSummary.totalIncome,
+      expenses: financialSummary.totalExpenses,
+      profit: financialSummary.netProfit,
+      grossProfit: financialSummary.grossProfit,
       receivables,
       payables,
-      stockValue: closingStockValue,
-      totalSales: salesTotal,
-      totalPurchases: purchaseTotal,
+      stockValue: financialSummary.closingStockValue,
+      totalSales: financialSummary.salesTotal,
+      totalPurchases: financialSummary.purchaseTotal,
       cashInHand,
       bankBalance,
       cashBankBalance
     });
-  }, [vouchers, ledgers, products]);
+  }, [vouchers, ledgers, products, financialSummary, ledgerBalances]);
 
   const lowStockProducts = products
     .map(p => ({ ...p, stock: productStocks[p.id!] || 0 }))
@@ -252,7 +202,7 @@ export default function Dashboard() {
 
   const topDebtors = ledgers
     .filter(l => l.group === 'Sundry Debtors')
-    .map(l => ({ ...l, balance: Number(calculateLedgerBalances(ledgers, vouchers)[l.id!]) || 0 }))
+    .map(l => ({ ...l, balance: Number(ledgerBalances[l.id!]) || 0 }))
     .filter(l => l.balance > 0)
     .sort((a, b) => b.balance - a.balance)
     .slice(0, 5);
@@ -808,13 +758,16 @@ export default function Dashboard() {
             <Wallet size={15} className={stats.profit >= 0 ? 'text-emerald-400' : 'text-amber-300'} />
           </div>
           <div className="p-4">
-            <div className={`text-2xl font-extrabold tracking-tight tabular-nums font-mono ${
+            <div className={`text-2xl font-extrabold tracking-tight tabular-nums font-mono flex items-baseline gap-2 flex-wrap ${
               stats.profit >= 0 ? 'text-emerald-700' : 'text-rose-700'
             }`}>
-              {formatBalance(stats.profit)}
+              <span>{formatCurrency(Math.abs(stats.profit))}</span>
+              <span className="text-xs font-bold uppercase tracking-wide">
+                {stats.profit >= 0 ? 'Net Profit' : 'Net Loss'}
+              </span>
             </div>
             <div className="mt-1.5 flex items-center gap-1 text-xs text-slate-600 font-semibold">
-              <span>{stats.profit >= 0 ? 'Net Profit Margin' : 'Operating Deficit'} · Audit Trail</span>
+              <span>{stats.profit >= 0 ? 'Net Profit Margin' : 'Net Loss (Operating Deficit)'} · Audit Trail</span>
             </div>
           </div>
         </div>
@@ -873,15 +826,15 @@ export default function Dashboard() {
             onClick={() => { setActiveDetailModal('gross_profit'); setModalSearchTerm(''); }}
             className="bg-white p-3 rounded-lg border border-slate-200 hover:border-[#0f2942] hover:bg-blue-50/50 cursor-pointer transition-all"
           >
-            <div className="text-[11px] text-slate-600 font-semibold mb-1">Gross Profit</div>
-            <div className="text-sm font-extrabold text-emerald-700 tabular-nums font-mono">{formatCurrency(stats.grossProfit)}</div>
+            <div className="text-[11px] text-slate-600 font-semibold mb-1">{stats.grossProfit >= 0 ? 'Gross Profit' : 'Gross Loss'}</div>
+            <div className={`text-sm font-extrabold tabular-nums font-mono ${stats.grossProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{formatCurrency(Math.abs(stats.grossProfit))}</div>
           </div>
           <div 
             onClick={() => { setActiveDetailModal('profit_loss'); setModalSearchTerm(''); }}
             className="bg-white p-3 rounded-lg border border-slate-200 hover:border-[#0f2942] hover:bg-blue-50/50 cursor-pointer transition-all"
           >
-            <div className="text-[11px] text-slate-600 font-semibold mb-1">Net P&amp;L</div>
-            <div className={`text-sm font-extrabold tabular-nums font-mono ${stats.profit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{formatBalance(stats.profit)}</div>
+            <div className="text-[11px] text-slate-600 font-semibold mb-1">{stats.profit >= 0 ? 'Net Profit' : 'Net Loss'}</div>
+            <div className={`text-sm font-extrabold tabular-nums font-mono ${stats.profit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>{formatCurrency(Math.abs(stats.profit))}</div>
           </div>
           <div 
             onClick={() => { setActiveDetailModal('cash_in_hand'); setModalSearchTerm(''); }}
@@ -1365,25 +1318,36 @@ export default function Dashboard() {
 
               {/* === 3: Profit & Loss Sheet === */}
               {activeDetailModal === 'profit_loss' && (() => {
-                const indirectIncomes = ledgers.filter(l => l.group === 'Indirect Incomes');
-                const indirectExpenses = ledgers.filter(l => l.group === 'Indirect Expenses');
-
-                const totalIndIncomes = indirectIncomes.reduce((sum, l) => sum + Math.abs(Number(ledgerBalances[l.id!]) || 0), 0);
-                const totalIndExpenses = indirectExpenses.reduce((sum, l) => sum + (Number(ledgerBalances[l.id!]) || 0), 0);
-                const netProfitLoss = stats.grossProfit + totalIndIncomes - totalIndExpenses;
+                const {
+                  grossProfit,
+                  indirectExpenses,
+                  indirectIncomes,
+                  indirectExpTotal,
+                  indirectIncTotal,
+                  netProfit
+                } = {
+                  grossProfit: financialSummary.grossProfit,
+                  indirectExpenses: financialSummary.indirectExpLedgers,
+                  indirectIncomes: financialSummary.indirectIncLedgers,
+                  indirectExpTotal: financialSummary.indirectExpTotal,
+                  indirectIncTotal: financialSummary.indirectIncTotal,
+                  netProfit: financialSummary.netProfit
+                };
 
                 return (
                   <div className="space-y-6">
                     <div className="flex justify-between items-center bg-white p-4 border border-slate-200 rounded-xl shadow-xs">
                       <div>
-                        <div className="text-xs text-slate-500 font-bold uppercase">Net Profit Margin</div>
-                        <div className={`text-2xl font-extrabold mt-1 font-mono tabular-nums ${netProfitLoss >= 0 ? 'text-emerald-700':'text-rose-600'}`}>
-                          {formatBalance(netProfitLoss)}
+                        <div className="text-xs text-slate-500 font-bold uppercase">{netProfit >= 0 ? 'Net Profit' : 'Net Loss'}</div>
+                        <div className={`text-2xl font-extrabold mt-1 font-mono tabular-nums ${netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          {formatCurrency(Math.abs(netProfit))}
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-xs text-slate-500 font-bold uppercase">Trading Gross Profit</div>
-                        <div className="text-lg font-bold text-emerald-700 mt-1 font-mono tabular-nums">{formatCurrency(stats.grossProfit)}</div>
+                        <div className="text-xs text-slate-500 font-bold uppercase">{grossProfit >= 0 ? 'Trading Gross Profit' : 'Trading Gross Loss'}</div>
+                        <div className={`text-lg font-bold mt-1 font-mono tabular-nums ${grossProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          {formatCurrency(Math.abs(grossProfit))}
+                        </div>
                       </div>
                     </div>
 
@@ -1395,17 +1359,29 @@ export default function Dashboard() {
                           <span>Dr Balance</span>
                         </div>
                         <div className="p-3 space-y-2">
-                          {indirectExpenses.map(l => (
-                            <div key={l.id} className="flex justify-between border-b border-slate-100 py-1">
-                              <span className="text-slate-700 font-medium">{l.name}</span>
-                              <span className="font-bold text-slate-900 font-mono tabular-nums">{formatCurrency(Number(ledgerBalances[l.id!]) || 0)}</span>
+                          {grossProfit < 0 && (
+                            <div className="flex justify-between border-b border-slate-100 py-1 bg-rose-50/60 px-1.5 rounded">
+                              <span className="text-rose-900 font-bold">Gross Loss b/f (from trading)</span>
+                              <span className="font-bold text-rose-800 font-mono tabular-nums">{formatCurrency(Math.abs(grossProfit))}</span>
                             </div>
-                          ))}
-                          {indirectExpenses.length === 0 && <div className="text-slate-400 italic py-2">No indirect expense ledger records found.</div>}
+                          )}
+                          {indirectExpenses.map(l => {
+                            const bal = Number(ledgerBalances[l.id!]) || 0;
+                            if (bal === 0) return null;
+                            return (
+                              <div key={l.id} className="flex justify-between border-b border-slate-100 py-1">
+                                <span className="text-slate-700 font-medium">{l.name}</span>
+                                <span className="font-bold text-slate-900 font-mono tabular-nums">{formatCurrency(bal)}</span>
+                              </div>
+                            );
+                          })}
+                          {indirectExpenses.every(l => (Number(ledgerBalances[l.id!]) || 0) === 0) && grossProfit >= 0 && (
+                            <div className="text-slate-400 italic py-2">No indirect expense ledger records found.</div>
+                          )}
                         </div>
                         <div className="bg-rose-50/70 p-2.5 border-t border-slate-200 flex justify-between font-extrabold text-rose-800">
-                          <span>Total Indirect Expenses</span>
-                          <span className="font-mono tabular-nums">{formatCurrency(totalIndExpenses)}</span>
+                          <span>Total Debit (Expenses)</span>
+                          <span className="font-mono tabular-nums">{formatCurrency(indirectExpTotal + (grossProfit < 0 ? Math.abs(grossProfit) : 0))}</span>
                         </div>
                       </div>
 
@@ -1416,21 +1392,29 @@ export default function Dashboard() {
                           <span>Cr Balance</span>
                         </div>
                         <div className="p-3 space-y-2">
-                          <div className="flex justify-between border-b border-slate-100 py-1 bg-emerald-50/50 px-1.5 rounded">
-                            <span className="text-emerald-900 font-bold">Gross Profit (from trading)</span>
-                            <span className="font-bold text-emerald-800 font-mono tabular-nums">{formatCurrency(stats.grossProfit)}</span>
-                          </div>
-                          {indirectIncomes.map(l => (
-                            <div key={l.id} className="flex justify-between border-b border-slate-100 py-1">
-                              <span className="text-slate-700 font-medium">{l.name}</span>
-                              <span className="font-bold text-slate-900 font-mono tabular-nums">{formatCurrency(Math.abs(Number(ledgerBalances[l.id!]) || 0))}</span>
+                          {grossProfit >= 0 && (
+                            <div className="flex justify-between border-b border-slate-100 py-1 bg-emerald-50/50 px-1.5 rounded">
+                              <span className="text-emerald-900 font-bold">Gross Profit b/f (from trading)</span>
+                              <span className="font-bold text-emerald-800 font-mono tabular-nums">{formatCurrency(grossProfit)}</span>
                             </div>
-                          ))}
-                          {indirectIncomes.length === 0 && <div className="text-slate-400 italic py-2">No indirect income ledger records found.</div>}
+                          )}
+                          {indirectIncomes.map(l => {
+                            const bal = -(Number(ledgerBalances[l.id!]) || 0);
+                            if (bal === 0) return null;
+                            return (
+                              <div key={l.id} className="flex justify-between border-b border-slate-100 py-1">
+                                <span className="text-slate-700 font-medium">{l.name}</span>
+                                <span className="font-bold text-slate-900 font-mono tabular-nums">{formatCurrency(bal)}</span>
+                              </div>
+                            );
+                          })}
+                          {indirectIncomes.every(l => (Number(ledgerBalances[l.id!]) || 0) === 0) && grossProfit < 0 && (
+                            <div className="text-slate-400 italic py-2">No indirect income ledger records found.</div>
+                          )}
                         </div>
                         <div className="bg-emerald-50/70 p-2.5 border-t border-slate-200 flex justify-between font-extrabold text-emerald-800">
-                          <span>Total Indirect Incomes</span>
-                          <span className="font-mono tabular-nums">{formatCurrency(totalIndIncomes + stats.grossProfit)}</span>
+                          <span>Total Credit (Incomes)</span>
+                          <span className="font-mono tabular-nums">{formatCurrency(indirectIncTotal + (grossProfit > 0 ? grossProfit : 0))}</span>
                         </div>
                       </div>
                     </div>
@@ -1599,30 +1583,32 @@ export default function Dashboard() {
 
               {/* === 8: gross_profit (Trading Calculation Account) === */}
               {activeDetailModal === 'gross_profit' && (() => {
-                const openingStockValue = products.reduce((sum, p) => sum + ((p.openingStock || 0) * p.purchasePrice), 0);
-                const purchasesTotalValue = stats.totalPurchases;
-                
-                // Direct ledger groupings
-                const directIncLedgers = ledgers.filter(l => l.group === 'Direct Incomes');
-                const directExpLedgers = ledgers.filter(l => l.group === 'Direct Expenses');
-
-                const totalDirIncExSales = directIncLedgers.reduce((sum, l) => sum + Math.abs(Number(ledgerBalances[l.id!]) || 0), 0);
-                const totalDirExpExPurch = directExpLedgers.reduce((sum, l) => sum + (Number(ledgerBalances[l.id!]) || 0), 0);
+                const {
+                  openingStockValue,
+                  purchaseTotal: purchasesTotalValue,
+                  directExpLedgers,
+                  directExpTotal: totalDirExpExPurch,
+                  salesTotal,
+                  directIncLedgers,
+                  directIncTotal: totalDirIncExSales,
+                  closingStockValue,
+                  grossProfit
+                } = financialSummary;
 
                 const totalLeftDebitTrading = openingStockValue + purchasesTotalValue + totalDirExpExPurch;
-                const totalRightCreditTrading = stats.totalSales + totalDirIncExSales + stats.stockValue;
+                const totalRightCreditTrading = salesTotal + totalDirIncExSales + closingStockValue;
 
                 return (
                   <div className="space-y-6">
                     <div className="bg-white p-4 border border-slate-200 rounded-xl shadow-xs flex justify-between items-center text-xs">
                       <div>
-                        <div className="text-slate-500 font-bold uppercase">Calculated Gross Margin</div>
-                        <div className="text-2xl font-extrabold text-emerald-700 mt-1 font-mono tabular-nums">{formatCurrency(stats.grossProfit)}</div>
+                        <div className="text-slate-500 font-bold uppercase">{grossProfit >= 0 ? 'Calculated Gross Profit' : 'Calculated Gross Loss'}</div>
+                        <div className={`text-2xl font-extrabold mt-1 font-mono tabular-nums ${grossProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>{formatCurrency(Math.abs(grossProfit))}</div>
                       </div>
                       <div className="text-right">
                         <div className="text-slate-500 font-bold uppercase">Margin Profitability %</div>
                         <div className="text-lg font-bold text-[#0f2942] mt-1 font-mono tabular-nums">
-                          {stats.totalSales > 0 ? `${((stats.grossProfit / stats.totalSales) * 100).toFixed(2)}%` : "0.00%"}
+                          {salesTotal > 0 ? `${((grossProfit / salesTotal) * 100).toFixed(2)}%` : "0.00%"}
                         </div>
                       </div>
                     </div>
@@ -1666,18 +1652,18 @@ export default function Dashboard() {
                         <div className="p-3 space-y-2.5">
                           <div className="flex justify-between border-b border-slate-100 pb-1">
                             <span className="text-slate-600">Sales Accounts Turnover</span>
-                            <span className="font-extrabold text-[#0f2942] font-mono tabular-nums">{formatCurrency(stats.totalSales)}</span>
+                            <span className="font-extrabold text-[#0f2942] font-mono tabular-nums">{formatCurrency(salesTotal)}</span>
                           </div>
                           {directIncLedgers.map(l => (
                             <div key={l.id} className="flex justify-between border-b border-slate-100 pb-1">
                               <span className="text-slate-600 pl-2">{l.name} (Direct Inc)</span>
-                              <span className="font-semibold text-slate-800 font-mono tabular-nums">{formatCurrency(Math.abs(Number(ledgerBalances[l.id!]) || 0))}</span>
+                              <span className="font-semibold text-slate-800 font-mono tabular-nums">{formatCurrency(-(Number(ledgerBalances[l.id!]) || 0))}</span>
                             </div>
                           ))}
                           {directIncLedgers.length === 0 && <div className="text-slate-400 italic pl-2">No other direct incomes.</div>}
                           <div className="flex justify-between border-b border-slate-100 pb-1">
                             <span className="text-slate-600">Valued Closing Stock</span>
-                            <span className="font-extrabold text-slate-800 font-mono tabular-nums">{formatCurrency(stats.stockValue)}</span>
+                            <span className="font-extrabold text-slate-800 font-mono tabular-nums">{formatCurrency(closingStockValue)}</span>
                           </div>
                         </div>
                         <div className="bg-slate-100 p-2.5 border-t border-slate-200 flex justify-between font-bold text-slate-800">
@@ -1687,8 +1673,8 @@ export default function Dashboard() {
                       </div>
                     </div>
 
-                    <div className="bg-emerald-50 text-emerald-800 p-3 border border-emerald-200 rounded-xl text-center font-bold">
-                      Revenues ({formatCurrency(totalRightCreditTrading)}) - Cost Elements ({formatCurrency(totalLeftDebitTrading)}) = {formatCurrency(stats.grossProfit)} Gross Profit
+                    <div className={`p-3 border rounded-xl text-center font-bold ${grossProfit >= 0 ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}`}>
+                      Revenues ({formatCurrency(totalRightCreditTrading)}) - Cost Elements ({formatCurrency(totalLeftDebitTrading)}) = {formatCurrency(Math.abs(grossProfit))} {grossProfit >= 0 ? 'Gross Profit' : 'Gross Loss'}
                     </div>
                   </div>
                 );

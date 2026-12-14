@@ -24,6 +24,17 @@ const safeUpdateDoc = async (docRef: DocumentReference, data: any) => {
   }
 };
 
+const NON_FINANCIAL_VOUCHER_TYPES = new Set([
+  'Sales Order',
+  'Purchase Order',
+  'Delivery Note',
+  'Receipt Note',
+  'Stock Journal',
+  'Physical Stock',
+  'Rejection In',
+  'Rejection Out'
+]);
+
 export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) => {
   const balances: Record<string, number> = {};
   
@@ -39,18 +50,34 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
     balances[l.id!] = opening;
   });
 
+  const defaultSalesLedger = ledgers.find(l => l.group === 'Sales Accounts' || (l.name || '').trim().toLowerCase() === 'sales a/c');
+  const defaultPurchaseLedger = ledgers.find(l => l.group === 'Purchase Accounts' || (l.name || '').trim().toLowerCase() === 'purchase a/c');
+
   // Apply vouchers
   vouchers.forEach(v => {
     if (isNonPostingVoucher(v)) return;
+    if (NON_FINANCIAL_VOUCHER_TYPES.has((v.type || '').trim())) return;
+
     const total = Number(v.totalAmount) || Number(v.amount) || 0;
+
+    if (v.type === 'Manufacturing Journal') {
+      if (v.additionalCharges && Array.isArray(v.additionalCharges)) {
+        v.additionalCharges.forEach(charge => {
+          if (charge.ledgerId && balances[charge.ledgerId] !== undefined) {
+            balances[charge.ledgerId] -= (Number(charge.amount) || 0);
+          }
+        });
+      }
+      return;
+    }
     
     if (v.mode === 'Double Entry') {
       if (v.items) {
         v.items.forEach(item => {
           if (item.ledgerId && balances[item.ledgerId] !== undefined) {
-            let balanceChange = item.amount;
+            let balanceChange = Number(item.amount) || 0;
             if (item.type === 'Cr') {
-              balanceChange = -item.amount;
+              balanceChange = -balanceChange;
             }
             balances[item.ledgerId] += balanceChange;
           }
@@ -59,7 +86,7 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
     } else if (v.mode === 'Normal') {
       if (v.ledgerId && balances[v.ledgerId] !== undefined) {
         let balanceChange = 0;
-        if (v.type === 'Payment') {
+        if (v.type === 'Payment' || v.type === 'Journal') {
           balanceChange = -total;
         } else if (v.type === 'Receipt' || v.type === 'Contra') {
           balanceChange = total;
@@ -70,13 +97,14 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
       if (v.items) {
         v.items.forEach(item => {
           if (item.ledgerId && balances[item.ledgerId] !== undefined) {
+            const itemAmt = Number(item.amount) || 0;
             let itemBalanceChange = 0;
             if (v.type === 'Payment') {
-              itemBalanceChange = item.amount;
+              itemBalanceChange = itemAmt;
             } else if (v.type === 'Receipt' || v.type === 'Contra') {
-              itemBalanceChange = -item.amount;
+              itemBalanceChange = -itemAmt;
             } else if (v.type === 'Journal' || v.type === 'Memorandum' || v.type === 'Reversing Journal') {
-              itemBalanceChange = item.amount;
+              itemBalanceChange = itemAmt;
             }
             balances[item.ledgerId] += itemBalanceChange;
           }
@@ -96,32 +124,41 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
       // Invoice Mode
       if (v.ledgerId && balances[v.ledgerId] !== undefined) {
         let balanceChange = 0;
-        if (v.type === 'Sales' || v.type === 'Debit Note' || v.type === 'Payment') {
+        if (v.type === 'Sales' || v.type === 'Debit Note' || v.type === 'Receipt') {
           balanceChange = total;
-        } else if (v.type === 'Purchase' || v.type === 'Credit Note' || v.type === 'Receipt') {
+        } else if (v.type === 'Purchase' || v.type === 'Credit Note' || v.type === 'Payment') {
           balanceChange = -total;
         }
         balances[v.ledgerId] += balanceChange;
       }
 
-      if (v.salesPurchaseLedgerId && balances[v.salesPurchaseLedgerId] !== undefined) {
-        const amountToUpdate = (v.type === 'Payment' || v.type === 'Receipt') 
-          ? total 
-          : ((v.amount !== undefined && v.amount !== null && !isNaN(Number(v.amount)) && Number(v.amount) > 0) ? Number(v.amount) : total);
-          
-        let balanceChange = 0;
-        if (v.type === 'Sales' || v.type === 'Debit Note' || v.type === 'Payment') {
-          balanceChange = amountToUpdate;
-        } else if (v.type === 'Purchase' || v.type === 'Credit Note' || v.type === 'Receipt') {
-          balanceChange = -amountToUpdate;
-        }
-        balances[v.salesPurchaseLedgerId] -= balanceChange;
-      }
-
-      // Handle GST in Invoice Mode
       const isSalesSide = v.type === 'Sales' || v.type === 'Debit Note';
       const isPurchaseSide = v.type === 'Purchase' || v.type === 'Credit Note';
+
       if (isSalesSide || isPurchaseSide) {
+        const hasTaxableAmount =
+          v.amount !== undefined &&
+          v.amount !== null &&
+          String(v.amount).trim() !== '' &&
+          !isNaN(Number(v.amount));
+        const amountToUpdate = hasTaxableAmount ? Number(v.amount) : total;
+
+        const targetSpLedgerId = v.salesPurchaseLedgerId
+          ? v.salesPurchaseLedgerId
+          : (isSalesSide ? defaultSalesLedger?.id : defaultPurchaseLedger?.id);
+
+        if (targetSpLedgerId && balances[targetSpLedgerId] !== undefined) {
+          balances[targetSpLedgerId] += (isSalesSide ? -amountToUpdate : amountToUpdate);
+        } else if (v.items && Array.isArray(v.items)) {
+          v.items.forEach(item => {
+            if (item.ledgerId && balances[item.ledgerId] !== undefined) {
+              const itemAmt = Number(item.amount) || 0;
+              balances[item.ledgerId] += (isSalesSide ? -itemAmt : itemAmt);
+            }
+          });
+        }
+
+        // Handle GST in Invoice Mode
         const cgst = Number(v.cgst) || 0;
         const sgst = Number(v.sgst) || 0;
         const igst = Number(v.igst) || 0;
@@ -155,6 +192,8 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
             balances[igstLedger.id!] += (isSalesSide ? -igst : igst);
           }
         }
+      } else if ((v.type === 'Payment' || v.type === 'Receipt') && v.salesPurchaseLedgerId && balances[v.salesPurchaseLedgerId] !== undefined) {
+        balances[v.salesPurchaseLedgerId] += (v.type === 'Payment' ? total : -total);
       }
 
       // Handle Additional Charges in Invoice Mode
@@ -170,6 +209,150 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
   });
 
   return balances;
+};
+
+export interface FinancialSummary {
+  openingStockValue: number;
+  closingStockValue: number;
+  purchaseTotal: number;
+  directExpTotal: number;
+  salesTotal: number;
+  directIncTotal: number;
+  grossProfit: number;
+  indirectExpTotal: number;
+  indirectIncTotal: number;
+  currentNetProfit: number;
+  plOpeningBalance: number;
+  netProfit: number;
+  totalIncome: number;
+  totalExpenses: number;
+  ledgerBalances: Record<string, number>;
+  productStocks: Record<string, number>;
+  purchaseLedgers: Ledger[];
+  directExpLedgers: Ledger[];
+  salesLedgers: Ledger[];
+  directIncLedgers: Ledger[];
+  indirectExpLedgers: Ledger[];
+  indirectIncLedgers: Ledger[];
+}
+
+export const isPurchaseLedgerGroup = (l: Ledger): boolean => {
+  const g = (l.group || '').trim().toLowerCase();
+  const n = (l.name || '').trim().toLowerCase();
+  if (g === 'purchase accounts' || g === 'purchase account' || g === 'purchases' || g === 'purchase') return true;
+  return getGroupCategory(l.group) === 'Expenses' && n.includes('purchase');
+};
+
+export const isSalesLedgerGroup = (l: Ledger): boolean => {
+  const g = (l.group || '').trim().toLowerCase();
+  const n = (l.name || '').trim().toLowerCase();
+  if (g === 'sales accounts' || g === 'sales account' || g === 'sales') return true;
+  return getGroupCategory(l.group) === 'Income' && n.includes('sales');
+};
+
+export const isDirectExpLedgerGroup = (l: Ledger): boolean => {
+  const g = (l.group || '').trim().toLowerCase();
+  return !g.includes('indirect') && (g === 'direct expenses' || g === 'direct expense' || g.startsWith('direct exp')) && !isPurchaseLedgerGroup(l);
+};
+
+export const isDirectIncLedgerGroup = (l: Ledger): boolean => {
+  const g = (l.group || '').trim().toLowerCase();
+  return !g.includes('indirect') && (g === 'direct incomes' || g === 'direct income' || g.startsWith('direct inc')) && !isSalesLedgerGroup(l);
+};
+
+export const calculateFinancialSummary = (
+  ledgers: Ledger[],
+  vouchers: Voucher[],
+  products: Product[],
+  godowns: { id?: string; name?: string }[] = [],
+  asOfDate?: string
+): FinancialSummary => {
+  const effectiveVouchers = asOfDate
+    ? vouchers.filter(v => !v.date || v.date <= asOfDate)
+    : vouchers;
+
+  const ledgerBalances = calculateLedgerBalances(ledgers, effectiveVouchers);
+  const productStocks = calculateProductStocks(products, effectiveVouchers, godowns);
+
+  const isStockLedger = (l: Ledger) => {
+    const g = (l.group || '').trim().toLowerCase();
+    const n = (l.name || '').trim().toLowerCase();
+    return g === 'stock-in-hand' || g.includes('stock') || n === 'stock-in-hand' || n === 'closing stock';
+  };
+
+  const stockLedgers = ledgers.filter(l => getGroupCategory(l.group) === 'Assets' && isStockLedger(l));
+  const stockLedgersOpening = stockLedgers.reduce((s, l) => s + (Number(l.openingBalance) || 0), 0);
+  const stockLedgersBal = stockLedgers.reduce((sum, l) => sum + (ledgerBalances[l.id!] || 0), 0);
+
+  const productsStockValue = products.reduce((sum, p) => {
+    const qty = (p.id && productStocks[p.id] !== undefined) ? productStocks[p.id] : (p.stockQuantity || 0);
+    return sum + (qty * (p.purchasePrice || 0));
+  }, 0);
+  const productsOpeningStock = products.reduce((sum, p) => sum + ((p.openingStock || 0) * (p.purchasePrice || 0)), 0);
+
+  const openingStockValue = stockLedgersOpening > 0 ? stockLedgersOpening : productsOpeningStock;
+  const closingStockValue = productsStockValue > 0 ? productsStockValue : (stockLedgersBal > 0 ? stockLedgersBal : 0);
+
+  const purchaseLedgers = ledgers.filter(isPurchaseLedgerGroup);
+  const directExpLedgers = ledgers.filter(isDirectExpLedgerGroup);
+  const salesLedgers = ledgers.filter(isSalesLedgerGroup);
+  const directIncLedgers = ledgers.filter(isDirectIncLedgerGroup);
+  const indirectExpLedgers = ledgers.filter(
+    l => getGroupCategory(l.group) === 'Expenses' && !isPurchaseLedgerGroup(l) && !isDirectExpLedgerGroup(l)
+  );
+  const indirectIncLedgers = ledgers.filter(
+    l => getGroupCategory(l.group) === 'Income' && !isSalesLedgerGroup(l) && !isDirectIncLedgerGroup(l)
+  );
+
+  const purchaseTotal = purchaseLedgers.reduce((sum, l) => sum + (ledgerBalances[l.id!] || 0), 0);
+  const directExpTotal = directExpLedgers.reduce((sum, l) => sum + (ledgerBalances[l.id!] || 0), 0);
+  const salesTotal = -salesLedgers.reduce((sum, l) => sum + (ledgerBalances[l.id!] || 0), 0);
+  const directIncTotal = -directIncLedgers.reduce((sum, l) => sum + (ledgerBalances[l.id!] || 0), 0);
+
+  const grossProfit = (salesTotal + directIncTotal + closingStockValue) - (openingStockValue + purchaseTotal + directExpTotal);
+
+  const indirectExpTotal = indirectExpLedgers.reduce((sum, l) => sum + (ledgerBalances[l.id!] || 0), 0);
+  const indirectIncTotal = -indirectIncLedgers.reduce((sum, l) => sum + (ledgerBalances[l.id!] || 0), 0);
+
+  const isPL = (name: string) => {
+    const n = (name || '').toLowerCase();
+    return n === 'profit & loss a/c' || n === 'profit & loss' || n === 'p & l a/c' || n === 'p&l a/c' || n.includes('profit & loss') || n.includes('p & l') || n.includes('p&l');
+  };
+  const plLedger = ledgers.find(l => isPL(l.name));
+  const plOpenSigned = plLedger?.openingBalance
+    ? ((plLedger.balanceType === 'Dr' || plLedger.openingBalance < 0) ? -Math.abs(plLedger.openingBalance) : Math.abs(plLedger.openingBalance))
+    : 0;
+
+  const currentNetProfit = (grossProfit + indirectIncTotal) - indirectExpTotal;
+  const netProfit = currentNetProfit + plOpenSigned;
+
+  const totalIncome = salesTotal + directIncTotal + indirectIncTotal;
+  const totalExpenses = purchaseTotal + directExpTotal + indirectExpTotal;
+
+  return {
+    openingStockValue,
+    closingStockValue,
+    purchaseTotal,
+    directExpTotal,
+    salesTotal,
+    directIncTotal,
+    grossProfit,
+    indirectExpTotal,
+    indirectIncTotal,
+    currentNetProfit,
+    plOpeningBalance: plOpenSigned,
+    netProfit,
+    totalIncome,
+    totalExpenses,
+    ledgerBalances,
+    productStocks,
+    purchaseLedgers,
+    directExpLedgers,
+    salesLedgers,
+    directIncLedgers,
+    indirectExpLedgers,
+    indirectIncLedgers
+  };
 };
 
 export const getMainLocationIds = (godowns: { id?: string; name?: string }[] = []): Set<string> => {
