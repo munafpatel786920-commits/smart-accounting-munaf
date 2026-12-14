@@ -50,8 +50,14 @@ import {
   UserPlus,
   PackagePlus,
   CheckCircle2,
-  ArrowRight
+  ArrowRight,
+  Bot,
+  Loader2
 } from 'lucide-react';
+import * as XLSX from 'xlsx';
+import Markdown from 'react-markdown';
+import { toast } from 'sonner';
+import { getFinancialInsights } from '../services/geminiService';
 import { 
   LineChart,
   Line,
@@ -87,6 +93,9 @@ export default function Dashboard() {
   const [selectedSummaryVoucher, setSelectedSummaryVoucher] = useState<Voucher | null>(null);
   const [activeDetailModal, setActiveDetailModal] = useState<'income' | 'expenses' | 'profit_loss' | 'cash_bank' | 'receivables' | 'payables' | 'stock_value' | 'gross_profit' | 'cash_in_hand' | 'bank_balance' | null>(null);
   const [modalSearchTerm, setModalSearchTerm] = useState('');
+  const [isAiLoading, setIsAiLoading] = useState(false);
+  const [aiInsights, setAiInsights] = useState<string | null>(null);
+  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
   
   const [stats, setStats] = useState({
     income: 0,
@@ -125,7 +134,10 @@ export default function Dashboard() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (document.querySelector('[data-global-modal="true"]')) return;
-      if (selectedSummaryVoucher) {
+      if (isAiModalOpen) {
+        e.preventDefault();
+        setIsAiModalOpen(false);
+      } else if (selectedSummaryVoucher) {
         e.preventDefault();
         setSelectedSummaryVoucher(null);
       } else if (selectedSummaryProduct) {
@@ -138,11 +150,69 @@ export default function Dashboard() {
     };
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [selectedSummaryVoucher, selectedSummaryProduct, activeDetailModal]);
+  }, [isAiModalOpen, selectedSummaryVoucher, selectedSummaryProduct, activeDetailModal]);
 
   const financialSummary = React.useMemo(() => {
     return calculateFinancialSummary(ledgers, vouchers, products, godowns);
   }, [ledgers, vouchers, products, godowns]);
+
+  const handleDashboardExportExcel = () => {
+    if (!activeCompany) return;
+    try {
+      const wb = XLSX.utils.book_new();
+      const summaryRows = [
+        { Metric: 'Company', Value: activeCompany.name },
+        { Metric: 'Financial Year', Value: activeCompany.financialYear || '2026-27' },
+        { Metric: 'Total Income', Value: stats.income },
+        { Metric: 'Total Expenses', Value: stats.expenses },
+        { Metric: 'Gross Profit / Loss', Value: stats.grossProfit },
+        { Metric: 'Net Profit / Loss', Value: stats.profit },
+        { Metric: 'Receivables (Debtors)', Value: stats.receivables },
+        { Metric: 'Payables (Creditors)', Value: stats.payables },
+        { Metric: 'Cash in Hand', Value: stats.cashInHand },
+        { Metric: 'Bank Accounts', Value: stats.bankBalance },
+        { Metric: 'Closing Stock Value', Value: stats.stockValue }
+      ];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), 'Summary');
+
+      const ledgerRows = ledgers.map(l => ({
+        Name: l.name,
+        Group: l.group,
+        OpeningBalance: l.openingBalance || 0,
+        CurrentBalance: Number(ledgerBalances[l.id!]) || 0
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ledgerRows), 'Ledgers');
+
+      const voucherRows = vouchers.map(v => ({
+        Date: v.date,
+        Type: v.type,
+        Number: v.voucherNumber,
+        Party: ledgers.find(l => l.id === v.ledgerId)?.name || '',
+        Amount: v.totalAmount || v.amount || 0,
+        Narration: v.narration || ''
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(voucherRows), 'Vouchers');
+
+      XLSX.writeFile(wb, `${activeCompany.name.replace(/[^a-zA-Z0-9_-]/g, '_')}_Dashboard_Summary.xlsx`);
+      toast.success('Excel exported!');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to export Excel');
+    }
+  };
+
+  const handleDashboardAiInsights = async () => {
+    if (!activeCompany) return;
+    setIsAiLoading(true);
+    try {
+      const insights = await getFinancialInsights(financialSummary, activeCompany.name, 'DASHBOARD');
+      setAiInsights(insights);
+      setIsAiModalOpen(true);
+    } catch (err: any) {
+      toast.error('Failed to generate AI insights: ' + (err?.message || 'Unknown error'));
+    } finally {
+      setIsAiLoading(false);
+    }
+  };
 
   const ledgerBalances = financialSummary.ledgerBalances;
   const productStocks = financialSummary.productStocks;
@@ -485,6 +555,15 @@ export default function Dashboard() {
           </div>
 
           <button
+            type="button"
+            onClick={handleDashboardExportExcel}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <FileSpreadsheet size={15} />
+            <span>Export Excel</span>
+          </button>
+
+          <button
             onClick={() => navigate('/vouchers', { state: { viewMode: 'entry' } })}
             className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
           >
@@ -498,6 +577,26 @@ export default function Dashboard() {
           >
             <BarChart3 size={15} />
             <span>All Reports</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDashboardAiInsights}
+            disabled={isAiLoading}
+            className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-70 disabled:cursor-wait cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {isAiLoading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+            <span>AI Insights</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-ai-assistant'))}
+            className="px-4 py-2.5 rounded-xl bg-[#0b1f33] hover:bg-[#163d66] text-amber-300 border border-amber-400/40 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+            title="Open AI Assistant (Alt+A)"
+          >
+            <Bot size={15} />
+            <span>AI Assistant</span>
           </button>
         </div>
       </div>
@@ -1766,6 +1865,54 @@ export default function Dashboard() {
           companyId={activeCompany.id}
           onClose={() => setSelectedSummaryProduct(null)}
         />
+      )}
+
+      {/* ==================== AI FINANCIAL INSIGHTS POPUP ==================== */}
+      {isAiModalOpen && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[82vh] flex flex-col overflow-hidden border border-slate-200">
+            <div className="px-5 py-4 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-white/15 border border-white/20 rounded-lg text-amber-300">
+                  <Bot size={22} />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold uppercase tracking-wider text-amber-300">AI Financial Insights</h3>
+                  <p className="text-xs text-sky-200">Automated Business &amp; Financial Review</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAiModalOpen(false)}
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors cursor-pointer"
+              >
+                <span>Esc</span>
+                <X size={14} />
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto flex-1 prose prose-sm max-w-none bg-slate-50">
+              {aiInsights ? (
+                <div className="markdown-body bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+                  <Markdown>{aiInsights}</Markdown>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center py-20 text-slate-500 gap-4">
+                  <Loader2 size={40} className="animate-spin text-[#0f2942]" />
+                  <p className="font-bold text-[#0f2942]">Generating financial insights...</p>
+                </div>
+              )}
+            </div>
+            <div className="px-5 py-3 bg-[#0f2942] border-t border-slate-700 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsAiModalOpen(false)}
+                className="px-5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg font-extrabold text-xs uppercase tracking-wider transition-colors shadow-xs cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

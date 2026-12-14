@@ -6,7 +6,7 @@ import { db, auth } from '../firebase';
 import { Ledger, Voucher } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory } from '../constants';
-import { Plus, Search, Edit2, Trash2, X, Upload, AlertTriangle, FileText, MessageCircle, Printer, ArrowLeft } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, X, Upload, AlertTriangle, FileText, MessageCircle, Printer, ArrowLeft, CreditCard, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -14,6 +14,25 @@ import autoTable from 'jspdf-autotable';
 import { useCompany } from '../contexts/CompanyContext';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { calculateLedgerBalances } from '../lib/voucherUtils';
+import PartyCardScannerModal from '../components/PartyCardScannerModal';
+
+const cleanUndefined = (obj: any): any => {
+  if (obj === null || obj === undefined) return undefined;
+  if (Array.isArray(obj)) {
+    return obj.map(item => cleanUndefined(item)).filter(item => item !== undefined);
+  }
+  if (typeof obj === 'object') {
+    const cleaned: any = {};
+    for (const key of Object.keys(obj)) {
+      const val = cleanUndefined(obj[key]);
+      if (val !== undefined) {
+        cleaned[key] = val;
+      }
+    }
+    return cleaned;
+  }
+  return obj;
+};
 
 export default function Ledgers() {
   const { t } = useTranslation();
@@ -46,6 +65,9 @@ export default function Ledgers() {
       bankAccountNumber: '',
       bankIfscCode: '',
       address: '',
+      state: '',
+      pincode: '',
+      email: '',
       phone: '',
       costCentersEnabled: false
     };
@@ -82,11 +104,16 @@ export default function Ledgers() {
   }, [isModalOpen]);
 
   useEffect(() => {
-    if (searchParams.get('action') === 'create') {
+    const action = searchParams.get('action');
+    if (action === 'create') {
       setEditingId(null);
       setFormData(getDefaultLedgerForm());
       setIsModalOpen(true);
-      // Clear the param after opening
+      const newParams = new URLSearchParams(searchParams);
+      newParams.delete('action');
+      setSearchParams(newParams, { replace: true });
+    } else if (action === 'scan') {
+      setIsPartyScannerOpen(true);
       const newParams = new URLSearchParams(searchParams);
       newParams.delete('action');
       setSearchParams(newParams, { replace: true });
@@ -148,6 +175,7 @@ export default function Ledgers() {
   const [saving, setSaving] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [importing, setImporting] = useState(false);
+  const [isPartyScannerOpen, setIsPartyScannerOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   
   const filteredLedgers = ledgers.filter(l => 
@@ -357,7 +385,7 @@ export default function Ledgers() {
       const openingMagnitude = Math.abs(Number(formData.openingBalance) || 0);
       const groupCat = getGroupCategory(String(formData.group || 'Current Assets'));
       const resolvedBalanceType: 'Dr' | 'Cr' = formData.balanceType || (groupCat === 'Liabilities' || groupCat === 'Income' ? 'Cr' : 'Dr');
-      const normalizedPayload: Partial<Ledger> = {
+      const normalizedPayload: Partial<Ledger> = cleanUndefined({
         ...formData,
         openingBalance: openingMagnitude,
         balanceType: resolvedBalanceType,
@@ -365,17 +393,20 @@ export default function Ledgers() {
         creditLimit: Number(formData.creditLimit) || 0,
         panNumber: (formData.panNumber || '').toUpperCase().trim(),
         bankIfscCode: (formData.bankIfscCode || '').toUpperCase().trim(),
-      };
+        gstNumber: (formData.gstNumber || '').toUpperCase().trim(),
+        state: (formData.state || '').trim(),
+        email: (formData.email || '').trim().toLowerCase(),
+      });
 
       const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (editingId) {
         const oldLedger = ledgers.find(l => l.id === editingId);
         const openingBalanceDiff = openingMagnitude - (oldLedger?.openingBalance || 0);
         
-        const updatedData = {
+        const updatedData = cleanUndefined({
           ...normalizedPayload,
           currentBalance: (oldLedger?.currentBalance || 0) + openingBalanceDiff
-        };
+        });
 
         if (useLocalStore) {
           await dataService.updateDocument('ledgers', editingId, updatedData);
@@ -383,13 +414,13 @@ export default function Ledgers() {
           await updateDoc(doc(db, 'ledgers', editingId), updatedData);
         }
       } else {
-        const newLedgerPayload = {
+        const newLedgerPayload = cleanUndefined({
           ...normalizedPayload,
           currentBalance: openingMagnitude,
           createdBy: uid,
           companyId: activeCompany.id,
           createdAt: new Date().toISOString()
-        };
+        });
         if (useLocalStore) {
           await dataService.addDocument('ledgers', newLedgerPayload);
         } else {
@@ -588,6 +619,16 @@ export default function Ledgers() {
               <Printer size={14} />
             </button>
             
+            <button
+              type="button"
+              onClick={() => setIsPartyScannerOpen(true)}
+              className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+              title="Scan GST Certificate or Visiting Card Photo / PDF"
+            >
+              <CreditCard size={14} />
+              <span>Scan GST / Card</span>
+            </button>
+
             <button 
               onClick={() => {
                 setEditingId(null);
@@ -762,12 +803,25 @@ export default function Ledgers() {
       {isModalOpen && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
           <div className="bg-white border border-slate-200 w-full max-w-2xl overflow-hidden shadow-2xl rounded-xl font-sans">
-            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white flex items-center justify-between">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white flex items-center justify-between gap-2">
               <h2 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">{editingId ? t('edit') : t('add_ledger')}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer">
-                <span>Esc</span>
-                <X size={14} />
-              </button>
+              <div className="flex items-center gap-2">
+                {!editingId && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPartyScannerOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#0f2942] text-xs font-extrabold cursor-pointer"
+                    title="Auto-fill from GST Certificate or Visiting Card"
+                  >
+                    <Sparkles size={13} />
+                    <span>Scan GST / Card</span>
+                  </button>
+                )}
+                <button onClick={() => setIsModalOpen(false)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer">
+                  <span>Esc</span>
+                  <X size={14} />
+                </button>
+              </div>
             </div>
             <form onSubmit={handleSubmit} className="p-6 max-h-[82vh] overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-4 text-slate-800 modal-content">
               {!editingId && (
@@ -987,6 +1041,26 @@ export default function Ledgers() {
                   <span className="text-xs font-bold text-slate-700">Cost Centres are applicable</span>
                 </label>
               </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">State</label>
+                <input
+                  type="text"
+                  value={formData.state || ''}
+                  onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                  placeholder="e.g. Gujarat, Maharashtra"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700">Email</label>
+                <input
+                  type="email"
+                  value={formData.email || ''}
+                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  placeholder="party@example.com"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
               <div className="space-y-1 md:col-span-2">
                 <label className="text-xs font-bold text-slate-700">{t('address')}</label>
                 <textarea
@@ -1013,6 +1087,23 @@ export default function Ledgers() {
             </form>
           </div>
         </div>
+      )}
+      {activeCompany?.id && (
+        <PartyCardScannerModal
+          isOpen={isPartyScannerOpen}
+          onClose={() => setIsPartyScannerOpen(false)}
+          companyId={activeCompany.id}
+          currencySymbol={currencySymbol}
+          ledgers={ledgers}
+          onApplyToForm={(draft) => {
+            setEditingId(null);
+            setFormData({
+              ...getDefaultLedgerForm(draft.group || 'Sundry Debtors'),
+              ...draft
+            });
+            setIsModalOpen(true);
+          }}
+        />
       )}
     </div>
   );

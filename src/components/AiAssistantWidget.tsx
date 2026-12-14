@@ -1,0 +1,1256 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { addDoc, collection, deleteDoc, doc } from 'firebase/firestore';
+import { db, auth } from '../firebase';
+import { Ledger, Product, Voucher } from '../types';
+import {
+  calculateFinancialSummary,
+  cleanupOrphanedStockItemsAndGroups,
+  getAffectedProductIdsFromVoucher,
+  syncLocalProductStocks,
+  updateBalances
+} from '../lib/voucherUtils';
+import { formatBalance as formatBalanceUtil, formatCurrency as formatCurrencyUtil } from '../lib/utils';
+import { getCountryCurrency, getCountryTaxInfo } from '../constants';
+import { useCompany } from '../contexts/CompanyContext';
+import { authService, dataService, isDemoMode, isElectronEnvironment } from '../services/dataService';
+import { askAccountingAssistant, AssistantActionPlan } from '../services/geminiService';
+import Markdown from 'react-markdown';
+import { toast } from 'sonner';
+import {
+  Sparkles,
+  X,
+  Send,
+  Mic,
+  Square,
+  Loader2,
+  Check,
+  Trash2,
+  ArrowRight,
+  ExternalLink,
+  AlertTriangle,
+  Receipt,
+  BookOpen,
+  Package,
+  Bot
+} from 'lucide-react';
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  plan?: AssistantActionPlan;
+  actionStatus?: 'PENDING' | 'EXECUTING' | 'DONE' | 'CANCELLED' | 'ERROR';
+  actionNote?: string;
+}
+
+const cleanUndefined = (obj: any): any => {
+  if (obj === null || obj === undefined) return undefined;
+  if (Array.isArray(obj)) {
+    return obj.map(item => cleanUndefined(item)).filter(item => item !== undefined);
+  }
+  if (typeof obj === 'object') {
+    const cleaned: any = {};
+    for (const key of Object.keys(obj)) {
+      const val = cleanUndefined(obj[key]);
+      if (val !== undefined) {
+        cleaned[key] = val;
+      }
+    }
+    return cleaned;
+  }
+  return obj;
+};
+
+const getLocalToday = () => {
+  const tzoffset = new Date().getTimezoneOffset() * 60000;
+  return new Date(Date.now() - tzoffset).toISOString().split('T')[0];
+};
+
+const QUICK_PROMPTS = [
+  'Cash & Bank balance kitna hai?',
+  'Sales Rs 10,000 Ramesh Traders ko banao',
+  'Cash se Rs 1,200 Electricity bill Payment daalo',
+  'Profit & Loss report kholo'
+];
+
+export default function AiAssistantWidget() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { activeCompany } = useCompany();
+  const [isOpen, setIsOpen] = useState(false);
+  const [inputText, setInputText] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [ledgers, setLedgers] = useState<Ledger[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [vouchers, setVouchers] = useState<Voucher[]>([]);
+  const [godowns, setGodowns] = useState<any[]>([]);
+  const [stockGroups, setStockGroups] = useState<any[]>([]);
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+
+  const currencySymbol = activeCompany?.currencySymbol || getCountryCurrency(activeCompany?.country).symbol;
+  const defaultTaxRate =
+    activeCompany?.defaultTaxRate !== undefined
+      ? activeCompany.defaultTaxRate
+      : getCountryTaxInfo(activeCompany?.country).defaultTaxRate;
+
+  // Toggle shortcut Alt+A and close on Escape when open
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setIsOpen(prev => !prev);
+      } else if (e.key === 'Escape' && isOpen) {
+        e.preventDefault();
+        setIsOpen(false);
+      }
+    };
+    const onOpenAssistant = () => setIsOpen(true);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('open-ai-assistant', onOpenAssistant);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('open-ai-assistant', onOpenAssistant);
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTimeout(() => inputRef.current?.focus(), 120);
+    } else if (isRecording) {
+      stopRecording(false);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isLoading]);
+
+  // Subscribe to company data only while assistant drawer is open
+  useEffect(() => {
+    if (!isOpen || !activeCompany?.id) return;
+
+    const conditions = [{ field: 'companyId' as const, operator: '==' as const, value: activeCompany.id }];
+    const unsubL = dataService.onSnapshotCollection<Ledger>('ledgers', conditions, setLedgers);
+    const unsubP = dataService.onSnapshotCollection<Product>('products', conditions, setProducts);
+    const unsubV = dataService.onSnapshotCollection<Voucher>('vouchers', conditions, (rows) => {
+      setVouchers(rows.sort((a, b) => (b.date || '').localeCompare(a.date || '')));
+    });
+    const unsubG = dataService.onSnapshotCollection<any>('godowns', conditions, setGodowns);
+    const unsubSG = dataService.onSnapshotCollection<any>('stockGroups', conditions, setStockGroups);
+
+    return () => {
+      unsubL();
+      unsubP();
+      unsubV();
+      unsubG();
+      unsubSG();
+    };
+  }, [isOpen, activeCompany?.id]);
+
+  const financialSummary = useMemo(
+    () => calculateFinancialSummary(ledgers, vouchers, products, godowns),
+    [ledgers, vouchers, products, godowns]
+  );
+
+  const buildContextPayload = () => {
+    const ledgerNameById = new Map<string, string>();
+    ledgers.forEach(l => {
+      if (l.id) ledgerNameById.set(l.id, l.name);
+    });
+
+    const cashBalance = ledgers
+      .filter(l => l.group === 'Cash-in-Hand')
+      .reduce((s, l) => s + (financialSummary.ledgerBalances[l.id!] || 0), 0);
+    const bankBalance = ledgers
+      .filter(l => ['Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group))
+      .reduce((s, l) => s + (financialSummary.ledgerBalances[l.id!] || 0), 0);
+
+    return {
+      todayDate: getLocalToday(),
+      companyName: activeCompany?.name || 'Company',
+      companyState: activeCompany?.state || '',
+      currencySymbol,
+      defaultTaxRate,
+      totals: {
+        salesTotal: Number(financialSummary.salesTotal.toFixed(2)),
+        purchaseTotal: Number(financialSummary.purchaseTotal.toFixed(2)),
+        grossProfit: Number(financialSummary.grossProfit.toFixed(2)),
+        netProfit: Number(financialSummary.netProfit.toFixed(2)),
+        closingStockValue: Number(financialSummary.closingStockValue.toFixed(2)),
+        cashBalance: Number(cashBalance.toFixed(2)),
+        bankBalance: Number(bankBalance.toFixed(2))
+      },
+      ledgers: ledgers.map(l => {
+        const bal = l.id ? (financialSummary.ledgerBalances[l.id] ?? 0) : 0;
+        return {
+          name: l.name,
+          group: l.group,
+          balance: Number(bal.toFixed(2)),
+          balanceLabel: formatBalanceUtil(bal, currencySymbol)
+        };
+      }),
+      products: products.map(p => ({
+        name: p.name,
+        stockQty: Number(((p.id ? financialSummary.productStocks[p.id] : p.stockQuantity) ?? 0).toFixed(2)),
+        unit: p.unit || 'Pcs',
+        purchasePrice: Number(p.purchasePrice) || 0,
+        salesPrice: Number(p.salesPrice) || 0,
+        gstRate: Number(p.gstRate) || 0
+      })),
+      recentVouchers: vouchers.slice(0, 50).map(v => ({
+        id: v.id || '',
+        voucherNumber: String(v.voucherNumber || ''),
+        type: v.type,
+        date: v.date,
+        partyName: ledgerNameById.get(v.ledgerId) || v.ledgerName || 'Cash/Misc',
+        totalAmount: Number(v.totalAmount) || Number(v.amount) || 0
+      }))
+    };
+  };
+
+  const navigateWithTarget = (target: NonNullable<AssistantActionPlan['navigationTarget']>) => {
+    if (target.route === '/vouchers' && (target.voucherType || target.viewMode)) {
+      navigate('/vouchers', {
+        state: {
+          ...(target.voucherType ? { defaultType: target.voucherType } : {}),
+          ...(target.viewMode ? { viewMode: target.viewMode } : {})
+        }
+      });
+    } else {
+      navigate(target.route || '/dashboard');
+    }
+  };
+
+  const openScannerType = (scannerType: NonNullable<AssistantActionPlan['scannerType']>) => {
+    if (scannerType === 'BILL_SCANNER') {
+      navigate('/vouchers', { state: { defaultType: 'Purchase', viewMode: 'entry', openBillScanner: true } });
+    } else if (scannerType === 'BANK_SCANNER') {
+      navigate('/reports?type=BRS');
+    } else if (scannerType === 'INVENTORY_SCANNER') {
+      navigate('/inventory');
+    } else if (scannerType === 'PARTY_SCANNER') {
+      navigate('/ledgers?action=scan');
+    }
+  };
+
+  const sendInstruction = async (opts: { text?: string; audioBase64?: string; audioMimeType?: string }) => {
+    if (!activeCompany?.id) {
+      toast.error('Please select or create a company first.');
+      return;
+    }
+
+    const userMsgId = `u_${Date.now()}`;
+    const displayUserText = opts.text?.trim() || 'Voice instruction...';
+
+    setMessages(prev => [
+      ...prev,
+      { id: userMsgId, role: 'user', text: displayUserText }
+    ]);
+    setInputText('');
+    setIsLoading(true);
+
+    try {
+      const history = messages.slice(-6).map(m => ({ role: m.role, text: m.text }));
+      const plan = await askAccountingAssistant({
+        message: opts.text,
+        audioBase64: opts.audioBase64,
+        audioMimeType: opts.audioMimeType,
+        history,
+        context: buildContextPayload()
+      });
+
+      if (plan.transcript) {
+        setMessages(prev =>
+          prev.map(m => (m.id === userMsgId ? { ...m, text: plan.transcript! } : m))
+        );
+      }
+
+      const needsConfirm =
+        plan.actionType === 'CREATE_VOUCHER' ||
+        plan.actionType === 'CREATE_LEDGER' ||
+        plan.actionType === 'CREATE_PRODUCT' ||
+        plan.actionType === 'DELETE_VOUCHER';
+
+      const assistantMsg: ChatMessage = {
+        id: `a_${Date.now()}`,
+        role: 'assistant',
+        text: plan.reply,
+        plan,
+        actionStatus: needsConfirm ? 'PENDING' : 'DONE'
+      };
+      setMessages(prev => [...prev, assistantMsg]);
+
+      // Immediate non-destructive actions (Navigation / Scanners)
+      if (plan.actionType === 'NAVIGATE' && plan.navigationTarget) {
+        navigateWithTarget(plan.navigationTarget);
+      } else if (plan.actionType === 'OPEN_SCANNER' && plan.scannerType) {
+        openScannerType(plan.scannerType);
+      }
+    } catch (err: any) {
+      console.error('Assistant error:', err);
+      const errMsg = err?.message || 'Could not process instruction.';
+      setMessages(prev => [
+        ...prev,
+        {
+          id: `err_${Date.now()}`,
+          role: 'assistant',
+          text: `Error: ${errMsg}`
+        }
+      ]);
+      toast.error(errMsg);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSubmitText = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = inputText.trim();
+    if (!text || isLoading || isRecording) return;
+    sendInstruction({ text });
+  };
+
+  const startRecording = async () => {
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        toast.error('Voice microphone is not supported in this browser.');
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      audioChunksRef.current = [];
+
+      const mimeCandidate = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+      const recorder = mimeCandidate ? new MediaRecorder(stream, { mimeType: mimeCandidate }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.start();
+      setIsRecording(true);
+    } catch (err: any) {
+      console.error('Microphone error:', err);
+      toast.error('Microphone access denied or unavailable.');
+    }
+  };
+
+  const stopRecording = (shouldSend: boolean = true) => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder) {
+      setIsRecording(false);
+      return;
+    }
+
+    recorder.onstop = async () => {
+      mediaStreamRef.current?.getTracks().forEach(t => t.stop());
+      mediaStreamRef.current = null;
+
+      if (!shouldSend || audioChunksRef.current.length === 0) return;
+
+      const mimeType = recorder.mimeType || 'audio/webm';
+      const blob = new Blob(audioChunksRef.current, { type: mimeType });
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result || '');
+          const commaIdx = result.indexOf(',');
+          resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+        };
+        reader.onerror = () => reject(new Error('Failed to encode audio'));
+        reader.readAsDataURL(blob);
+      });
+
+      await sendInstruction({
+        audioBase64: base64Data,
+        audioMimeType: mimeType.split(';')[0]
+      });
+    };
+
+    if (recorder.state !== 'inactive') {
+      recorder.stop();
+    }
+    setIsRecording(false);
+  };
+
+  const updateMessageStatus = (msgId: string, patch: Partial<ChatMessage>) => {
+    setMessages(prev => prev.map(m => (m.id === msgId ? { ...m, ...patch } : m)));
+  };
+
+  const executePlan = async (msgId: string, plan: AssistantActionPlan) => {
+    if (!activeCompany?.id) return;
+    updateMessageStatus(msgId, { actionStatus: 'EXECUTING' });
+
+    const companyId = activeCompany.id;
+    const useLocalStore = isDemoMode() || isElectronEnvironment();
+    const currentUser = useLocalStore ? authService.getUser() : auth.currentUser;
+    const uid = currentUser?.uid || 'system';
+    const nowIso = new Date().toISOString();
+
+    const getNextVoucherNumber = (vType: string) => {
+      const nums = vouchers
+        .filter(v => v.type === vType && /^\d+$/.test(String(v.voucherNumber || '')))
+        .map(v => Number(v.voucherNumber));
+      return String(nums.length > 0 ? Math.max(...nums) + 1 : 1);
+    };
+
+    const resolveOrCreateLedger = async (
+      name: string,
+      fallbackGroup: string,
+      extra?: Partial<Ledger>
+    ): Promise<string> => {
+      const cleanName = (name || '').trim() || 'Cash';
+      const lower = cleanName.toLowerCase();
+
+      const matched =
+        ledgers.find(l => l.id && l.name.trim().toLowerCase() === lower) ||
+        ledgers.find(l => l.id && cleanName.length >= 4 && l.name.trim().toLowerCase().includes(lower)) ||
+        (lower === 'cash' ? ledgers.find(l => l.id && l.group === 'Cash-in-Hand') : undefined);
+
+      if (matched?.id) return matched.id;
+
+      const isCrDefault =
+        fallbackGroup === 'Sundry Creditors' ||
+        fallbackGroup.includes('Income') ||
+        fallbackGroup === 'Sales Accounts' ||
+        fallbackGroup.includes('Liability');
+
+      const payload: any = cleanUndefined({
+        name: cleanName,
+        group: fallbackGroup,
+        openingBalance: 0,
+        balanceType: isCrDefault ? 'Cr' : 'Dr',
+        currentBalance: 0,
+        companyId,
+        createdBy: uid,
+        createdAt: nowIso,
+        ...(extra || {})
+      });
+      const created = useLocalStore
+        ? await dataService.addDocument('ledgers', payload)
+        : await addDoc(collection(db, 'ledgers'), payload);
+      return created.id;
+    };
+
+    try {
+      if (plan.actionType === 'CREATE_LEDGER' && plan.ledgerDraft) {
+        const d = plan.ledgerDraft;
+        const cleanName = d.ledgerName.trim();
+        if (!cleanName) throw new Error('Ledger name is missing.');
+        const existing = ledgers.find(l => l.name.trim().toLowerCase() === cleanName.toLowerCase());
+        if (existing) throw new Error(`Ledger "${existing.name}" already exists.`);
+
+        const bal = Number(d.openingBalance) || 0;
+        const bType = d.balanceType === 'Cr' ? 'Cr' : 'Dr';
+        const signedBal = bType === 'Cr' ? -Math.abs(bal) : Math.abs(bal);
+
+        const payload = cleanUndefined({
+          name: cleanName,
+          group: d.ledgerGroup || 'Sundry Debtors',
+          openingBalance: Math.abs(bal),
+          balanceType: bType,
+          currentBalance: signedBal,
+          ...(d.gstNumber?.trim() ? { gstNumber: d.gstNumber.trim().toUpperCase() } : {}),
+          ...(d.phone?.trim() ? { phone: d.phone.trim() } : {}),
+          ...(d.state?.trim() ? { state: d.state.trim() } : {}),
+          companyId,
+          createdBy: uid,
+          createdAt: nowIso
+        });
+        if (useLocalStore) {
+          await dataService.addDocument('ledgers', payload);
+        } else {
+          await addDoc(collection(db, 'ledgers'), payload);
+        }
+
+        updateMessageStatus(msgId, {
+          actionStatus: 'DONE',
+          actionNote: `Ledger "${cleanName}" (${d.ledgerGroup}) created.`
+        });
+        toast.success(`Ledger "${cleanName}" created!`);
+        return;
+      }
+
+      if (plan.actionType === 'CREATE_PRODUCT' && plan.productDraft) {
+        const d = plan.productDraft;
+        const cleanName = d.productName.trim();
+        if (!cleanName) throw new Error('Stock item name is missing.');
+        const existing = products.find(p => p.name.trim().toLowerCase() === cleanName.toLowerCase());
+        if (existing) throw new Error(`Stock item "${existing.name}" already exists.`);
+
+        const groupName = (d.stockGroup || '').trim() || 'Primary';
+        if (
+          groupName.toLowerCase() !== 'primary' &&
+          !stockGroups.some((g: any) => (g.name || '').trim().toLowerCase() === groupName.toLowerCase())
+        ) {
+          const sgPayload = cleanUndefined({
+            name: groupName,
+            parentGroup: 'Primary',
+            companyId,
+            createdBy: uid,
+            createdAt: nowIso
+          });
+          if (useLocalStore) await dataService.addDocument('stockGroups', sgPayload);
+          else await addDoc(collection(db, 'stockGroups'), sgPayload);
+        }
+
+        const openingQty = Math.max(0, Number(d.openingStock) || 0);
+        const gst = Number(d.gstRate) ?? defaultTaxRate;
+        const payload = cleanUndefined({
+          name: cleanName,
+          stockGroup: groupName,
+          unit: (d.unit || '').trim() || 'Pcs',
+          hsnCode: (d.hsnCode || '').trim(),
+          openingStock: openingQty,
+          stockQuantity: openingQty,
+          purchasePrice: Math.max(0, Number(d.purchasePrice) || 0),
+          salesPrice: Math.max(0, Number(d.salesPrice) || 0),
+          gstRate: gst,
+          taxability: gst > 0 ? 'Taxable' : 'Exempt',
+          decimalPlaces: 0,
+          companyId,
+          createdBy: uid,
+          createdAt: nowIso
+        });
+        if (useLocalStore) await dataService.addDocument('products', payload);
+        else await addDoc(collection(db, 'products'), payload);
+
+        updateMessageStatus(msgId, {
+          actionStatus: 'DONE',
+          actionNote: `Stock Item "${cleanName}" added.`
+        });
+        toast.success(`Stock Item "${cleanName}" added!`);
+        return;
+      }
+
+      if (plan.actionType === 'DELETE_VOUCHER' && plan.deleteTarget?.voucherId) {
+        const target = vouchers.find(v => v.id === plan.deleteTarget?.voucherId);
+        if (!target || !target.id) throw new Error('Voucher no longer exists.');
+
+        const remainingVouchers = vouchers.filter(v => v.id !== target.id);
+        const affectedProductIds = getAffectedProductIdsFromVoucher(target);
+
+        if (useLocalStore) {
+          await dataService.deleteDocument('vouchers', target.id);
+          const { deletedProductIds } = await cleanupOrphanedStockItemsAndGroups({
+            affectedProductIds,
+            products,
+            remainingVouchers,
+            stockGroups,
+            deleteProductFn: (pid) => dataService.deleteDocument('products', pid),
+            deleteStockGroupFn: (gid) => dataService.deleteDocument('stockGroups', gid)
+          });
+          const deletedSet = new Set(deletedProductIds);
+          const remainingProducts = products.filter(p => !p.id || !deletedSet.has(p.id));
+          await syncLocalProductStocks(remainingProducts, remainingVouchers, godowns, (pid, qty) =>
+            dataService.updateDocument('products', pid, { stockQuantity: qty })
+          );
+        } else {
+          await updateBalances(db, target, -1);
+          await deleteDoc(doc(db, 'vouchers', target.id));
+          await cleanupOrphanedStockItemsAndGroups({
+            affectedProductIds,
+            products,
+            remainingVouchers,
+            stockGroups,
+            deleteProductFn: (pid) => deleteDoc(doc(db, 'products', pid)),
+            deleteStockGroupFn: (gid) => deleteDoc(doc(db, 'stockGroups', gid))
+          });
+        }
+
+        updateMessageStatus(msgId, {
+          actionStatus: 'DONE',
+          actionNote: `Voucher #${target.voucherNumber} (${target.type}) deleted.`
+        });
+        toast.success(`Voucher #${target.voucherNumber} deleted!`);
+        return;
+      }
+
+      if (plan.actionType === 'CREATE_VOUCHER' && plan.voucherDraft) {
+        const d = plan.voucherDraft;
+        const rawVType = String(d.voucherType || '').trim().toLowerCase();
+        const vTypeMap: Record<string, Voucher['type']> = {
+          sales: 'Sales',
+          sale: 'Sales',
+          purchase: 'Purchase',
+          purchases: 'Purchase',
+          payment: 'Payment',
+          payments: 'Payment',
+          receipt: 'Receipt',
+          receipts: 'Receipt',
+          contra: 'Contra',
+          journal: 'Journal',
+          'credit note': 'Credit Note',
+          'debit note': 'Debit Note'
+        };
+        const vType: Voucher['type'] = vTypeMap[rawVType] || (d.voucherType as Voucher['type']) || 'Payment';
+        const vDate = d.date && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : getLocalToday();
+        const vNum = getNextVoucherNumber(vType);
+
+        if (['Sales', 'Purchase', 'Credit Note', 'Debit Note'].includes(vType)) {
+          const isSalesSide = vType === 'Sales' || vType === 'Credit Note';
+          const defaultPartyGroup = isSalesSide ? 'Sundry Debtors' : 'Sundry Creditors';
+          const partyLedgerId = await resolveOrCreateLedger(
+            d.partyName || (isSalesSide ? 'Cash Customer' : 'Cash Supplier'),
+            d.partyGroup || defaultPartyGroup
+          );
+          const spLedgerId = await resolveOrCreateLedger(
+            isSalesSide ? 'Sales A/c' : 'Purchase A/c',
+            isSalesSide ? 'Sales Accounts' : 'Purchase Accounts'
+          );
+
+          const rawItems =
+            Array.isArray(d.items) && d.items.length > 0
+              ? d.items.map((it, idx, arr) => ({
+                  ...it,
+                  rate:
+                    Number(it.rate) > 0
+                      ? Number(it.rate)
+                      : arr.length === 1 && Number(d.amount) > 0
+                        ? Number(d.amount) / Math.max(1, Number(it.quantity) || 1)
+                        : Number(it.rate) || 0
+                }))
+              : [
+                  {
+                    productName: d.narration || `${vType} Item`,
+                    quantity: 1,
+                    rate: Number(d.amount) || 0,
+                    unit: 'Pcs',
+                    gstRate: Number(d.gstRate) ?? defaultTaxRate
+                  }
+                ];
+
+          const resolvedItems = [];
+          const newCreatedProds: Product[] = [];
+
+          for (const it of rawItems) {
+            const itemName = (it.productName || 'Item').trim();
+            let prod = products.find(p => p.name.trim().toLowerCase() === itemName.toLowerCase());
+            let prodId = prod?.id || '';
+
+            if (!prodId) {
+              const pGst = Number(it.gstRate) ?? Number(d.gstRate) ?? defaultTaxRate;
+              const pRate = Number(it.rate) || 0;
+              const prodPayload: Omit<Product, 'id'> = cleanUndefined({
+                name: itemName,
+                stockGroup: 'Primary',
+                unit: it.unit || 'Pcs',
+                hsnCode: '',
+                openingStock: 0,
+                stockQuantity: 0,
+                purchasePrice: isSalesSide ? 0 : pRate,
+                salesPrice: isSalesSide ? pRate : pRate,
+                gstRate: pGst,
+                taxability: pGst > 0 ? 'Taxable' : 'Exempt',
+                decimalPlaces: 0,
+                companyId,
+                createdBy: uid,
+                createdAt: nowIso
+              });
+              const createdP = useLocalStore
+                ? await dataService.addDocument('products', prodPayload)
+                : await addDoc(collection(db, 'products'), prodPayload);
+              prodId = createdP.id;
+              newCreatedProds.push({ ...prodPayload, id: prodId } as Product);
+            }
+
+            const qty = Math.max(0.001, Number(it.quantity) || 1);
+            const rate = Math.max(0, Number(it.rate) || (isSalesSide ? prod?.salesPrice : prod?.purchasePrice) || 0);
+            const disc = Math.min(100, Math.max(0, Number(it.discountPercent) || 0));
+            const lineAmt = Number((qty * rate * (1 - disc / 100)).toFixed(2));
+
+            resolvedItems.push({
+              productId: prodId,
+              productName: prod?.name || itemName,
+              quantity: qty,
+              actualQuantity: qty,
+              billedQuantity: qty,
+              rate,
+              discount: disc,
+              amount: lineAmt
+            });
+          }
+
+          const taxableAmount = Number(resolvedItems.reduce((s, it) => s + it.amount, 0).toFixed(2));
+          const applyTax = Boolean(d.withTax);
+          const gstRateVal = applyTax ? Number(d.gstRate) || defaultTaxRate : 0;
+          const totalTax = applyTax ? Number(((taxableAmount * gstRateVal) / 100).toFixed(2)) : 0;
+          const inter = Boolean(d.isInterState);
+          const cgst = applyTax && !inter ? Number((totalTax / 2).toFixed(2)) : 0;
+          const sgst = applyTax && !inter ? Number((totalTax / 2).toFixed(2)) : 0;
+          const igst = applyTax && inter ? totalTax : 0;
+          const grandTotal = Number((taxableAmount + cgst + sgst + igst).toFixed(2));
+
+          const voucherPayload: Omit<Voucher, 'id'> = cleanUndefined({
+            type: vType,
+            mode: 'Invoice',
+            date: vDate,
+            voucherNumber: vNum,
+            ledgerId: partyLedgerId,
+            salesPurchaseLedgerId: spLedgerId,
+            amount: taxableAmount,
+            gstRate: gstRateVal,
+            withTax: applyTax,
+            cgst,
+            sgst,
+            igst,
+            isInterState: inter,
+            totalAmount: grandTotal,
+            narration: d.narration || `${vType} entry via Assistant`,
+            status: 'Regular',
+            items: resolvedItems,
+            companyId,
+            createdBy: uid,
+            createdAt: nowIso
+          });
+
+          const saved = useLocalStore
+            ? await dataService.addDocument('vouchers', voucherPayload)
+            : await addDoc(collection(db, 'vouchers'), voucherPayload);
+
+          if (useLocalStore) {
+            await syncLocalProductStocks(
+              [...products, ...newCreatedProds],
+              [...vouchers, { ...voucherPayload, id: saved.id } as Voucher],
+              godowns,
+              (pid, qty) => dataService.updateDocument('products', pid, { stockQuantity: qty })
+            );
+          } else {
+            await updateBalances(db, { ...voucherPayload, id: saved.id }, 1);
+          }
+
+          updateMessageStatus(msgId, {
+            actionStatus: 'DONE',
+            actionNote: `${vType} #${vNum} (${formatCurrencyUtil(grandTotal, currencySymbol)}) saved.`
+          });
+          toast.success(`${vType} #${vNum} saved!`);
+          return;
+        }
+
+        if (vType === 'Journal' && Array.isArray(d.journalLines) && d.journalLines.length > 0) {
+          const resolvedLines: { ledgerId: string; amount: number; type: 'Dr' | 'Cr' }[] = [];
+          for (const line of d.journalLines) {
+            const lid = await resolveOrCreateLedger(line.ledgerName, line.group || 'Indirect Expenses');
+            resolvedLines.push({
+              ledgerId: lid,
+              amount: Math.max(0, Number(line.amount) || 0),
+              type: line.side === 'Cr' ? 'Cr' : 'Dr'
+            });
+          }
+          const totalDr = resolvedLines.filter(l => l.type === 'Dr').reduce((s, l) => s + l.amount, 0);
+
+          const voucherPayload: Omit<Voucher, 'id'> = cleanUndefined({
+            type: 'Journal',
+            mode: 'Double Entry',
+            date: vDate,
+            voucherNumber: vNum,
+            ledgerId: resolvedLines[0]?.ledgerId || '',
+            amount: totalDr,
+            gstRate: 0,
+            withTax: false,
+            cgst: 0,
+            sgst: 0,
+            igst: 0,
+            totalAmount: totalDr,
+            narration: d.narration || 'Journal entry via Assistant',
+            status: 'Regular',
+            items: resolvedLines,
+            companyId,
+            createdBy: uid,
+            createdAt: nowIso
+          });
+
+          const saved = useLocalStore
+            ? await dataService.addDocument('vouchers', voucherPayload)
+            : await addDoc(collection(db, 'vouchers'), voucherPayload);
+          if (!useLocalStore && saved?.id) {
+            await updateBalances(db, { ...voucherPayload, id: saved.id }, 1);
+          }
+          updateMessageStatus(msgId, {
+            actionStatus: 'DONE',
+            actionNote: `Journal #${vNum} (${formatCurrencyUtil(totalDr, currencySymbol)}) saved.`
+          });
+          toast.success(`Journal #${vNum} saved!`);
+          return;
+        }
+
+        // Normal Mode: Payment, Receipt, Contra
+        const fallbackItemsAmt = Array.isArray(d.items)
+          ? d.items.reduce((sum, it) => sum + Math.max(0, Number(it.quantity) || 1) * Math.max(0, Number(it.rate) || 0), 0)
+          : 0;
+        const amount = Math.max(0, Number(d.amount) || fallbackItemsAmt || 0);
+        if (amount <= 0) {
+          const msgText = 'Please enter an amount greater than 0 in the card above before confirming.';
+          updateMessageStatus(msgId, {
+            actionStatus: 'ERROR',
+            actionNote: msgText
+          });
+          toast.error(msgText);
+          return;
+        }
+
+        const cashBankDefault =
+          ledgers.find(l => l.group === 'Cash-in-Hand')?.name ||
+          ledgers.find(l => ['Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group))?.name ||
+          'Cash';
+
+        const accountLedgerId = await resolveOrCreateLedger(
+          d.accountName || cashBankDefault,
+          (d.accountName || '').toLowerCase().includes('bank') ? 'Bank Accounts' : 'Cash-in-Hand'
+        );
+        const counterpartyDefaultGroup =
+          d.counterpartyGroup ||
+          (vType === 'Receipt' ? 'Sundry Debtors' : vType === 'Contra' ? 'Bank Accounts' : 'Indirect Expenses');
+        const counterpartyLedgerId = await resolveOrCreateLedger(
+          d.counterpartyName || d.partyName || (vType === 'Receipt' ? 'Customer Receipt' : 'Miscellaneous Expenses'),
+          counterpartyDefaultGroup
+        );
+
+        const itemSide: 'Dr' | 'Cr' = vType === 'Payment' ? 'Dr' : 'Cr';
+        const debitLedgerId = vType === 'Payment' ? counterpartyLedgerId : accountLedgerId;
+        const creditLedgerId = vType === 'Payment' ? accountLedgerId : counterpartyLedgerId;
+
+        const voucherPayload: Omit<Voucher, 'id'> = cleanUndefined({
+          type: vType,
+          mode: 'Normal',
+          date: vDate,
+          voucherNumber: vNum,
+          ledgerId: accountLedgerId,
+          debitLedgerId,
+          creditLedgerId,
+          amount,
+          gstRate: 0,
+          withTax: false,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalAmount: amount,
+          narration: d.narration || `${vType} entry via Assistant`,
+          status: 'Regular',
+          items: [{ ledgerId: counterpartyLedgerId, amount, type: itemSide }],
+          companyId,
+          createdBy: uid,
+          createdAt: nowIso
+        });
+
+        const saved = useLocalStore
+          ? await dataService.addDocument('vouchers', voucherPayload)
+          : await addDoc(collection(db, 'vouchers'), voucherPayload);
+        if (!useLocalStore && saved?.id) {
+          await updateBalances(db, { ...voucherPayload, id: saved.id }, 1);
+        }
+
+        updateMessageStatus(msgId, {
+          actionStatus: 'DONE',
+          actionNote: `${vType} #${vNum} (${formatCurrencyUtil(amount, currencySymbol)}) saved.`
+        });
+        toast.success(`${vType} #${vNum} saved!`);
+      }
+    } catch (err: any) {
+      console.error('Action execution error:', err);
+      updateMessageStatus(msgId, {
+        actionStatus: 'ERROR',
+        actionNote: err?.message || 'Action failed.'
+      });
+      toast.error(err?.message || 'Could not execute action');
+    }
+  };
+
+  const renderActionCard = (msg: ChatMessage) => {
+    const plan = msg.plan;
+    if (!plan) return null;
+
+    if (plan.actionType === 'NAVIGATE' && plan.navigationTarget) {
+      return (
+        <button
+          type="button"
+          onClick={() => navigateWithTarget(plan.navigationTarget!)}
+          className="mt-2 w-full px-3 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-bold flex items-center justify-between cursor-pointer transition-colors"
+        >
+          <span>Open {plan.navigationTarget.label || plan.navigationTarget.route}</span>
+          <ExternalLink size={13} />
+        </button>
+      );
+    }
+
+    if (plan.actionType === 'OPEN_SCANNER' && plan.scannerType) {
+      return (
+        <button
+          type="button"
+          onClick={() => openScannerType(plan.scannerType!)}
+          className="mt-2 w-full px-3 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-bold flex items-center justify-between cursor-pointer transition-colors"
+        >
+          <span>Open Scanner Tool</span>
+          <ArrowRight size={13} />
+        </button>
+      );
+    }
+
+    if (
+      plan.actionType !== 'CREATE_VOUCHER' &&
+      plan.actionType !== 'CREATE_LEDGER' &&
+      plan.actionType !== 'CREATE_PRODUCT' &&
+      plan.actionType !== 'DELETE_VOUCHER'
+    ) {
+      return null;
+    }
+
+    const isDone = msg.actionStatus === 'DONE';
+    const isCancelled = msg.actionStatus === 'CANCELLED';
+    const isExecuting = msg.actionStatus === 'EXECUTING';
+    const isDelete = plan.actionType === 'DELETE_VOUCHER';
+
+    return (
+      <div
+        className={`mt-2.5 rounded-xl border p-3 text-xs space-y-2 ${
+          isDelete
+            ? 'bg-rose-50 border-rose-200 text-rose-900'
+            : 'bg-slate-50 border-slate-200 text-slate-800'
+        }`}
+      >
+        {plan.actionType === 'CREATE_VOUCHER' && plan.voucherDraft && (
+          <>
+            <div className="flex items-center justify-between font-bold text-[#0f2942]">
+              <span className="flex items-center gap-1.5">
+                <Receipt size={13} />
+                {plan.voucherDraft.voucherType} Voucher
+              </span>
+              <span className="font-mono text-[11px] text-slate-500">
+                {plan.voucherDraft.date || getLocalToday()}
+              </span>
+            </div>
+            {plan.voucherDraft.items && plan.voucherDraft.items.length > 0 && ['sales', 'purchase', 'credit note', 'debit note'].includes(String(plan.voucherDraft.voucherType || '').toLowerCase()) ? (
+              <div className="space-y-1 text-[11px]">
+                <div>
+                  <span className="font-semibold">Party:</span>{' '}
+                  {plan.voucherDraft.partyName || 'Cash'}
+                </div>
+                {plan.voucherDraft.items.map((it, idx) => (
+                  <div key={idx} className="flex justify-between font-mono text-slate-700">
+                    <span>
+                      {it.productName} ({it.quantity} × {formatCurrencyUtil(it.rate, currencySymbol)})
+                    </span>
+                    <span className="font-bold">
+                      {formatCurrencyUtil(it.quantity * it.rate, currencySymbol)}
+                    </span>
+                  </div>
+                ))}
+                {plan.voucherDraft.withTax && (
+                  <div className="text-[10px] text-emerald-700 font-semibold">
+                    + GST {plan.voucherDraft.gstRate ?? defaultTaxRate}%
+                  </div>
+                )}
+              </div>
+            ) : plan.voucherDraft.journalLines && plan.voucherDraft.journalLines.length > 0 ? (
+              <div className="space-y-1 text-[11px] font-mono">
+                {plan.voucherDraft.journalLines.map((jl, idx) => (
+                  <div key={idx} className="flex justify-between">
+                    <span>{jl.side} {jl.ledgerName}</span>
+                    <span>{formatCurrencyUtil(jl.amount, currencySymbol)}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-1 text-[11px]">
+                <div>
+                  <span className="font-semibold">Account:</span>{' '}
+                  {plan.voucherDraft.accountName || 'Cash'}
+                </div>
+                <div>
+                  <span className="font-semibold">Particulars:</span>{' '}
+                  {plan.voucherDraft.counterpartyName || plan.voucherDraft.partyName || plan.voucherDraft.items?.[0]?.productName || 'General'}
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <span className="font-semibold">Amount ({currencySymbol}):</span>
+                  {!isDone && !isCancelled ? (
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={
+                        Number(plan.voucherDraft.amount) ||
+                        (Array.isArray(plan.voucherDraft.items)
+                          ? plan.voucherDraft.items.reduce((s, it) => s + (Number(it.quantity) || 1) * (Number(it.rate) || 0), 0)
+                          : 0)
+                      }
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        updateMessageStatus(msg.id, {
+                          actionStatus: 'PENDING',
+                          actionNote: undefined,
+                          plan: {
+                            ...plan,
+                            voucherDraft: {
+                              ...plan.voucherDraft!,
+                              amount: val
+                            }
+                          }
+                        });
+                      }}
+                      className="w-28 px-2 py-0.5 border border-slate-300 rounded font-mono font-bold text-[#0f2942] bg-white text-xs"
+                    />
+                  ) : (
+                    <span className="font-mono font-bold text-[#0f2942]">
+                      {formatCurrencyUtil(
+                        Number(plan.voucherDraft.amount) ||
+                          (Array.isArray(plan.voucherDraft.items)
+                            ? plan.voucherDraft.items.reduce((s, it) => s + (Number(it.quantity) || 1) * (Number(it.rate) || 0), 0)
+                            : 0),
+                        currencySymbol
+                      )}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {plan.actionType === 'CREATE_LEDGER' && plan.ledgerDraft && (
+          <>
+            <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
+              <BookOpen size={13} /> New Ledger: {plan.ledgerDraft.ledgerName}
+            </div>
+            <div className="text-[11px] text-slate-600">
+              Group: <span className="font-semibold text-slate-800">{plan.ledgerDraft.ledgerGroup}</span>
+              {Number(plan.ledgerDraft.openingBalance) > 0 && (
+                <> · Opening: {formatCurrencyUtil(Number(plan.ledgerDraft.openingBalance), currencySymbol)} ({plan.ledgerDraft.balanceType || 'Dr'})</>
+              )}
+            </div>
+          </>
+        )}
+
+        {plan.actionType === 'CREATE_PRODUCT' && plan.productDraft && (
+          <>
+            <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
+              <Package size={13} /> New Stock Item: {plan.productDraft.productName}
+            </div>
+            <div className="text-[11px] text-slate-600 space-y-0.5">
+              <div>Group: {plan.productDraft.stockGroup || 'Primary'} · Unit: {plan.productDraft.unit || 'Pcs'} · GST: {plan.productDraft.gstRate ?? defaultTaxRate}%</div>
+              <div className="font-mono">
+                Buy: {formatCurrencyUtil(Number(plan.productDraft.purchasePrice) || 0, currencySymbol)} · Sell: {formatCurrencyUtil(Number(plan.productDraft.salesPrice) || 0, currencySymbol)}
+              </div>
+            </div>
+          </>
+        )}
+
+        {plan.actionType === 'DELETE_VOUCHER' && plan.deleteTarget && (
+          <>
+            <div className="flex items-center gap-1.5 font-bold text-rose-700">
+              <AlertTriangle size={14} /> Delete #{plan.deleteTarget.voucherNumber} ({plan.deleteTarget.voucherType})
+            </div>
+            <div className="text-[11px] font-mono">
+              {plan.deleteTarget.date} · {plan.deleteTarget.partyName} ·{' '}
+              {formatCurrencyUtil(Number(plan.deleteTarget.totalAmount) || 0, currencySymbol)}
+            </div>
+          </>
+        )}
+
+        {msg.actionNote && (
+          <div className={`text-[11px] font-bold ${msg.actionStatus === 'ERROR' ? 'text-rose-700' : 'text-emerald-700'}`}>
+            {msg.actionNote}
+          </div>
+        )}
+
+        {!isDone && !isCancelled && (
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={isExecuting}
+              onClick={() => executePlan(msg.id, plan)}
+              className={`flex-1 py-1.5 px-3 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                isDelete
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                  : 'bg-[#0f2942] hover:bg-[#163d66] text-amber-300'
+              }`}
+            >
+              {isExecuting ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : isDelete ? (
+                <Trash2 size={13} />
+              ) : (
+                <Check size={13} />
+              )}
+              <span>{isExecuting ? 'Working...' : isDelete ? 'Confirm Delete' : 'Confirm & Save'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={isExecuting}
+              onClick={() => updateMessageStatus(msg.id, { actionStatus: 'CANCELLED', actionNote: 'Cancelled.' })}
+              className="py-1.5 px-3 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  if (!activeCompany?.id) return null;
+
+  return (
+    <>
+      {/* Floating Assistant Trigger Button (hidden on Dashboard & Reports where it sits beside AI Insights) */}
+      {!isOpen && location.pathname !== '/' && location.pathname !== '/dashboard' && location.pathname !== '/reports' && (
+        <button
+          type="button"
+          onClick={() => setIsOpen(true)}
+          className="fixed bottom-12 right-5 z-[90] bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-4 py-2.5 rounded-2xl shadow-xl border border-amber-400/40 flex items-center gap-2 font-bold text-xs transition-all cursor-pointer print:hidden"
+          title="Open Smart Assistant (Alt+A)"
+        >
+          <Sparkles size={16} />
+          <span>AI Assistant</span>
+        </button>
+      )}
+
+      {/* Drawer Panel */}
+      {isOpen && (
+        <div
+          data-global-modal="true"
+          className="fixed bottom-12 right-4 z-[95] w-[420px] max-w-[calc(100vw-24px)] h-[590px] max-h-[82vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden print:hidden"
+        >
+          {/* Header */}
+          <div className="bg-[#0f2942] px-4 py-3 flex items-center justify-between text-white shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-1.5 rounded-lg bg-amber-400 text-[#0f2942] shrink-0">
+                <Bot size={18} />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold truncate">Smart Accounting Assistant</h3>
+                <p className="text-[11px] text-sky-200 truncate">
+                  {activeCompany.name} · Hindi, Hinglish, English & Voice
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="p-1.5 rounded-lg hover:bg-white/15 text-slate-200 hover:text-white cursor-pointer"
+              title="Close"
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          {/* Messages */}
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-slate-50/70">
+            {messages.length === 0 && (
+              <div className="space-y-3 py-2">
+                <div className="bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-700 leading-relaxed">
+                  Kisi bhi language me bol kar ya likh kar bataiye — main aapke liye **Vouchers**, **Ledgers**, **Stock Items**, **Reports** aur **Hisab** check kar sakta hoon.
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">
+                    Try Examples:
+                  </p>
+                  {QUICK_PROMPTS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => sendInstruction({ text: q })}
+                      className="w-full text-left px-3 py-2 bg-white hover:bg-blue-50 border border-slate-200 rounded-lg text-xs font-medium text-[#0f2942] transition-colors cursor-pointer flex items-center justify-between"
+                    >
+                      <span className="truncate">{q}</span>
+                      <ArrowRight size={12} className="shrink-0 text-slate-400" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {messages.map(msg => (
+              <div
+                key={msg.id}
+                className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+              >
+                <div
+                  className={`max-w-[88%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed shadow-2xs ${
+                    msg.role === 'user'
+                      ? 'bg-[#0f2942] text-white'
+                      : 'bg-white border border-slate-200 text-slate-800'
+                  }`}
+                >
+                  {msg.role === 'assistant' ? (
+                    <div className="prose prose-xs max-w-none prose-p:my-1 prose-ul:my-1 prose-li:my-0.5">
+                      <Markdown>{msg.text}</Markdown>
+                    </div>
+                  ) : (
+                    <span>{msg.text}</span>
+                  )}
+                  {msg.role === 'assistant' && renderActionCard(msg)}
+                </div>
+              </div>
+            ))}
+
+            {isLoading && (
+              <div className="flex items-start">
+                <div className="bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-600 flex items-center gap-2">
+                  <Loader2 size={14} className="animate-spin text-[#0f2942]" />
+                  <span>Soch raha hoon...</span>
+                </div>
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* Input Bar */}
+          <form
+            onSubmit={handleSubmitText}
+            className="bg-white border-t border-slate-200 p-2.5 flex items-center gap-2 shrink-0"
+          >
+            <button
+              type="button"
+              onClick={() => (isRecording ? stopRecording(true) : startRecording())}
+              disabled={isLoading}
+              className={`p-2 rounded-xl transition-all cursor-pointer shrink-0 ${
+                isRecording
+                  ? 'bg-rose-600 text-white animate-pulse'
+                  : 'bg-slate-100 hover:bg-slate-200 text-[#0f2942]'
+              }`}
+              title={isRecording ? 'Stop Voice Recording' : 'Speak Instruction (Any Language)'}
+            >
+              {isRecording ? <Square size={16} /> : <Mic size={16} />}
+            </button>
+
+            <input
+              ref={inputRef}
+              type="text"
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              disabled={isLoading || isRecording}
+              placeholder={isRecording ? 'Listening... tap stop when done' : 'Type or tap Mic in any language...'}
+              className="flex-1 px-3 py-2 border border-slate-300 rounded-xl text-xs outline-none focus:border-[#0f2942] bg-slate-50 focus:bg-white"
+            />
+
+            <button
+              type="submit"
+              disabled={!inputText.trim() || isLoading || isRecording}
+              className="p-2 rounded-xl bg-[#0f2942] hover:bg-[#163d66] text-amber-300 disabled:opacity-40 cursor-pointer shrink-0"
+              title="Send"
+            >
+              <Send size={16} />
+            </button>
+          </form>
+        </div>
+      )}
+    </>
+  );
+}

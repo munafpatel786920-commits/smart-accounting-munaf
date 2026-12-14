@@ -50,6 +50,7 @@ import { useTheme } from '../lib/useTheme';
 import GoToModal from './GoToModal';
 import Calculator from './Calculator';
 import ShortcutsHelp from './ShortcutsHelp';
+import AiAssistantWidget from './AiAssistantWidget';
 
 interface LayoutProps {
   user: User;
@@ -837,6 +838,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
           </span>
         </div>
       </footer>
+      <AiAssistantWidget />
     </div>
   );
 }

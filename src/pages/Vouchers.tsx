@@ -179,6 +179,9 @@ export default function Vouchers() {
   const [isEditing, setIsEditing] = useState(false);
   const [costCenterModal, setCostCenterModal] = useState<{ index: number } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [pendingEditVoucherId, setPendingEditVoucherId] = useState<string | null>(null);
+  const [returnToPath, setReturnToPath] = useState<string | null>(null);
+  const editingOriginalRef = useRef<Voucher | null>(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [voucherToDelete, setVoucherToDelete] = useState<Voucher | null>(null);
   const [isChangeModeModalOpen, setIsChangeModeModalOpen] = useState(false);
@@ -423,7 +426,47 @@ export default function Vouchers() {
 
   useEffect(() => {
     if (location.state) {
-      const state = location.state as { defaultType?: Voucher['type']; openOtherVouchers?: boolean; viewMode?: 'entry' | 'list'; openBillScanner?: boolean };
+      const state = location.state as {
+        defaultType?: Voucher['type'];
+        openOtherVouchers?: boolean;
+        viewMode?: 'entry' | 'list';
+        openBillScanner?: boolean;
+        editVoucherId?: string;
+        editVoucherData?: Voucher;
+        returnTo?: string;
+      };
+      if (state.returnTo) {
+        setReturnToPath(state.returnTo);
+      }
+      if (state.editVoucherId) {
+        setPendingEditVoucherId(state.editVoucherId);
+        if (state.editVoucherData && state.editVoucherData.type !== 'Physical Stock') {
+          editingOriginalRef.current = state.editVoucherData;
+          setEditingId(state.editVoucherData.id);
+          setIsEditing(true);
+          const inferredMode =
+            state.editVoucherData.mode ||
+            (['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Sales Order', 'Purchase Order', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(state.editVoucherData.type)
+              ? 'Invoice'
+              : state.editVoucherData.type === 'Journal'
+                ? 'Double Entry'
+                : 'Normal');
+          setFormData(
+            NON_TAX_VOUCHER_TYPES.includes(state.editVoucherData.type)
+              ? { ...state.editVoucherData, mode: inferredMode, withTax: false, cgst: 0, sgst: 0, igst: 0, vatAmount: 0, tdsAmount: 0, exciseAmount: 0, serviceTaxAmount: 0 }
+              : { ...state.editVoucherData, mode: inferredMode }
+          );
+          setShowExtraColumns(Boolean(
+            state.editVoucherData.referenceOrderNo ||
+            state.editVoucherData.orderNumber ||
+            state.editVoucherData.useSeparateQtyColumns ||
+            state.editVoucherData.items?.some((i: any) => i.batchNumber || i.manufacturingDate || i.expiryDate || i.godownId)
+          ));
+          setViewMode('entry');
+          setPendingEditVoucherId(null);
+        }
+        return;
+      }
       if (state.openOtherVouchers) {
         setIsOtherVouchersOpen(true);
         setViewMode('entry');
@@ -587,8 +630,16 @@ export default function Vouchers() {
   }, [formData.type, viewMode, isEditing, vouchers]);
 
   const handleEdit = React.useCallback((voucher: Voucher) => {
+    editingOriginalRef.current = voucher;
     setEditingId(voucher.id);
     setIsEditing(true);
+    const inferredMode: Voucher['mode'] =
+      voucher.mode ||
+      (['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Sales Order', 'Purchase Order', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Manufacturing Journal', 'Physical Stock'].includes(voucher.type)
+        ? 'Invoice'
+        : voucher.type === 'Journal'
+          ? 'Double Entry'
+          : 'Normal');
     if (voucher.type === 'Physical Stock' && voucher.items) {
       const otherVouchers = vouchers.filter(v => v.id !== voucher.id);
       const godownEnabled = activeCompany?.enableGodowns !== false;
@@ -600,12 +651,12 @@ export default function Vouchers() {
           : (calculateProductStocks(products, otherVouchers, godowns)[prod.id!] ?? (Number(prod.stockQuantity) || 0));
         return { ...it, systemQuantity: bookQty };
       });
-      setFormData({ ...voucher, items: updatedItems });
+      setFormData({ ...voucher, mode: inferredMode, items: updatedItems });
     } else {
       setFormData(
         NON_TAX_VOUCHER_TYPES.includes(voucher.type)
-          ? { ...voucher, withTax: false, cgst: 0, sgst: 0, igst: 0, vatAmount: 0, tdsAmount: 0, exciseAmount: 0, serviceTaxAmount: 0 }
-          : voucher
+          ? { ...voucher, mode: inferredMode, withTax: false, cgst: 0, sgst: 0, igst: 0, vatAmount: 0, tdsAmount: 0, exciseAmount: 0, serviceTaxAmount: 0 }
+          : { ...voucher, mode: inferredMode }
       );
     }
     setShowExtraColumns(Boolean(
@@ -616,6 +667,16 @@ export default function Vouchers() {
     ));
     setViewMode('entry');
   }, [vouchers, products, godowns, activeCompany?.enableGodowns]);
+
+  useEffect(() => {
+    if (pendingEditVoucherId && vouchers.length > 0) {
+      const found = vouchers.find(v => v.id === pendingEditVoucherId);
+      if (found) {
+        handleEdit(found);
+        setPendingEditVoucherId(null);
+      }
+    }
+  }, [pendingEditVoucherId, vouchers, handleEdit]);
 
   const handleDelete = React.useCallback((voucher: Voucher) => {
     console.log('handleDelete called for voucher:', voucher.id);
@@ -695,7 +756,14 @@ export default function Vouchers() {
         toast.success("Voucher cancelled successfully.");
         setIsEditing(false);
         setEditingId(null);
-        setViewMode('list');
+        editingOriginalRef.current = null;
+        if (returnToPath) {
+          const target = returnToPath;
+          setReturnToPath(null);
+          navigate(target);
+        } else {
+          setViewMode('list');
+        }
       } catch (err: any) {
         console.error("Error cancelling voucher:", err);
         toast.error("Failed to cancel voucher: " + err.message);
@@ -926,7 +994,13 @@ export default function Vouchers() {
       setVoucherToDelete(null);
       setIsEditing(false);
       setEditingId(null);
+      editingOriginalRef.current = null;
       toast.success('Voucher deleted successfully');
+      if (returnToPath) {
+        const target = returnToPath;
+        setReturnToPath(null);
+        navigate(target);
+      }
     } catch (error: any) {
       console.error('Error deleting voucher:', error);
       if (error.code === 'permission-denied' || error.message?.includes('permission')) {
@@ -945,7 +1019,7 @@ export default function Vouchers() {
         toast.error('Failed to delete voucher: ' + (error.message || 'Unknown error'));
       }
     }
-  }, [voucherToDelete, vouchers, products, godowns, stockGroups]);
+  }, [voucherToDelete, vouchers, products, godowns, stockGroups, returnToPath, navigate]);
 
   // Fetch data
   useEffect(() => {
@@ -1487,7 +1561,11 @@ export default function Vouchers() {
 
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (window.history.length > 1) {
+        if (returnToPath) {
+          const target = returnToPath;
+          setReturnToPath(null);
+          navigate(target);
+        } else if (window.history.length > 1) {
           navigate(-1);
         } else {
           navigate('/');
@@ -1499,7 +1577,7 @@ export default function Vouchers() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
     };
-  }, [activeCompany?.id, isDeleteModalOpen, isQuickLedgerModalOpen, isQuickProductModalOpen, isCreatingUnitInline, isCreatingStockGroupInline, showPrintPreview, filteredVouchers, selectedIndex, formData, navigate, handleDelete, handleEdit, setPrintingVoucher, setShowPrintPreview, setQuickLedgerTarget, setIsQuickLedgerModalOpen, setIsEditing, setEditingId, setFormData, setSelectedIndex, confirmDelete, vouchers, isEditing, editingId, viewMode, isOtherVouchersOpen, selectedOtherIdx, filteredOtherList, otherVoucherSearch]);
+  }, [activeCompany?.id, isDeleteModalOpen, isQuickLedgerModalOpen, isQuickProductModalOpen, isCreatingUnitInline, isCreatingStockGroupInline, showPrintPreview, filteredVouchers, selectedIndex, formData, navigate, handleDelete, handleEdit, setPrintingVoucher, setShowPrintPreview, setQuickLedgerTarget, setIsQuickLedgerModalOpen, setIsEditing, setEditingId, setFormData, setSelectedIndex, confirmDelete, vouchers, isEditing, editingId, viewMode, isOtherVouchersOpen, selectedOtherIdx, filteredOtherList, otherVoucherSearch, returnToPath]);
 
   useEffect(() => {
     if (filteredVouchers.length > 0 && selectedIndex >= filteredVouchers.length) {
@@ -1819,7 +1897,7 @@ export default function Vouchers() {
           );
         } else {
           // Reverse old balances
-          const oldVoucher = vouchers.find(v => v.id === editingId);
+          const oldVoucher = vouchers.find(v => v.id === editingId) || editingOriginalRef.current;
           if (oldVoucher) {
             await updateBalances(db, oldVoucher, -1);
           }
@@ -1860,8 +1938,15 @@ export default function Vouchers() {
 
       setIsEditing(false);
       setEditingId(null);
+      editingOriginalRef.current = null;
       if (wasEditing && !shouldPrintAfterSave) {
-        setViewMode('list');
+        if (returnToPath) {
+          const target = returnToPath;
+          setReturnToPath(null);
+          navigate(target);
+        } else {
+          setViewMode('list');
+        }
       }
       
       // Reset form but keep type and mode
@@ -5036,7 +5121,18 @@ export default function Vouchers() {
                 <div className="flex flex-wrap items-center gap-2 ml-auto">
                   <button
                     type="button"
-                    onClick={() => setViewMode('list')}
+                    onClick={() => {
+                      if (returnToPath) {
+                        const target = returnToPath;
+                        setReturnToPath(null);
+                        navigate(target);
+                      } else {
+                        setIsEditing(false);
+                        setEditingId(null);
+                        editingOriginalRef.current = null;
+                        setViewMode('list');
+                      }
+                    }}
                     className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-300 hover:bg-slate-200 rounded-lg active:scale-95 transition-all whitespace-nowrap cursor-pointer"
                   >
                     {t('cancel')} (Esc)

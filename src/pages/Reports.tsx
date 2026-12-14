@@ -21,7 +21,7 @@ import {
   getAffectedProductIdsFromVoucher,
   cleanupOrphanedStockItemsAndGroups
 } from '../lib/voucherUtils';
-import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity, ArrowLeft, Layers, ChevronRight, Upload } from 'lucide-react';
+import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, Pencil, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity, ArrowLeft, Layers, ChevronRight, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -58,6 +58,25 @@ export default function Reports() {
   const handleDeleteVoucher = (voucher: Voucher) => {
     setVoucherToDelete(voucher);
     setIsDeleteModalOpen(true);
+  };
+
+  const handleEditVoucher = (voucher: Voucher) => {
+    if (!voucher?.id) return;
+    setSelectedSummaryVoucher(null);
+    const params = new URLSearchParams(searchParams);
+    params.set('type', reportType);
+    params.set('from', dateRange.from);
+    params.set('to', dateRange.to);
+    if (reportType === 'LEDGER' && selectedLedgerId) {
+      params.set('ledgerId', selectedLedgerId);
+    }
+    navigate('/vouchers', {
+      state: {
+        editVoucherId: voucher.id,
+        editVoucherData: voucher,
+        returnTo: `/reports?${params.toString()}`
+      }
+    });
   };
 
   const confirmDelete = async () => {
@@ -129,8 +148,8 @@ export default function Reports() {
   const [interestRate, setInterestRate] = useState(12);
   const [interestGraceDays, setInterestGraceDays] = useState(0);
   const [dateRange, setDateRange] = useState({
-    from: getLocalDateString(),
-    to: getLocalDateString()
+    from: searchParams.get('from') || getLocalDateString(),
+    to: searchParams.get('to') || getLocalDateString()
   });
 
   const applyDatePreset = (preset: 'TODAY' | 'THIS_MONTH' | 'LAST_MONTH' | 'FULL_FY' | 'ALL') => {
@@ -2245,6 +2264,15 @@ export default function Reports() {
           >
             {isAiLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
             <span>{t('AI Insights')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-ai-assistant'))}
+            className="flex items-center space-x-2 px-4 py-2 bg-[#0b1f33] hover:bg-[#163d66] text-amber-300 border border-amber-400/40 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
+            title="Open AI Assistant (Alt+A)"
+          >
+            <Bot size={16} />
+            <span>AI Assistant</span>
           </button>
           <button
             onClick={handlePrint}
@@ -5720,13 +5748,24 @@ export default function Reports() {
                           <td className="px-4 py-2 text-slate-500">{isCancelled ? '-' : formatCurrency(v.cgst + v.sgst + v.igst)}</td>
                           <td className="px-4 py-2 font-bold text-[#0f2942]">{isCancelled ? formatCurrency(0) : formatCurrency(v.totalAmount)}</td>
                           <td className="px-4 py-2 text-center">
-                            <button
-                              onClick={(e) => { e.stopPropagation(); handleDeleteVoucher(v); }}
-                              className="text-rose-600 hover:text-rose-800 transition-colors inline-block cursor-pointer"
-                              title={t('delete_voucher')}
-                            >
-                              <Trash2 size={15} />
-                            </button>
+                            <div className="flex items-center justify-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleEditVoucher(v); }}
+                                className="p-1.5 text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors cursor-pointer"
+                                title={t('edit') || 'Edit Voucher'}
+                              >
+                                <Pencil size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleDeleteVoucher(v); }}
+                                className="p-1.5 text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md transition-colors cursor-pointer"
+                                title={t('delete_voucher')}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -5837,6 +5876,13 @@ export default function Reports() {
                 Voucher Summary &amp; Bill: {selectedSummaryVoucher.type} #{selectedSummaryVoucher.voucherNumber}
               </h3>
               <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => handleEditVoucher(selectedSummaryVoucher)}
+                  className="px-3.5 py-1.5 bg-white text-[#0f2942] hover:bg-blue-50 text-xs font-extrabold uppercase tracking-wider rounded-lg flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                >
+                  <Pencil size={13} /> {t('edit') || 'Edit'}
+                </button>
                 <button
                   type="button"
                   onClick={() => window.print()}

@@ -459,6 +459,199 @@ STRICT EXTRACTION RULES:
     }
   });
 
+  const GST_STATE_CODES: Record<string, string> = {
+    "01": "Jammu and Kashmir",
+    "02": "Himachal Pradesh",
+    "03": "Punjab",
+    "04": "Chandigarh",
+    "05": "Uttarakhand",
+    "06": "Haryana",
+    "07": "Delhi",
+    "08": "Rajasthan",
+    "09": "Uttar Pradesh",
+    "10": "Bihar",
+    "11": "Sikkim",
+    "12": "Arunachal Pradesh",
+    "13": "Nagaland",
+    "14": "Manipur",
+    "15": "Mizoram",
+    "16": "Tripura",
+    "17": "Meghalaya",
+    "18": "Assam",
+    "19": "West Bengal",
+    "20": "Jharkhand",
+    "21": "Odisha",
+    "22": "Chhattisgarh",
+    "23": "Madhya Pradesh",
+    "24": "Gujarat",
+    "26": "Dadra and Nagar Haveli and Daman and Diu",
+    "27": "Maharashtra",
+    "28": "Andhra Pradesh",
+    "29": "Karnataka",
+    "30": "Goa",
+    "31": "Lakshadweep",
+    "32": "Kerala",
+    "33": "Tamil Nadu",
+    "34": "Puducherry",
+    "35": "Andaman and Nicobar Islands",
+    "36": "Telangana",
+    "37": "Andhra Pradesh",
+    "38": "Ladakh"
+  };
+
+  app.post("/api/gemini/parse-party-card", async (req, res) => {
+    try {
+      const { fileBase64, mimeType, fileName, existingLedgers } = req.body || {};
+
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: "Server scanning service is not configured yet." });
+      }
+
+      if (!fileBase64 || !mimeType) {
+        return res.status(400).json({ error: "Please upload a clear photo (JPG/PNG/WEBP) or PDF of a GST Certificate or Visiting Card." });
+      }
+
+      const ledgerHints = Array.isArray(existingLedgers) && existingLedgers.length > 0
+        ? existingLedgers
+            .slice(0, 80)
+            .map((l: any) => `${l.name}${l.gstNumber ? ` [GSTIN:${l.gstNumber}]` : ""}`)
+            .join(", ")
+        : "";
+
+      const prompt = `You are an expert Indian Chartered Accountant and OCR document parser.
+Analyze the uploaded document (${fileName || "document"}), which is a GST Registration Certificate (e.g. Form GST REG-06) OR a Business / Visiting Card.
+
+Existing Party Ledgers (for reference): [${ledgerHints}]
+
+STRICT EXTRACTION RULES:
+1. Classify "documentType":
+   - "GST_CERTIFICATE" if it is a GST Registration Certificate / tax registration document.
+   - "VISITING_CARD" if it is a business card / visiting card / letterhead.
+   - "OTHER" otherwise.
+2. Business / Party Name:
+   - "partyName": Best clean display name for the ledger (on a GST certificate, prefer Trade Name if available, otherwise Legal Name; on a visiting card, extract the Company / Firm / Shop Name, or person's business name if no firm name).
+   - "legalName": Legal Name / Proprietor Name if printed separately from Trade Name (else "").
+   - "contactPerson": Individual / Proprietor / Partner / Contact Person name if shown (else "").
+3. Account Group & Tax Classification:
+   - "suggestedGroup": "Sundry Debtors" (Customer) by default, or "Sundry Creditors" (Supplier / Vendor) only if the document explicitly marks vendor/supplier.
+   - "registrationType": "Composition" if clearly marked Composition Dealer; "Regular" if GSTIN (15-char) is present or Regular taxpayer; else "Unregistered".
+4. Tax & Identity Numbers:
+   - "gstNumber": Exact 15-character uppercase Indian GSTIN (no spaces), e.g., "24ABCDE1234F1Z5" (else "").
+   - "panNumber": Exact 10-character uppercase PAN (no spaces), e.g., "ABCDE1234F". Note: In a 15-character GSTIN, characters 3 to 12 are the PAN; extract PAN even if not separately printed! Return "" only if neither PAN nor GSTIN is present.
+5. Contact & Location Details:
+   - "phone": Primary phone / mobile number cleanly formatted (digits/+ only or separated if two, e.g. "9876543210"; else "").
+   - "email": Email address (lowercase; else "").
+   - "address": Clean full Principal Place of Business / office / shop street address (building, road, area, city; else "").
+   - "state": Full Indian State / UT name cleanly formatted (e.g., "Gujarat", "Maharashtra", "Delhi", "Karnataka", "Tamil Nadu", "Rajasthan", etc.; infer from GSTIN first 2 digits if not explicitly printed; else "").
+   - "pincode": 6-digit PIN code if visible (else "").`;
+
+      const callWithRetry = async (attempts = 3) => {
+        let lastErr: any;
+        for (let i = 0; i < attempts; i++) {
+          try {
+            return await ai.models.generateContent({
+              model: "gemini-4-hydrogen",
+              contents: [
+                { inlineData: { data: fileBase64, mimeType } },
+                { text: prompt }
+              ],
+              config: {
+                responseMimeType: "application/json",
+                responseSchema: {
+                  type: Type.OBJECT,
+                  properties: {
+                    documentType: { type: Type.STRING },
+                    partyName: { type: Type.STRING },
+                    legalName: { type: Type.STRING },
+                    contactPerson: { type: Type.STRING },
+                    suggestedGroup: { type: Type.STRING },
+                    registrationType: { type: Type.STRING },
+                    gstNumber: { type: Type.STRING },
+                    panNumber: { type: Type.STRING },
+                    phone: { type: Type.STRING },
+                    email: { type: Type.STRING },
+                    address: { type: Type.STRING },
+                    state: { type: Type.STRING },
+                    pincode: { type: Type.STRING }
+                  },
+                  required: ["documentType", "partyName", "registrationType"]
+                }
+              }
+            });
+          } catch (err: any) {
+            lastErr = err;
+            const status = err?.status || err?.code;
+            const isTransient = status === 429 || status === 503 || /ECONNRESET|ETIMEDOUT|overloaded|unavailable/i.test(err?.message || "");
+            if (!isTransient || i === attempts - 1) throw err;
+            await new Promise((r) => setTimeout(r, 1200 * Math.pow(2, i)));
+          }
+        }
+        throw lastErr;
+      };
+
+      const response = await callWithRetry();
+      const rawText = (response.text || "").trim();
+      if (!rawText) {
+        return res.status(502).json({ error: "Could not read party details from this file. Please upload a clearer photo or PDF." });
+      }
+
+      const parsed = JSON.parse(rawText);
+      const gstNumber = String(parsed?.gstNumber || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 15);
+      let panNumber = String(parsed?.panNumber || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 10);
+      if (!panNumber && gstNumber.length === 15) {
+        panNumber = gstNumber.slice(2, 12);
+      }
+
+      let state = String(parsed?.state || "").trim();
+      if (!state && gstNumber.length >= 2) {
+        const code = gstNumber.slice(0, 2);
+        if (GST_STATE_CODES[code]) {
+          state = GST_STATE_CODES[code];
+        }
+      }
+
+      const regType = ['Regular', 'Composition', 'Unregistered', 'Consumer'].includes(parsed?.registrationType)
+        ? parsed.registrationType
+        : gstNumber.length === 15
+          ? 'Regular'
+          : 'Unregistered';
+
+      res.json({
+        documentType: ['GST_CERTIFICATE', 'VISITING_CARD', 'OTHER'].includes(parsed?.documentType)
+          ? parsed.documentType
+          : gstNumber
+            ? 'GST_CERTIFICATE'
+            : 'VISITING_CARD',
+        partyName: String(parsed?.partyName || "").trim() || "New Party",
+        legalName: String(parsed?.legalName || "").trim(),
+        contactPerson: String(parsed?.contactPerson || "").trim(),
+        suggestedGroup: parsed?.suggestedGroup === 'Sundry Creditors' ? 'Sundry Creditors' : 'Sundry Debtors',
+        registrationType: regType,
+        gstNumber,
+        panNumber,
+        phone: String(parsed?.phone || "").trim(),
+        email: String(parsed?.email || "").trim().toLowerCase(),
+        address: String(parsed?.address || "").trim(),
+        state,
+        pincode: String(parsed?.pincode || "").replace(/\D/g, "").slice(0, 6)
+      });
+    } catch (error: any) {
+      console.error("Party Card Scan Error:", error);
+      const status = error?.status || 500;
+      const msg = error?.message || "Failed to scan GST certificate or visiting card";
+      if (status === 400 || /unsupported|mime|invalid/i.test(msg)) {
+        return res.status(400).json({ error: "Unsupported or unreadable file. Please upload a clear JPG, PNG, WEBP, or PDF file." });
+      }
+      if (status === 429) {
+        return res.status(429).json({ error: "Scanning limit reached temporarily. Please wait a few seconds and try again." });
+      }
+      if (status === 403) {
+        return res.status(403).json({ error: "Scanning service permission error. Please try again later." });
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
   app.post("/api/gemini/parse-price-list", async (req, res) => {
     try {
       const {
@@ -594,6 +787,244 @@ STRICT EXTRACTION RULES:
       }
       if (status === 403) {
         return res.status(403).json({ error: "Scanning service permission error. Please try again later." });
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post("/api/gemini/assistant", async (req, res) => {
+    try {
+      const { message, audioBase64, audioMimeType, history, context } = req.body || {};
+
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(500).json({ error: "Assistant service is not configured yet." });
+      }
+
+      let resolvedText = String(message || "").trim();
+      let transcript = "";
+
+      if (audioBase64 && audioMimeType) {
+        try {
+          const transcribeRes = await ai.models.generateContent({
+            model: "gemini-3.5-transcribe",
+            contents: {
+              parts: [
+                { inlineData: { data: audioBase64, mimeType: audioMimeType } },
+                { text: "Transcribe this spoken accounting instruction accurately, preserving numbers, amounts, GST rates, item names, party names, and the speaker's original language (Hindi, Hinglish, English, Gujarati, Marathi, etc.). Output only the transcribed text." }
+              ]
+            }
+          });
+          transcript = (transcribeRes.text || "").trim();
+          if (!resolvedText) {
+            resolvedText = transcript;
+          }
+        } catch (audioErr: any) {
+          console.error("Voice transcription error:", audioErr);
+          return res.status(400).json({ error: "Could not hear voice clearly. Please speak again or type your instruction." });
+        }
+      }
+
+      if (!resolvedText) {
+        return res.status(400).json({ error: "Please type or speak an instruction." });
+      }
+
+      const ctx = context || {};
+      const ledgersSummary = Array.isArray(ctx.ledgers)
+        ? ctx.ledgers.slice(0, 120).map((l: any) => `${l.name} (${l.group}, Bal:${l.balanceLabel || l.balance})`).join("; ")
+        : "";
+      const productsSummary = Array.isArray(ctx.products)
+        ? ctx.products.slice(0, 120).map((p: any) => `${p.name} (Stock:${p.stockQty} ${p.unit}, Buy:${p.purchasePrice}, Sell:${p.salesPrice}, GST:${p.gstRate}%)`).join("; ")
+        : "";
+      const recentVouchersSummary = Array.isArray(ctx.recentVouchers)
+        ? ctx.recentVouchers.slice(0, 60).map((v: any) => `[id:${v.id}] #${v.voucherNumber} ${v.type} ${v.date} ${v.partyName} Amt:${v.totalAmount}`).join("; ")
+        : "";
+      const historyStr = Array.isArray(history) && history.length > 0
+        ? history.slice(-6).map((h: any) => `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.text}`).join("\n")
+        : "";
+
+      const systemPrompt = `You are the built-in Multilingual Smart Accounting Assistant for this business ERP software.
+Today's Date: ${ctx.todayDate || new Date().toISOString().split('T')[0]}
+Company: "${ctx.companyName || 'Company'}" | State: ${ctx.companyState || 'India'} | Currency: ${ctx.currencySymbol || '₹'} | Default GST%: ${ctx.defaultTaxRate ?? 18}
+Financial Totals: ${JSON.stringify(ctx.totals || {})}
+
+EXISTING LEDGERS (with live balances):
+${ledgersSummary || "None yet"}
+
+EXISTING STOCK ITEMS (with live quantities):
+${productsSummary || "None yet"}
+
+RECENT VOUCHERS (newest first):
+${recentVouchersSummary || "None yet"}
+
+STRICT INSTRUCTIONS:
+1. ALWAYS respond in "reply" using the EXACT SAME LANGUAGE & STYLE as the user (e.g., if user speaks/writes Hinglish, reply in natural Hinglish; if Hindi Devanagari, reply in Hindi; if Gujarati, reply in Gujarati; if English, reply in English).
+2. Understand the user's intent and choose ONE "actionType":
+   - "ANSWER": User asks a question about balances, profit/loss, sales, purchases, receivables/payables, stock levels, or needs accounting guidance. Give accurate numbers directly from the live context above!
+   - "NAVIGATE": User wants to open/view a page or report. Pick exact "route":
+     "/dashboard", "/vouchers", "/ledgers", "/groups", "/inventory", "/godowns", "/cost-centers", "/budgets", "/reports", "/reports?type=DAYBOOK", "/reports?type=PL", "/reports?type=BS", "/reports?type=TRIAL", "/reports?type=STOCK", "/reports?type=GST", "/reports?type=BRS", "/reports?type=LEDGER", "/reports?type=OUTSTANDING", "/settings", "/company", "/payroll".
+     Optionally set "voucherType" if navigating to vouchers (e.g. "Sales", "Purchase", "Payment", "Receipt", "Contra", "Journal") and "viewMode" ("entry" or "list").
+   - "OPEN_SCANNER": User wants to open a document scanner:
+     "scannerType": "BILL_SCANNER" (Purchase Bill / Expense Receipt scan), "BANK_SCANNER" (Bank Statement scan), "INVENTORY_SCANNER" (Price List / Stock Sheet scan), or "PARTY_SCANNER" (GST Certificate / Visiting Card scan for Customer or Supplier ledger).
+   - "CREATE_VOUCHER": User wants to create a Sales, Purchase, Payment, Receipt, Contra, Journal, Credit Note, or Debit Note entry.
+     - For Sales / Purchase / Credit Note / Debit Note (Invoice mode): fill "partyName", "partyGroup" ("Sundry Debtors" for Sales/Credit Note, "Sundry Creditors" for Purchase/Debit Note), "withTax" (boolean — true if GST/tax mentioned or standard taxable invoice, false if cash/no-tax specified), "gstRate", "items" ([{ productName, quantity, rate, unit, gstRate, discountPercent }]), "date" (YYYY-MM-DD, default todayDate unless user says yesterday/kal/specific date), "narration". If user gives an amount for Sales/Purchase without specific items, put 1 service/goods item with rate=amount and qty=1 AND set "amount"=amount.
+     - For Payment / Receipt / Contra (Normal mode): ALWAYS set positive numeric "amount" (> 0) and leave "items" empty. Fill "accountName" (e.g. "Cash" or matching Bank ledger name), "counterpartyName" (party/expense/income name), "counterpartyGroup" ("Indirect Expenses", "Indirect Incomes", "Sundry Creditors", "Sundry Debtors", "Cash-in-Hand", or "Bank Accounts"), "amount", "date", "narration". If the user did not specify any amount for Payment/Receipt/Contra, use actionType="ANSWER" to politely ask for the amount instead of setting amount=0. Note: In Contra, if withdrawing cash from bank, accountName="Cash" and counterpartyName=<Bank Name>; if depositing cash into bank, accountName=<Bank Name> and counterpartyName="Cash".
+     - For Journal: fill "journalLines" ([{ ledgerName, side: "Dr" | "Cr", amount, group }]), "date", "narration".
+   - "CREATE_LEDGER": User wants to add a new party, bank, cash, or expense/income ledger. Fill "ledgerDraft": { ledgerName, ledgerGroup, openingBalance, balanceType ("Dr"|"Cr"), gstNumber, phone, state }.
+   - "CREATE_PRODUCT": User wants to add a new stock item. Fill "productDraft": { productName, stockGroup, unit, hsnCode, openingStock, purchasePrice, salesPrice, gstRate }.
+   - "DELETE_VOUCHER": User explicitly instructs to delete/remove a specific existing voucher. Match it from RECENT VOUCHERS and fill "deleteTarget": { voucherId, voucherNumber, voucherType, partyName, date, totalAmount }. If no matching voucher is found, return actionType="ANSWER" explaining cleanly which recent vouchers exist.
+3. Never invent fake database figures when answering "ANSWER" queries. If something is ambiguous (like deleting without specifying which voucher), use "ANSWER" to clarify cleanly.`;
+
+      const userTurn = historyStr
+        ? `RECENT CHAT:\n${historyStr}\n\nCURRENT INSTRUCTION:\n${resolvedText}`
+        : `CURRENT INSTRUCTION:\n${resolvedText}`;
+
+      const callWithRetry = async (attempts = 3) => {
+        let lastErr: any;
+        for (let i = 0; i < attempts; i++) {
+          try {
+            return await ai.models.generateContent({
+              model: "gemini-4-hydrogen",
+              contents: userTurn,
+              config: {
+                systemInstruction: systemPrompt,
+                responseMimeType: "application/json",
+                responseSchema: {
+                  type: Type.OBJECT,
+                  properties: {
+                    actionType: { type: Type.STRING },
+                    reply: { type: Type.STRING },
+                    navigationTarget: {
+                      type: Type.OBJECT,
+                      properties: {
+                        route: { type: Type.STRING },
+                        label: { type: Type.STRING },
+                        voucherType: { type: Type.STRING },
+                        viewMode: { type: Type.STRING }
+                      }
+                    },
+                    scannerType: { type: Type.STRING },
+                    voucherDraft: {
+                      type: Type.OBJECT,
+                      properties: {
+                        voucherType: { type: Type.STRING },
+                        date: { type: Type.STRING },
+                        partyName: { type: Type.STRING },
+                        partyGroup: { type: Type.STRING },
+                        accountName: { type: Type.STRING },
+                        counterpartyName: { type: Type.STRING },
+                        counterpartyGroup: { type: Type.STRING },
+                        amount: { type: Type.NUMBER },
+                        withTax: { type: Type.BOOLEAN },
+                        isInterState: { type: Type.BOOLEAN },
+                        gstRate: { type: Type.NUMBER },
+                        narration: { type: Type.STRING },
+                        items: {
+                          type: Type.ARRAY,
+                          items: {
+                            type: Type.OBJECT,
+                            properties: {
+                              productName: { type: Type.STRING },
+                              quantity: { type: Type.NUMBER },
+                              rate: { type: Type.NUMBER },
+                              unit: { type: Type.STRING },
+                              gstRate: { type: Type.NUMBER },
+                              discountPercent: { type: Type.NUMBER }
+                            }
+                          }
+                        },
+                        journalLines: {
+                          type: Type.ARRAY,
+                          items: {
+                            type: Type.OBJECT,
+                            properties: {
+                              ledgerName: { type: Type.STRING },
+                              side: { type: Type.STRING },
+                              amount: { type: Type.NUMBER },
+                              group: { type: Type.STRING }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    ledgerDraft: {
+                      type: Type.OBJECT,
+                      properties: {
+                        ledgerName: { type: Type.STRING },
+                        ledgerGroup: { type: Type.STRING },
+                        openingBalance: { type: Type.NUMBER },
+                        balanceType: { type: Type.STRING },
+                        gstNumber: { type: Type.STRING },
+                        phone: { type: Type.STRING },
+                        state: { type: Type.STRING }
+                      }
+                    },
+                    productDraft: {
+                      type: Type.OBJECT,
+                      properties: {
+                        productName: { type: Type.STRING },
+                        stockGroup: { type: Type.STRING },
+                        unit: { type: Type.STRING },
+                        hsnCode: { type: Type.STRING },
+                        openingStock: { type: Type.NUMBER },
+                        purchasePrice: { type: Type.NUMBER },
+                        salesPrice: { type: Type.NUMBER },
+                        gstRate: { type: Type.NUMBER }
+                      }
+                    },
+                    deleteTarget: {
+                      type: Type.OBJECT,
+                      properties: {
+                        voucherId: { type: Type.STRING },
+                        voucherNumber: { type: Type.STRING },
+                        voucherType: { type: Type.STRING },
+                        partyName: { type: Type.STRING },
+                        date: { type: Type.STRING },
+                        totalAmount: { type: Type.NUMBER }
+                      }
+                    }
+                  },
+                  required: ["actionType", "reply"]
+                }
+              }
+            });
+          } catch (err: any) {
+            lastErr = err;
+            const status = err?.status || err?.code;
+            const isTransient = status === 429 || status === 503 || /ECONNRESET|ETIMEDOUT|overloaded|unavailable/i.test(err?.message || "");
+            if (!isTransient || i === attempts - 1) throw err;
+            await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, i)));
+          }
+        }
+        throw lastErr;
+      };
+
+      const response = await callWithRetry();
+      const rawText = (response.text || "").trim();
+      if (!rawText) {
+        return res.status(502).json({ error: "Assistant did not return a response. Please try again." });
+      }
+
+      const parsed = JSON.parse(rawText);
+      res.json({
+        transcript: transcript || undefined,
+        actionType: String(parsed?.actionType || "ANSWER"),
+        reply: String(parsed?.reply || ""),
+        navigationTarget: parsed?.navigationTarget || null,
+        scannerType: parsed?.scannerType || null,
+        voucherDraft: parsed?.voucherDraft || null,
+        ledgerDraft: parsed?.ledgerDraft || null,
+        productDraft: parsed?.productDraft || null,
+        deleteTarget: parsed?.deleteTarget || null
+      });
+    } catch (error: any) {
+      console.error("AI Assistant Error:", error);
+      const status = error?.status || 500;
+      const msg = error?.message || "Failed to process assistant request";
+      if (status === 429) {
+        return res.status(429).json({ error: "Too many requests right now. Please wait a few seconds." });
+      }
+      if (status === 403) {
+        return res.status(403).json({ error: "Assistant service permission error." });
       }
       res.status(500).json({ error: msg });
     }
