@@ -415,7 +415,15 @@ export const calculateGodownStock = (
       return;
     }
 
-    if (v.mode === 'Invoice' && v.items) {
+    const isItemVoucher =
+      v.mode === 'Invoice' ||
+      (v.mode !== 'Double Entry' &&
+        v.mode !== 'Normal' &&
+        Array.isArray(v.items) &&
+        v.items.length > 0 &&
+        ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type));
+
+    if (isItemVoucher && v.items) {
       v.items.forEach(item => {
         const canSkip = ['Sales', 'Purchase'].includes(type);
         if (item.productId === productId && !(v.skipStockUpdate === true && canSkip)) {
@@ -486,7 +494,15 @@ export const calculateProductStocks = (
       return;
     }
 
-    if (v.mode === 'Invoice' && v.items) {
+    const isItemVoucher =
+      v.mode === 'Invoice' ||
+      (v.mode !== 'Double Entry' &&
+        v.mode !== 'Normal' &&
+        Array.isArray(v.items) &&
+        v.items.length > 0 &&
+        ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type));
+
+    if (isItemVoucher && v.items) {
       v.items.forEach(item => {
         const canSkip = ['Sales', 'Purchase'].includes(type);
         if (item.productId && godownStocks[item.productId] && !(v.skipStockUpdate === true && canSkip)) {
@@ -516,6 +532,149 @@ export const calculateProductStocks = (
   });
 
   return stocks;
+};
+
+export const syncLocalProductStocks = async (
+  products: Product[],
+  vouchers: Voucher[],
+  godowns: { id?: string; name?: string }[] = [],
+  updateProductFn: (productId: string, stockQuantity: number) => Promise<void>
+) => {
+  const nextStocks = calculateProductStocks(products, vouchers, godowns);
+  const updates: Promise<void>[] = [];
+  for (const p of products) {
+    if (!p.id) continue;
+    const computed = nextStocks[p.id];
+    if (computed !== undefined && Number(p.stockQuantity) !== computed) {
+      updates.push(updateProductFn(p.id, computed).catch(() => {}));
+    }
+  }
+  await Promise.all(updates);
+};
+
+export const getActiveProductIdsFromVouchers = (vouchers: Voucher[]): Set<string> => {
+  const activeIds = new Set<string>();
+  vouchers.forEach(v => {
+    if (isNonPostingVoucher(v)) return;
+    if (v.manufacturedProductId) {
+      activeIds.add(v.manufacturedProductId);
+    }
+    if (Array.isArray(v.items)) {
+      v.items.forEach(item => {
+        if (item.productId) {
+          activeIds.add(item.productId);
+        }
+      });
+    }
+  });
+  return activeIds;
+};
+
+export const isStockItemVisibleInInventory = (
+  product: Product,
+  activeVoucherProductIds: Set<string>
+): boolean => {
+  if ((Number(product.openingStock) || 0) !== 0) return true;
+  if (product.id && activeVoucherProductIds.has(product.id)) return true;
+  return false;
+};
+
+export const getAffectedProductIdsFromVoucher = (voucher: Partial<Voucher>): Set<string> => {
+  const ids = new Set<string>();
+  if (voucher.manufacturedProductId) {
+    ids.add(voucher.manufacturedProductId);
+  }
+  if (Array.isArray(voucher.items)) {
+    voucher.items.forEach(item => {
+      if (item.productId) {
+        ids.add(item.productId);
+      }
+    });
+  }
+  return ids;
+};
+
+export const cleanupOrphanedStockItemsAndGroups = async ({
+  affectedProductIds,
+  products,
+  remainingVouchers,
+  stockGroups,
+  deleteProductFn,
+  deleteStockGroupFn
+}: {
+  affectedProductIds: Set<string>;
+  products: Product[];
+  remainingVouchers: Voucher[];
+  stockGroups: { id?: string; name?: string }[];
+  deleteProductFn: (productId: string) => Promise<void>;
+  deleteStockGroupFn: (stockGroupId: string) => Promise<void>;
+}): Promise<{ deletedProductIds: string[]; deletedGroupIds: string[] }> => {
+  if (affectedProductIds.size === 0) {
+    return { deletedProductIds: [], deletedGroupIds: [] };
+  }
+
+  const activeIdsInRemaining = getActiveProductIdsFromVouchers(remainingVouchers);
+
+  const productsToDelete = products.filter(p => {
+    if (!p.id || !affectedProductIds.has(p.id)) return false;
+    if ((Number(p.openingStock) || 0) !== 0) return false;
+    return !activeIdsInRemaining.has(p.id);
+  });
+
+  if (productsToDelete.length === 0) {
+    return { deletedProductIds: [], deletedGroupIds: [] };
+  }
+
+  const deletedProductIds: string[] = [];
+  for (const prod of productsToDelete) {
+    if (!prod.id) continue;
+    await deleteProductFn(prod.id).catch(err => {
+      console.warn(`Failed to auto-delete orphaned product ${prod.id}:`, err);
+    });
+    deletedProductIds.push(prod.id);
+  }
+
+  const deletedProductIdSet = new Set(deletedProductIds);
+  const remainingProducts = products.filter(p => !p.id || !deletedProductIdSet.has(p.id));
+
+  const resolveGroupKey = (rawGroup?: string): string => {
+    const raw = (rawGroup || '').trim();
+    if (!raw) return 'primary';
+    const matched = stockGroups.find(
+      sg => sg.id === raw || (sg.name || '').trim().toLowerCase() === raw.toLowerCase()
+    );
+    return (matched?.name || raw).trim().toLowerCase();
+  };
+
+  const candidateGroupKeys = new Set<string>();
+  productsToDelete.forEach(dp => {
+    const key = resolveGroupKey(dp.stockGroup);
+    if (key && key !== 'primary') {
+      candidateGroupKeys.add(key);
+    }
+  });
+
+  const usedGroupKeys = new Set<string>();
+  remainingProducts.forEach(rp => {
+    usedGroupKeys.add(resolveGroupKey(rp.stockGroup));
+  });
+
+  const deletedGroupIds: string[] = [];
+  for (const gKey of candidateGroupKeys) {
+    if (usedGroupKeys.has(gKey)) continue;
+    const matchingGroups = stockGroups.filter(
+      sg => sg.id && (sg.name || '').trim().toLowerCase() === gKey
+    );
+    for (const sg of matchingGroups) {
+      if (!sg.id) continue;
+      await deleteStockGroupFn(sg.id).catch(err => {
+        console.warn(`Failed to auto-delete orphaned stock group ${sg.id}:`, err);
+      });
+      deletedGroupIds.push(sg.id);
+    }
+  }
+
+  return { deletedProductIds, deletedGroupIds };
 };
 
 export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, multiplier: number = 1) => {
@@ -718,7 +877,14 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
             }
           }
         }
-      } else if (voucher.mode === 'Invoice' && voucher.items && !(voucher.skipStockUpdate === true && canSkip)) {
+      } else if (
+        (voucher.mode === 'Invoice' ||
+          (voucher.mode !== 'Double Entry' &&
+            voucher.mode !== 'Normal' &&
+            ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type))) &&
+        voucher.items &&
+        !(voucher.skipStockUpdate === true && canSkip)
+      ) {
         for (const item of voucher.items) {
           if (item.productId && item.productId.trim() !== '') {
             const productRef = doc(db, 'products', item.productId);

@@ -462,7 +462,7 @@ export default function Dashboard() {
               {activeCompany.name}
             </h2>
             <p className="text-xs text-sky-100/85 font-medium mt-0.5 tabular-nums">
-              {activeCompany.financialYear ? `Fiscal Year ${activeCompany.financialYear}` : 'Fiscal Year 2026-27'}
+              {activeCompany.financialYear ? `Financial Year ${activeCompany.financialYear}` : 'Financial Year 2026-27'}
               {activeCompany.currencyCode ? ` · Currency: ${activeCompany.currencySymbol || ''} ${activeCompany.currencyCode}` : ''}
             </p>
           </div>
@@ -504,11 +504,19 @@ export default function Dashboard() {
 
       {/* ==================== 1B. 1-CLICK QUICK TASKS BAR ==================== */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        <div className="bg-[#0f2942] px-4 py-2.5 flex items-center justify-between">
+        <div className="bg-[#0f2942] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-xs font-bold text-amber-300">Quick Tasks — 1-Click Start</h3>
             <p className="text-[11px] text-sky-200 hidden sm:block">Jump straight into daily billing, payments, or adding accounts</p>
           </div>
+          <button
+            type="button"
+            onClick={() => navigate('/vouchers', { state: { defaultType: 'Purchase', viewMode: 'entry', openBillScanner: true } })}
+            className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-[#0f2942] text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+          >
+            <Sparkles size={13} />
+            <span>Scan Bill / Receipt</span>
+          </button>
         </div>
         <div className="p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           <button
@@ -1533,7 +1541,7 @@ export default function Dashboard() {
                   })
                   .filter(p => {
                     const term = modalSearchTerm.toLowerCase();
-                    return p.name?.toLowerCase().includes(term) || p.unit?.toLowerCase().includes(term);
+                    return p.name?.toLowerCase().includes(term) || p.unit?.toLowerCase().includes(term) || (p.stockGroup || 'Primary').toLowerCase().includes(term);
                   })
                   .sort((a, b) => b.valValue - a.valValue);
 
@@ -1551,6 +1559,7 @@ export default function Dashboard() {
                         <thead>
                           <tr className="bg-[#0f2942] text-amber-300 text-[11px]">
                             <th className="py-2.5 px-3 font-bold uppercase">Product Details</th>
+                            <th className="py-2.5 px-3 font-bold uppercase">Stock Group</th>
                             <th className="py-2.5 px-3 font-bold uppercase text-right">Inward Rate</th>
                             <th className="py-2.5 px-3 font-bold uppercase text-right">In-Stock Qty</th>
                             <th className="py-2.5 px-3 font-bold uppercase text-right">Cumulative Value</th>
@@ -1564,6 +1573,11 @@ export default function Dashboard() {
                               className="even:bg-slate-50/70 hover:bg-blue-50/60 cursor-pointer transition-colors"
                             >
                               <td className="py-2.5 px-3 font-bold text-[#0f2942]">{p.name}</td>
+                              <td className="py-2.5 px-3">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 text-[#0f2942] border border-blue-200/80 text-[10px] font-bold">
+                                  {p.stockGroup || 'Primary'}
+                                </span>
+                              </td>
                               <td className="py-2.5 px-3 text-right text-slate-600 font-semibold font-mono tabular-nums">{formatCurrency(p.purchasePrice)}</td>
                               <td className="py-2.5 px-3 text-right font-bold text-[#0f2942] font-mono tabular-nums">{p.stock} <span className="text-[10px] text-slate-400 font-normal">{p.unit}</span></td>
                               <td className="py-2.5 px-3 text-right font-extrabold text-emerald-700 font-mono tabular-nums">{formatCurrency(p.valValue)}</td>
@@ -1571,7 +1585,7 @@ export default function Dashboard() {
                           ))}
                           {stockList.length === 0 && (
                             <tr>
-                              <td colSpan={4} className="py-10 text-center text-slate-400 italic">No inventory products matching filters found.</td>
+                              <td colSpan={5} className="py-10 text-center text-slate-400 italic">No inventory products matching filters found.</td>
                             </tr>
                           )}
                         </tbody>

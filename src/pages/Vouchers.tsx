@@ -3,11 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { collection, addDoc, doc, updateDoc, increment, deleteDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { updateBalances, calculateLedgerBalances, calculateGodownStock, calculateProductStocks } from '../lib/voucherUtils';
+import { updateBalances, calculateLedgerBalances, calculateGodownStock, calculateProductStocks, syncLocalProductStocks, getAffectedProductIdsFromVoucher, cleanupOrphanedStockItemsAndGroups } from '../lib/voucherUtils';
 import { Voucher, Ledger, Product, VoucherTemplate, Godown, CostCenter, CostCategory, UnitMaster } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory, getCountryCurrency, getCountryTaxInfo } from '../constants';
-import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, Layers, ArrowLeft, Wrench } from 'lucide-react';
+import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, Layers, ArrowLeft, Wrench, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import { toPng } from 'html-to-image';
@@ -15,6 +15,8 @@ import * as XLSX from 'xlsx';
 import VoucherPrint from '../components/VoucherPrint';
 import ShortcutBar from '../components/ShortcutBar';
 import EasyPicker, { EasyPickerOption } from '../components/EasyPicker';
+import BankStatementScannerModal from '../components/BankStatementScannerModal';
+import BillScannerModal from '../components/BillScannerModal';
 import { useCompany } from '../contexts/CompanyContext';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { getNarrationSuggestions } from '../services/geminiService';
@@ -92,6 +94,8 @@ export default function Vouchers() {
   const [error, setError] = useState<string | null>(null);
   const [isQuickLedgerModalOpen, setIsQuickLedgerModalOpen] = useState(false);
   const [isQuickProductModalOpen, setIsQuickProductModalOpen] = useState(false);
+  const [isBankScannerOpen, setIsBankScannerOpen] = useState(false);
+  const [isBillScannerOpen, setIsBillScannerOpen] = useState(false);
   const [isCreatingUnitInline, setIsCreatingUnitInline] = useState(false);
   const [newUnitData, setNewUnitData] = useState({ symbol: '', formalName: '', decimalPlaces: 0 });
   const [savingNewUnit, setSavingNewUnit] = useState(false);
@@ -419,7 +423,7 @@ export default function Vouchers() {
 
   useEffect(() => {
     if (location.state) {
-      const state = location.state as { defaultType?: Voucher['type']; openOtherVouchers?: boolean; viewMode?: 'entry' | 'list' };
+      const state = location.state as { defaultType?: Voucher['type']; openOtherVouchers?: boolean; viewMode?: 'entry' | 'list'; openBillScanner?: boolean };
       if (state.openOtherVouchers) {
         setIsOtherVouchersOpen(true);
         setViewMode('entry');
@@ -430,6 +434,9 @@ export default function Vouchers() {
       }
       if (state.viewMode) {
         setViewMode(state.viewMode);
+      }
+      if (state.openBillScanner) {
+        setIsBillScannerOpen(true);
       }
     }
   }, [location.key, location.state, applyVoucherType]);
@@ -667,7 +674,7 @@ export default function Vouchers() {
             updatedAt: new Date().toISOString()
           } as any);
         } else {
-          await dataService.updateDocument('vouchers', v.id, {
+          const cancelledUpdate = {
             status: 'Cancelled',
             amount: 0,
             totalAmount: 0,
@@ -678,7 +685,12 @@ export default function Vouchers() {
             additionalCharges: cancelledVoucher.additionalCharges,
             narration: cancelledVoucher.narration,
             updatedAt: new Date().toISOString()
-          } as any);
+          };
+          await dataService.updateDocument('vouchers', v.id, cancelledUpdate as any);
+          const nextVouchers = vouchers.map(item => item.id === v.id ? { ...item, ...cancelledUpdate, status: 'Cancelled' as const } : item);
+          await syncLocalProductStocks(products, nextVouchers, godowns, (pid, qty) =>
+            dataService.updateDocument('products', pid, { stockQuantity: qty })
+          );
         }
         toast.success("Voucher cancelled successfully.");
         setIsEditing(false);
@@ -877,13 +889,37 @@ export default function Vouchers() {
 
     console.log('confirmDelete initiated for voucher:', voucherToDelete.id);
     try {
+      const remainingVouchers = vouchers.filter(v => v.id !== voucherToDelete.id);
+      const affectedProductIds = getAffectedProductIdsFromVoucher(voucherToDelete);
+
       if (isDemoMode() || isElectronEnvironment()) {
         await dataService.deleteDocument('vouchers', voucherToDelete.id);
+        const { deletedProductIds } = await cleanupOrphanedStockItemsAndGroups({
+          affectedProductIds,
+          products,
+          remainingVouchers,
+          stockGroups,
+          deleteProductFn: (pid) => dataService.deleteDocument('products', pid),
+          deleteStockGroupFn: (gid) => dataService.deleteDocument('stockGroups', gid)
+        });
+        const deletedSet = new Set(deletedProductIds);
+        const remainingProducts = products.filter(p => !p.id || !deletedSet.has(p.id));
+        await syncLocalProductStocks(remainingProducts, remainingVouchers, godowns, (pid, qty) =>
+          dataService.updateDocument('products', pid, { stockQuantity: qty })
+        );
       } else {
         // Reverse balances
         await updateBalances(db, voucherToDelete, -1);
         // Delete document
         await deleteDoc(doc(db, 'vouchers', voucherToDelete.id));
+        await cleanupOrphanedStockItemsAndGroups({
+          affectedProductIds,
+          products,
+          remainingVouchers,
+          stockGroups,
+          deleteProductFn: (pid) => deleteDoc(doc(db, 'products', pid)),
+          deleteStockGroupFn: (gid) => deleteDoc(doc(db, 'stockGroups', gid))
+        });
       }
       console.log('Voucher document deleted successfully');
       setIsDeleteModalOpen(false);
@@ -909,7 +945,7 @@ export default function Vouchers() {
         toast.error('Failed to delete voucher: ' + (error.message || 'Unknown error'));
       }
     }
-  }, [voucherToDelete]);
+  }, [voucherToDelete, vouchers, products, godowns, stockGroups]);
 
   // Fetch data
   useEffect(() => {
@@ -1777,6 +1813,10 @@ export default function Vouchers() {
       if (isEditing && editingId) {
         if (useLocalStore) {
           await dataService.updateDocument('vouchers', editingId, cleanVoucherData);
+          const nextVouchers = vouchers.map(v => v.id === editingId ? { ...v, ...cleanVoucherData, id: editingId } : v);
+          await syncLocalProductStocks(products, nextVouchers, godowns, (pid, qty) =>
+            dataService.updateDocument('products', pid, { stockQuantity: qty })
+          );
         } else {
           // Reverse old balances
           const oldVoucher = vouchers.find(v => v.id === editingId);
@@ -1791,11 +1831,16 @@ export default function Vouchers() {
         savedId = editingId;
       } else {
         if (useLocalStore) {
-          const docRef = await dataService.addDocument('vouchers', {
+          const newVoucherPayload = {
             ...cleanVoucherData,
             createdAt: new Date().toISOString()
-          });
+          };
+          const docRef = await dataService.addDocument('vouchers', newVoucherPayload);
           savedId = docRef.id;
+          const nextVouchers = [...vouchers, { ...newVoucherPayload, id: docRef.id } as Voucher];
+          await syncLocalProductStocks(products, nextVouchers, godowns, (pid, qty) =>
+            dataService.updateDocument('products', pid, { stockQuantity: qty })
+          );
         } else {
           // Create new voucher
           const docRef = await addDoc(collection(db, 'vouchers'), {
@@ -1985,15 +2030,18 @@ export default function Vouchers() {
     try {
       const newProduct = {
         ...quickProductData,
+        openingStock: Number(quickProductData.openingStock) || 0,
+        stockQuantity: Number(quickProductData.openingStock) || 0,
         createdBy: uid,
         companyId: activeCompany.id,
         createdAt: new Date().toISOString(),
         decimalPlaces: quickProductData.decimalPlaces || 0
       };
       const res = await dataService.addDocument('products', newProduct);
-      const createdProd = { ...newProduct, id: res.id } as Product;
+      const resolvedId = res.id;
+      const createdProd = { ...newProduct, id: resolvedId } as Product;
       setProducts(prev => {
-        const exists = prev.some(p => p.id === res.id);
+        const exists = prev.some(p => p.id === resolvedId);
         return exists ? prev : [...prev, createdProd];
       });
       
@@ -2005,7 +2053,7 @@ export default function Vouchers() {
         const disc = currentItem.discount !== undefined ? Number(currentItem.discount) : 0;
         newItems[quickProductTargetIndex] = {
           ...currentItem,
-          productId: res.id,
+          productId: resolvedId,
           productName: createdProd.name,
           quantity: qty,
           actualQuantity: qty,
@@ -2629,20 +2677,26 @@ export default function Vouchers() {
     }));
   }, [formData.type, matchingPurchaseLedgers, matchingSalesLedgers, otherExpenseLedgers, otherIncomeLedgers, ledgers, ledgerBalances, currencySymbol]);
 
+  const liveProductStocks = useMemo(
+    () => calculateProductStocks(products, vouchers, godowns),
+    [products, vouchers, godowns]
+  );
+
   const productPickerOptions: EasyPickerOption[] = useMemo(() => {
     const isBuy = ['Purchase', 'Debit Note', 'Purchase Order', 'Receipt Note'].includes(formData.type as string);
     return [...products]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((p) => {
         const rate = isBuy ? (p.purchasePrice || 0) : (p.salesPrice || 0);
+        const liveQty = (p.id && liveProductStocks[p.id] !== undefined) ? liveProductStocks[p.id] : (p.stockQuantity || 0);
         return {
           value: p.id!,
           label: p.name,
-          subLabel: `Stock: ${p.stockQuantity || 0} ${p.unit || 'PCS'}${p.hsnCode ? ` · HSN ${p.hsnCode}` : ''}`,
+          subLabel: `Stock: ${liveQty} ${p.unit || 'PCS'}${p.hsnCode ? ` · HSN ${p.hsnCode}` : ''}`,
           meta: formatCurrency(rate)
         };
       });
-  }, [products, formData.type, currencySymbol]);
+  }, [products, liveProductStocks, formData.type, currencySymbol]);
 
   const particularLedgerPickerOptions: EasyPickerOption[] = useMemo(() => {
     const cashBankGroups = ['Cash-in-Hand', 'Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'];
@@ -2843,6 +2897,26 @@ export default function Vouchers() {
                   </div>
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setIsBillScannerOpen(true)}
+                className="bg-amber-400 hover:bg-amber-300 text-[#0f2942] px-3 py-1.5 rounded-md text-xs font-extrabold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+                title="Scan Purchase Bill or Expense Receipt (PDF / Photo)"
+              >
+                <Sparkles size={13} />
+                <span>Scan Bill</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsBankScannerOpen(true)}
+                className="bg-white/15 hover:bg-white/25 text-white px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors flex items-center gap-1.5 border border-white/20 whitespace-nowrap shrink-0 cursor-pointer"
+                title="Scan Bank Statement (PDF, Photo, Excel/CSV)"
+              >
+                <Upload size={13} className="text-amber-300" />
+                <span>Scan Bank</span>
+              </button>
 
               <button
                 type="button"
@@ -5134,7 +5208,21 @@ export default function Vouchers() {
             <div className="p-4 bg-gradient-to-r from-[#0f2942] to-[#163d66] border-b border-slate-700">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-xs font-bold uppercase tracking-widest text-amber-300">{t('day_book')}</h2>
-                <div className="flex gap-2">
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => setIsBillScannerOpen(true)}
+                    className="text-[10px] bg-amber-400 text-[#0f2942] px-2 py-1 rounded-md hover:bg-amber-300 font-bold uppercase flex items-center gap-1 cursor-pointer"
+                    title="Scan Purchase Bill / Expense Receipt"
+                  >
+                    <Sparkles size={10} /> Bill
+                  </button>
+                  <button
+                    onClick={() => setIsBankScannerOpen(true)}
+                    className="text-[10px] bg-sky-500 text-white px-2 py-1 rounded-md hover:bg-sky-600 font-bold uppercase flex items-center gap-1 cursor-pointer"
+                    title="Scan Bank Statement"
+                  >
+                    <Upload size={10} /> Bank
+                  </button>
                   <button 
                     onClick={handleExportExcel} 
                     className="text-[10px] bg-emerald-600 text-white px-2.5 py-1 rounded-md hover:bg-emerald-700 font-bold uppercase flex items-center gap-1"
@@ -6049,6 +6137,31 @@ export default function Vouchers() {
             </div>
           </div>
         </div>
+      )}
+      {activeCompany?.id && (
+        <>
+          <BankStatementScannerModal
+            isOpen={isBankScannerOpen}
+            onClose={() => setIsBankScannerOpen(false)}
+            companyId={activeCompany.id}
+            currencySymbol={currencySymbol}
+            ledgers={ledgers}
+            vouchers={vouchers}
+          />
+          <BillScannerModal
+            isOpen={isBillScannerOpen}
+            onClose={() => setIsBillScannerOpen(false)}
+            companyId={activeCompany.id}
+            companyState={activeCompany.state}
+            currencySymbol={currencySymbol}
+            defaultTaxRate={defaultTaxRate}
+            ledgers={ledgers}
+            products={products}
+            godowns={godowns}
+            vouchers={vouchers}
+            enableGodowns={activeCompany.enableGodowns}
+          />
+        </>
       )}
     </div>
   );

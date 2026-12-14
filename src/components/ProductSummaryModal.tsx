@@ -335,7 +335,7 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-amber-300 tracking-tight truncate">{product.name}</h2>
               <p className="text-[11px] text-sky-200 font-medium mt-0.5 truncate">
-                {product.hsnCode ? `HSN Code: ${product.hsnCode}` : 'No HSN Code'} · Unit: {product.unit} · GST Rate: {product.gstRate}%
+                Group: {product.stockGroup || 'Primary'} · {product.hsnCode ? `HSN Code: ${product.hsnCode}` : 'No HSN Code'} · Unit: {product.unit} · GST Rate: {product.gstRate}%
               </p>
             </div>
           </div>

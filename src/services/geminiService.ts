@@ -39,3 +39,135 @@ export async function getNarrationSuggestions(voucherData: { type: string; ledge
     throw error;
   }
 }
+
+export interface ParsedBankTransaction {
+  date: string;
+  description: string;
+  referenceNo: string;
+  withdrawal: number;
+  deposit: number;
+  suggestedVoucherType: 'Payment' | 'Receipt' | 'Contra';
+  suggestedCounterparty: string;
+  suggestedGroup: string;
+}
+
+export interface ParseBankStatementResponse {
+  bankName: string;
+  accountNumberHint: string;
+  transactions: ParsedBankTransaction[];
+}
+
+export async function parseBankStatement(payload: {
+  fileBase64?: string;
+  mimeType?: string;
+  textContent?: string;
+  fileName?: string;
+  bankName?: string;
+  ledgers?: { name: string; group: string }[];
+}): Promise<ParseBankStatementResponse> {
+  const response = await fetch("/api/gemini/parse-bank-statement", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || "Failed to scan bank statement");
+  }
+  return data as ParseBankStatementResponse;
+}
+
+export interface ParsedBillItem {
+  name: string;
+  hsnCode: string;
+  quantity: number;
+  unit: string;
+  rate: number;
+  discountPercent: number;
+  taxableAmount: number;
+  gstRate: number;
+}
+
+export interface ParsedPurchaseBillResponse {
+  billCategory: 'PURCHASE_INVENTORY' | 'EXPENSE_RECEIPT';
+  supplierName: string;
+  supplierGstin: string;
+  supplierState: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  paymentStatus: 'PAID_CASH' | 'PAID_BANK' | 'CREDIT_UNPAID';
+  paymentModeHint: string;
+  suggestedExpenseLedger: string;
+  suggestedExpenseGroup: 'Indirect Expenses' | 'Direct Expenses' | 'Fixed Assets';
+  taxType: 'INTRA_STATE' | 'INTER_STATE' | 'NO_TAX';
+  taxableSubtotal: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  roundOff: number;
+  grandTotal: number;
+  narration: string;
+  items: ParsedBillItem[];
+}
+
+export async function parsePurchaseBill(payload: {
+  fileBase64: string;
+  mimeType: string;
+  fileName?: string;
+  companyState?: string;
+  defaultTaxRate?: number;
+  ledgers?: { name: string; group: string; gstNumber?: string }[];
+  products?: { name: string; hsnCode?: string; unit?: string; gstRate?: number }[];
+}): Promise<ParsedPurchaseBillResponse> {
+  const response = await fetch("/api/gemini/parse-purchase-bill", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || "Failed to scan purchase bill or receipt");
+  }
+  return data as ParsedPurchaseBillResponse;
+}
+
+export interface ParsedPriceListItem {
+  name: string;
+  stockGroup: string;
+  hsnCode: string;
+  unit: string;
+  openingStock: number;
+  purchasePrice: number;
+  salesPrice: number;
+  gstRate: number;
+}
+
+export interface ParsedPriceListResponse {
+  sourceTitle: string;
+  items: ParsedPriceListItem[];
+}
+
+export async function parsePriceList(payload: {
+  fileBase64?: string;
+  mimeType?: string;
+  textContent?: string;
+  fileName?: string;
+  defaultTaxRate?: number;
+  existingStockGroups?: string[];
+  existingUnits?: string[];
+  existingProducts?: string[];
+}): Promise<ParsedPriceListResponse> {
+  const response = await fetch("/api/gemini/parse-price-list", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data?.error || "Failed to scan price list or inventory sheet");
+  }
+  return data as ParsedPriceListResponse;
+}

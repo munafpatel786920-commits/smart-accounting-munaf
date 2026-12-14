@@ -6,12 +6,13 @@ import { db, auth } from '../firebase';
 import { Product, Voucher, Godown, UnitMaster } from '../types';
 import { formatCurrency } from '../lib/utils';
 import { calculateProductStocks } from '../lib/voucherUtils';
-import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye, Check, ArrowLeft } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye, Check, ArrowLeft, Layers, ChevronRight, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { useCompany } from '../contexts/CompanyContext';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import ProductSummaryModal from '../components/ProductSummaryModal';
+import InventoryScannerModal from '../components/InventoryScannerModal';
 
 const DEFAULT_UNIT_OPTIONS = [
   { symbol: 'Pcs', formalName: 'Pieces', decimalPlaces: 0 },
@@ -48,8 +49,10 @@ export default function Inventory() {
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [selectedStockGroup, setSelectedStockGroup] = useState<string>('ALL');
   const [selectedSummaryProduct, setSelectedSummaryProduct] = useState<Product | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -66,14 +69,14 @@ export default function Inventory() {
       const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
       const isInsideModal = target.closest('.modal-content');
       
-      if (!isInput && !isInsideModal && !isModalOpen) {
+      if (!isInput && !isInsideModal && !isModalOpen && !isScannerModalOpen) {
         mainContainerRef.current?.focus();
       }
     };
 
     window.addEventListener('click', handleGlobalClick);
     return () => window.removeEventListener('click', handleGlobalClick);
-  }, [isModalOpen]);
+  }, [isModalOpen, isScannerModalOpen]);
 
   useEffect(() => {
     if (isModalOpen) {
@@ -83,10 +86,57 @@ export default function Inventory() {
     }
   }, [isModalOpen]);
 
-  const filteredProducts = products.filter(p => 
-    p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    p.hsnCode?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const resolveProductStockGroup = React.useCallback((product: Product): string => {
+    const raw = (product.stockGroup || '').trim();
+    if (!raw) return 'Primary';
+    const matched = stockGroups.find(
+      (sg: any) => sg.id === raw || (sg.name || '').trim().toLowerCase() === raw.toLowerCase()
+    );
+    return matched?.name?.trim() || raw;
+  }, [stockGroups]);
+
+  const availableStockGroupNames = React.useMemo(() => {
+    const groupSet = new Set<string>(['Primary']);
+    stockGroups.forEach((sg: any) => {
+      if (sg?.name?.trim()) groupSet.add(sg.name.trim());
+    });
+    products.forEach((p) => {
+      groupSet.add(resolveProductStockGroup(p));
+    });
+    return Array.from(groupSet).sort((a, b) => {
+      if (a === 'Primary') return -1;
+      if (b === 'Primary') return 1;
+      return a.localeCompare(b);
+    });
+  }, [stockGroups, products, resolveProductStockGroup]);
+
+  const displayStockGroupNames = React.useMemo(() => {
+    return availableStockGroupNames.filter(groupName =>
+      products.some(p => resolveProductStockGroup(p) === groupName)
+    );
+  }, [availableStockGroupNames, products, resolveProductStockGroup]);
+
+  useEffect(() => {
+    if (selectedStockGroup !== 'ALL' && !displayStockGroupNames.includes(selectedStockGroup)) {
+      setSelectedStockGroup('ALL');
+      setSelectedIndex(0);
+    }
+  }, [selectedStockGroup, displayStockGroupNames]);
+
+  const isGroupListView = selectedStockGroup === 'ALL' && searchTerm.trim() === '';
+
+  const filteredProducts = products.filter(p => {
+    const groupName = resolveProductStockGroup(p);
+    const matchesGroup = selectedStockGroup === 'ALL' || groupName === selectedStockGroup;
+    if (!matchesGroup) return false;
+    if (!searchTerm.trim()) return true;
+    const term = searchTerm.toLowerCase();
+    return (
+      p.name.toLowerCase().includes(term) ||
+      p.hsnCode?.toLowerCase().includes(term) ||
+      groupName.toLowerCase().includes(term)
+    );
+  });
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -135,6 +185,14 @@ export default function Inventory() {
         return;
       }
 
+      if (selectedSummaryProduct) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setSelectedSummaryProduct(null);
+        }
+        return;
+      }
+
       if (deletingProduct) {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -151,18 +209,31 @@ export default function Inventory() {
         return;
       }
 
+      const activeListCount = isGroupListView ? displayStockGroupNames.length : filteredProducts.length;
+
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedIndex(prev => Math.min(prev + 1, filteredProducts.length - 1));
+        setSelectedIndex(prev => Math.min(prev + 1, Math.max(0, activeListCount - 1)));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setSelectedIndex(prev => Math.max(prev - 1, 0));
       } else if (e.key === 'Enter') {
-        if (filteredProducts[selectedIndex]) {
+        if (isGroupListView) {
+          if (displayStockGroupNames[selectedIndex]) {
+            e.preventDefault();
+            setSelectedStockGroup(displayStockGroupNames[selectedIndex]);
+            setSelectedIndex(0);
+          }
+        } else if (filteredProducts[selectedIndex]) {
           handleEdit(filteredProducts[selectedIndex]);
         }
       } else if (e.key === 'Escape') {
         e.preventDefault();
+        if (selectedStockGroup !== 'ALL') {
+          setSelectedStockGroup('ALL');
+          setSelectedIndex(0);
+          return;
+        }
         if (window.history.length > 1) {
           navigate(-1);
         } else {
@@ -170,14 +241,24 @@ export default function Inventory() {
         }
       } else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.altKey) {
         setEditingId(null);
-        setFormData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18 });
+        setFormData({
+          name: '',
+          stockGroup: selectedStockGroup !== 'ALL' ? selectedStockGroup : 'Primary',
+          hsnCode: '',
+          unit: 'Pcs',
+          openingStock: 0,
+          stockQuantity: 0,
+          purchasePrice: 0,
+          salesPrice: 0,
+          gstRate: 18
+        });
         setIsModalOpen(true);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isModalOpen, isCreatingUnitInline, deletingProduct, selectedIndex, filteredProducts, navigate]);
+  }, [isModalOpen, isCreatingUnitInline, deletingProduct, selectedSummaryProduct, selectedIndex, filteredProducts, isGroupListView, displayStockGroupNames, selectedStockGroup, navigate]);
   
   useEffect(() => {
     if (searchParams.get('action') === 'create') {
@@ -509,10 +590,12 @@ export default function Inventory() {
       }
 
       const useLocalStore = isDemoMode() || isElectronEnvironment();
+      const openingQtyNum = Number(formData.openingStock) || 0;
+
       if (editingId) {
         const updatePayload = {
           ...formData,
-          openingStock: Number(formData.openingStock) || 0,
+          openingStock: openingQtyNum,
           stockQuantity: Number(formData.stockQuantity) || 0,
           purchasePrice: Number(formData.purchasePrice) || 0,
           salesPrice: Number(formData.salesPrice) || 0,
@@ -529,8 +612,8 @@ export default function Inventory() {
       } else {
         const newPayload = {
           ...formData,
-          stockQuantity: formData.openingStock || 0,
-          openingStock: Number(formData.openingStock) || 0,
+          stockQuantity: openingQtyNum,
+          openingStock: openingQtyNum,
           purchasePrice: Number(formData.purchasePrice) || 0,
           salesPrice: Number(formData.salesPrice) || 0,
           gstRate: Number(formData.gstRate) || 0,
@@ -549,7 +632,7 @@ export default function Inventory() {
       }
       setIsModalOpen(false);
       setEditingId(null);
-      setFormData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
+      setFormData({ name: '', stockGroup: 'Primary', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
       toast.success(editingId ? 'Product updated successfully' : 'Product created successfully');
     } catch (error) {
       console.error('Error saving product:', error);
@@ -557,24 +640,9 @@ export default function Inventory() {
     }
   };
 
-  const handleDelete = async (product: Product) => {
-    if (!product.id) return;
-    
-    setSaving(true);
-    try {
-      if (isDemoMode() || isElectronEnvironment()) {
-        await dataService.deleteDocument('products', product.id);
-      } else {
-        await deleteDoc(doc(db, 'products', product.id));
-      }
-      toast.success('Product deleted successfully');
-      setDeletingProduct(null);
-    } catch (error: any) {
-      console.error('Error deleting product:', error);
-      toast.error('Failed to delete product: ' + error.message);
-    } finally {
-      setSaving(false);
-    }
+  const handleDelete = async (_product: Product) => {
+    toast.error('Stock items cannot be deleted');
+    setDeletingProduct(null);
   };
 
   const handleEdit = (product: Product) => {
@@ -676,11 +744,31 @@ export default function Inventory() {
                 <span>{t('import')}</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setIsScannerModalOpen(true)}
+              className="bg-sky-500 hover:bg-sky-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+              title="Scan Inventory Sheet or Price List (PDF, Photo, Excel, CSV)"
+            >
+              <Sparkles size={13} />
+              <span>Scan Price List</span>
+            </button>
             
             <button 
               onClick={() => {
                 setEditingId(null);
-                setFormData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18 });
+                setFormData({
+                  name: '',
+                  stockGroup: selectedStockGroup !== 'ALL' ? selectedStockGroup : 'Primary',
+                  hsnCode: '',
+                  unit: 'Pcs',
+                  openingStock: 0,
+                  stockQuantity: 0,
+                  purchasePrice: 0,
+                  salesPrice: 0,
+                  gstRate: 18
+                });
                 setIsModalOpen(true);
               }}
               className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
@@ -693,97 +781,221 @@ export default function Inventory() {
 
         <div className="flex-1 overflow-y-auto pt-4">
           <div className="bg-white border border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-[#0f2942] text-amber-300 font-bold uppercase tracking-wider border-b border-slate-300">
-                <tr>
-                  <th className="py-3 px-4">{t('product')}</th>
-                  <th className="py-3 px-4">{t('opening')}</th>
-                  <th className="py-3 px-4">{t('current_stock')}</th>
-                  <th className="py-3 px-4 text-right">{t('sales_price')}</th>
-                  <th className="py-3 px-4 text-right w-44">{t('actions')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/80 bg-white">
-                {filteredProducts.map((product, index) => (
-                  <tr 
-                    key={product.id} 
-                    className={`transition-colors cursor-pointer ${
-                      selectedIndex === index 
-                        ? 'bg-blue-50 text-slate-900 font-semibold' 
-                        : 'even:bg-slate-50/70 hover:bg-sky-50/70 text-slate-800'
-                    }`}
-                    onClick={() => {
-                      setSelectedIndex(index);
-                      setSelectedSummaryProduct(product);
-                    }}
-                    onDoubleClick={() => handleEdit(product)}
-                  >
-                    <td className="py-2.5 px-4">
-                      <div className="flex flex-col">
-                        <span className="font-bold text-slate-900">{product.name}</span>
-                        <span className="text-[11px] text-slate-500 mt-0.5 font-mono">{product.hsnCode || t('no_hsn')}</span>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-slate-700">
-                      {(product.openingStock || 0).toFixed(product.decimalPlaces || 0)} {product.unit}
-                    </td>
-                    <td className="py-2.5 px-4 font-mono tabular-nums">
-                      {(() => {
-                        const liveQty = (product.id && liveProductStocks[product.id] !== undefined)
-                          ? liveProductStocks[product.id]
-                          : (product.stockQuantity || 0);
-                        return (
-                          <span className={`font-bold ${liveQty < 10 ? 'text-rose-700' : 'text-emerald-700'}`}>
-                            {liveQty.toFixed(product.decimalPlaces || 0)} {product.unit}
-                          </span>
-                        );
-                      })()}
-                    </td>
-                    <td className="py-2.5 px-4 text-right font-extrabold text-slate-900 font-mono tabular-nums">
-                      {formatCurrency(product.salesPrice, activeCompany?.currencySymbol)}
-                    </td>
-                    <td className="py-2.5 px-4 text-right space-x-1.5 text-xs whitespace-nowrap">
-                      <button onClick={(e) => { e.stopPropagation(); setSelectedSummaryProduct(product); }} className="px-2 py-1 text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold inline-flex items-center gap-1 cursor-pointer">
-                        <Eye size={12} /> Summary
+            {isGroupListView ? (
+              <>
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#0f2942] text-amber-300 font-bold uppercase tracking-wider border-b border-slate-300">
+                    <tr>
+                      <th className="py-3 px-4">Stock Group (Click to Open Items)</th>
+                      <th className="py-3 px-4 text-center">Items</th>
+                      <th className="py-3 px-4">{t('opening')}</th>
+                      <th className="py-3 px-4">{t('current_stock')}</th>
+                      <th className="py-3 px-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 bg-white">
+                    {displayStockGroupNames.map((groupName, gIdx) => {
+                      const groupProducts = products.filter(p => resolveProductStockGroup(p) === groupName);
+                      const groupTotals = groupProducts.reduce((acc, p) => {
+                        const liveQty = (p.id && liveProductStocks[p.id] !== undefined)
+                          ? liveProductStocks[p.id]
+                          : (p.stockQuantity || 0);
+                        acc.opening += (p.openingStock || 0);
+                        acc.current += liveQty;
+                        if (p.unit) acc.units.add(p.unit);
+                        return acc;
+                      }, { opening: 0, current: 0, units: new Set<string>() });
+                      const unitSuffix = groupTotals.units.size === 1 ? ` ${Array.from(groupTotals.units)[0]}` : '';
+
+                      return (
+                        <tr
+                          key={groupName}
+                          onClick={() => {
+                            setSelectedStockGroup(groupName);
+                            setSelectedIndex(0);
+                          }}
+                          className={`transition-colors cursor-pointer select-none ${
+                            selectedIndex === gIdx
+                              ? 'bg-blue-50 text-slate-900 font-semibold'
+                              : 'even:bg-slate-50/70 hover:bg-sky-50/70 text-slate-800'
+                          }`}
+                          title={`Click to view items inside ${groupName}`}
+                        >
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <ChevronRight size={15} className="text-blue-700 shrink-0" />
+                              <Layers size={15} className="text-[#0f2942] shrink-0" />
+                              <span className="font-extrabold text-[#0f2942] uppercase tracking-wide">{groupName}</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-blue-50 text-[#0f2942] border border-blue-200 text-[11px] font-bold tabular-nums">
+                              {groupProducts.length} {groupProducts.length === 1 ? 'item' : 'items'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-mono tabular-nums text-slate-700 font-semibold">
+                            {groupTotals.opening}{unitSuffix}
+                          </td>
+                          <td className="py-3 px-4 font-mono tabular-nums font-bold text-[#0f2942]">
+                            {groupTotals.current}{unitSuffix}
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-[#0f2942] border border-blue-200 font-bold text-[11px]">
+                              <span>Open Items</span>
+                              <ChevronRight size={12} />
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {displayStockGroupNames.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="py-10 text-center text-slate-500">
+                          {t('no_products_found')}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+                <div className="bg-[#0f2942] text-sky-200 px-4 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 font-medium">
+                  <span className="tabular-nums">{displayStockGroupNames.length} stock groups · {products.length} total items</span>
+                  <span>↑↓ Select Group · Enter Open · C Create Item · Esc Back</span>
+                </div>
+              </>
+            ) : (
+              <>
+                {selectedStockGroup !== 'ALL' && (
+                  <div className="bg-[#163d66] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700">
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => { setSelectedStockGroup('ALL'); setSelectedIndex(0); }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/15 hover:bg-white/25 text-white border border-white/20 text-[11px] font-bold cursor-pointer transition-colors"
+                      >
+                        <ArrowLeft size={13} />
+                        <span>All Stock Groups</span>
                       </button>
-                      <button onClick={(e) => { e.stopPropagation(); handleEdit(product); }} className="px-2 py-1 text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer">
-                        Edit
-                      </button>
-                      <button onClick={(e) => { e.stopPropagation(); setDeletingProduct(product); }} className="px-2 py-1 text-rose-800 bg-rose-50 hover:bg-rose-100 font-bold border border-rose-200 rounded-md cursor-pointer">
-                        Del
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {filteredProducts.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-500">
-                      <div className="flex flex-col items-center gap-2.5">
-                        <span>{t('no_products_found')}</span>
-                        {!searchTerm && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingId(null);
-                              setFormData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18 });
-                              setIsModalOpen(true);
-                            }}
-                            className="px-4 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Plus size={14} />
-                            <span>Add First Stock Item</span>
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+                      <span className="text-amber-300 text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5">
+                        <Layers size={14} />
+                        <span>Stock Group: {selectedStockGroup}</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold">
+                        {filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-sky-200">Esc to return to Stock Groups</span>
+                  </div>
                 )}
-              </tbody>
-            </table>
-            <div className="bg-[#0f2942] text-sky-200 px-4 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 font-medium">
-              <span className="tabular-nums">{filteredProducts.length} stock items displayed</span>
-              <span>↑↓ Select · Enter Edit · C Create · Esc Back</span>
-            </div>
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#0f2942] text-amber-300 font-bold uppercase tracking-wider border-b border-slate-300">
+                    <tr>
+                      <th className="py-3 px-4">{t('product')}</th>
+                      <th className="py-3 px-4">Stock Group</th>
+                      <th className="py-3 px-4">{t('opening')}</th>
+                      <th className="py-3 px-4">{t('current_stock')}</th>
+                      <th className="py-3 px-4 text-right">{t('sales_price')}</th>
+                      <th className="py-3 px-4 text-right w-44">{t('actions')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 bg-white">
+                    {filteredProducts.map((product, index) => (
+                      <tr 
+                        key={product.id} 
+                        className={`transition-colors cursor-pointer ${
+                          selectedIndex === index 
+                            ? 'bg-blue-50 text-slate-900 font-semibold' 
+                            : 'even:bg-slate-50/70 hover:bg-sky-50/70 text-slate-800'
+                        }`}
+                        onClick={() => {
+                          setSelectedIndex(index);
+                          setSelectedSummaryProduct(product);
+                        }}
+                        onDoubleClick={() => handleEdit(product)}
+                      >
+                        <td className="py-2.5 px-4">
+                          <div className="flex flex-col">
+                            <span className="font-bold text-slate-900">{product.name}</span>
+                            <span className="text-[11px] text-slate-500 mt-0.5 font-mono">{product.hsnCode || t('no_hsn')}</span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 text-[#0f2942] border border-blue-200/80 text-[11px] font-bold">
+                            {resolveProductStockGroup(product)}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 font-mono tabular-nums text-slate-700">
+                          {(product.openingStock || 0).toFixed(product.decimalPlaces || 0)} {product.unit}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono tabular-nums">
+                          {(() => {
+                            const liveQty = (product.id && liveProductStocks[product.id] !== undefined)
+                              ? liveProductStocks[product.id]
+                              : (product.stockQuantity || 0);
+                            return (
+                              <span className={`font-bold ${liveQty < 10 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                                {liveQty.toFixed(product.decimalPlaces || 0)} {product.unit}
+                              </span>
+                            );
+                          })()}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-extrabold text-slate-900 font-mono tabular-nums">
+                          {formatCurrency(product.salesPrice, activeCompany?.currencySymbol)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right space-x-1.5 text-xs whitespace-nowrap">
+                          <button onClick={(e) => { e.stopPropagation(); setSelectedSummaryProduct(product); }} className="px-2 py-1 text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold inline-flex items-center gap-1 cursor-pointer">
+                            <Eye size={12} /> Summary
+                          </button>
+                          <button onClick={(e) => { e.stopPropagation(); handleEdit(product); }} className="px-2 py-1 text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer">
+                            Edit
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredProducts.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-slate-500">
+                          <div className="flex flex-col items-center gap-2.5">
+                            <span>
+                              {selectedStockGroup !== 'ALL'
+                                ? `No stock items found in Stock Group "${selectedStockGroup}"`
+                                : t('no_products_found')}
+                            </span>
+                            {!searchTerm && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingId(null);
+                                  setFormData({
+                                    name: '',
+                                    stockGroup: selectedStockGroup !== 'ALL' ? selectedStockGroup : 'Primary',
+                                    hsnCode: '',
+                                    unit: 'Pcs',
+                                    openingStock: 0,
+                                    stockQuantity: 0,
+                                    purchasePrice: 0,
+                                    salesPrice: 0,
+                                    gstRate: 18
+                                  });
+                                  setIsModalOpen(true);
+                                }}
+                                className="px-4 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Plus size={14} />
+                                <span>Add Stock Item{selectedStockGroup !== 'ALL' ? ` to ${selectedStockGroup}` : ''}</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+                <div className="bg-[#0f2942] text-sky-200 px-4 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 font-medium">
+                  <span className="tabular-nums">{filteredProducts.length} stock items displayed</span>
+                  <span>↑↓ Select · Enter Edit · C Create · Esc Back</span>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1237,6 +1449,19 @@ export default function Inventory() {
           product={selectedSummaryProduct}
           companyId={activeCompany.id}
           onClose={() => setSelectedSummaryProduct(null)}
+        />
+      )}
+      {activeCompany?.id && (
+        <InventoryScannerModal
+          isOpen={isScannerModalOpen}
+          onClose={() => setIsScannerModalOpen(false)}
+          companyId={activeCompany.id}
+          currencySymbol={activeCompany.currencySymbol || '₹'}
+          defaultTaxRate={activeCompany.defaultTaxRate ?? 18}
+          products={products}
+          stockGroups={stockGroups}
+          units={units}
+          defaultGroupName={selectedStockGroup}
         />
       )}
     </div>

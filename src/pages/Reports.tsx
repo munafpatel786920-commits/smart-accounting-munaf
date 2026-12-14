@@ -16,9 +16,12 @@ import {
   calculateLedgerBalances,
   calculateFinancialSummary,
   calculateScenarioLedgerBalances,
-  getScenarioEffectiveVouchers
+  getScenarioEffectiveVouchers,
+  syncLocalProductStocks,
+  getAffectedProductIdsFromVoucher,
+  cleanupOrphanedStockItemsAndGroups
 } from '../lib/voucherUtils';
-import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity, ArrowLeft } from 'lucide-react';
+import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity, ArrowLeft, Layers, ChevronRight, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -30,6 +33,7 @@ import { getFinancialInsights } from '../services/geminiService';
 import { dataService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import ProductSummaryModal from '../components/ProductSummaryModal';
 import VoucherPrint from '../components/VoucherPrint';
+import BankStatementScannerModal from '../components/BankStatementScannerModal';
 
 const getLocalDateString = () => {
   const tzoffset = (new Date()).getTimezoneOffset() * 60000;
@@ -49,6 +53,7 @@ export default function Reports() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [customGroups, setCustomGroups] = useState<GroupMaster[]>([]);
+  const [stockGroups, setStockGroups] = useState<any[]>([]);
 
   const handleDeleteVoucher = (voucher: Voucher) => {
     setVoucherToDelete(voucher);
@@ -58,11 +63,35 @@ export default function Reports() {
   const confirmDelete = async () => {
     if (!voucherToDelete) return;
     try {
+      const remainingVouchers = vouchers.filter(v => v.id !== voucherToDelete.id);
+      const affectedProductIds = getAffectedProductIdsFromVoucher(voucherToDelete);
+
       if (isDemoMode() || isElectronEnvironment()) {
         await dataService.deleteDocument('vouchers', voucherToDelete.id);
+        const { deletedProductIds } = await cleanupOrphanedStockItemsAndGroups({
+          affectedProductIds,
+          products,
+          remainingVouchers,
+          stockGroups,
+          deleteProductFn: (pid) => dataService.deleteDocument('products', pid),
+          deleteStockGroupFn: (gid) => dataService.deleteDocument('stockGroups', gid)
+        });
+        const deletedSet = new Set(deletedProductIds);
+        const remainingProducts = products.filter(p => !p.id || !deletedSet.has(p.id));
+        await syncLocalProductStocks(remainingProducts, remainingVouchers, godowns, (pid, qty) =>
+          dataService.updateDocument('products', pid, { stockQuantity: qty })
+        );
       } else {
         await updateBalances(db, voucherToDelete, -1);
         await deleteDoc(doc(db, 'vouchers', voucherToDelete.id));
+        await cleanupOrphanedStockItemsAndGroups({
+          affectedProductIds,
+          products,
+          remainingVouchers,
+          stockGroups,
+          deleteProductFn: (pid) => deleteDoc(doc(db, 'products', pid)),
+          deleteStockGroupFn: (gid) => deleteDoc(doc(db, 'stockGroups', gid))
+        });
       }
       toast.success('Voucher deleted successfully');
       setIsDeleteModalOpen(false);
@@ -84,6 +113,7 @@ export default function Reports() {
   const [selectedCostCenterId, setSelectedCostCenterId] = useState<string>('all');
   const [selectedCostCategoryId, setSelectedCostCategoryId] = useState<string>('all');
   const [selectedGodownId, setSelectedGodownId] = useState<string>('all');
+  const [selectedStockGroup, setSelectedStockGroup] = useState<string>('ALL');
   const [selectedBudgetId, setSelectedBudgetId] = useState<string>(searchParams.get('budgetId') || '');
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>(searchParams.get('scenarioId') || '');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -94,6 +124,7 @@ export default function Reports() {
   const [selectedBankLedgerId, setSelectedBankLedgerId] = useState<string>('');
   const [brsClearedDates, setBrsClearedDates] = useState<Record<string, string>>({});
   const [brsFilter, setBrsFilter] = useState<'ALL' | 'CLEARED' | 'UNCLEARED'>('ALL');
+  const [isBankScannerOpen, setIsBankScannerOpen] = useState(false);
   const [showInterestCalc, setShowInterestCalc] = useState(false);
   const [interestRate, setInterestRate] = useState(12);
   const [interestGraceDays, setInterestGraceDays] = useState(0);
@@ -295,6 +326,16 @@ export default function Reports() {
       }
     );
 
+    const unsubscribeStockGroups = dataService.onSnapshotCollection<any>(
+      'stockGroups',
+      conditions,
+      (groupData) => setStockGroups(groupData),
+      (error: any) => {
+        if (error?.code === 'permission-denied' || error?.message?.includes('insufficient permissions')) return;
+        console.error('Reports: Error fetching stockGroups:', error);
+      }
+    );
+
     return () => {
       unsubscribeV();
       unsubscribeL();
@@ -305,6 +346,7 @@ export default function Reports() {
       unsubscribeBudgets();
       unsubscribeScenarios();
       unsubscribeGroups();
+      unsubscribeStockGroups();
     };
   }, [activeCompany?.id]);
 
@@ -320,6 +362,46 @@ export default function Reports() {
   }, [searchParams]);
 
   const reportTypes: ('DAYBOOK' | 'LEDGER' | 'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS')[] = ['DAYBOOK', 'LEDGER', 'PL', 'BS', 'GST', 'STOCK', 'GODOWN_SUMMARY', 'OUTSTANDING', 'TRIAL_BALANCE', 'CASH_FLOW', 'BRS', 'COST_CENTER', 'POS_REGISTER', 'BUDGET_VARIANCE', 'SCENARIO_REPORT', 'RATIO_ANALYSIS'];
+
+  const calculatedProductStocks = React.useMemo(
+    () => calculateProductStocks(products, vouchers, godowns),
+    [products, vouchers, godowns]
+  );
+
+  const resolveProductStockGroup = React.useCallback((product: Product): string => {
+    const raw = (product.stockGroup || '').trim();
+    if (!raw) return 'Primary';
+    const matched = stockGroups.find(
+      (sg: any) => sg.id === raw || (sg.name || '').trim().toLowerCase() === raw.toLowerCase()
+    );
+    return matched?.name?.trim() || raw;
+  }, [stockGroups]);
+
+  const availableStockGroupNames = React.useMemo(() => {
+    const groupSet = new Set<string>(['Primary']);
+    stockGroups.forEach((sg: any) => {
+      if (sg?.name?.trim()) groupSet.add(sg.name.trim());
+    });
+    products.forEach((p) => {
+      groupSet.add(resolveProductStockGroup(p));
+    });
+    const list = Array.from(groupSet);
+    return list.sort((a, b) => {
+      if (a === 'Primary') return -1;
+      if (b === 'Primary') return 1;
+      return a.localeCompare(b);
+    });
+  }, [stockGroups, products, resolveProductStockGroup]);
+
+  const displayStockGroupNames = React.useMemo(() => {
+    return availableStockGroupNames.filter(groupName =>
+      products.some(p => resolveProductStockGroup(p) === groupName)
+    );
+  }, [availableStockGroupNames, products, resolveProductStockGroup]);
+
+  const filteredStockProducts = React.useMemo(() => {
+    return products.filter(p => selectedStockGroup === 'ALL' || resolveProductStockGroup(p) === selectedStockGroup);
+  }, [products, selectedStockGroup, resolveProductStockGroup]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -340,6 +422,17 @@ export default function Reports() {
           setIsAiModalOpen(false);
           return;
         }
+        if (selectedSummaryProduct) {
+          e.preventDefault();
+          setSelectedSummaryProduct(null);
+          return;
+        }
+        if (reportType === 'STOCK' && selectedStockGroup !== 'ALL') {
+          e.preventDefault();
+          setSelectedStockGroup('ALL');
+          setSelectedIndex(0);
+          return;
+        }
         e.preventDefault();
         if (window.history.length > 1) {
           window.history.back();
@@ -355,12 +448,23 @@ export default function Reports() {
         ? vouchers.filter(v => (v.ledgerId === selectedLedgerId || v.salesPurchaseLedgerId === selectedLedgerId || v.debitLedgerId === selectedLedgerId || v.creditLedgerId === selectedLedgerId || v.items?.some(i => i.ledgerId === selectedLedgerId)) && v.date >= dateRange.from && v.date <= dateRange.to)
         : [];
       
-      const itemsCount = reportType === 'STOCK' ? products.length : currentReportVouchers.length;
+      const itemsCount = reportType === 'STOCK'
+        ? (selectedStockGroup === 'ALL' ? displayStockGroupNames.length : filteredStockProducts.length)
+        : currentReportVouchers.length;
 
       if (e.key === 'ArrowDown') {
-        setSelectedIndex(prev => Math.min(prev + 1, itemsCount - 1));
+        setSelectedIndex(prev => Math.min(prev + 1, Math.max(0, itemsCount - 1)));
       } else if (e.key === 'ArrowUp') {
         setSelectedIndex(prev => Math.max(prev - 1, 0));
+      } else if (e.key === 'Enter' && reportType === 'STOCK' && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes((e.target as HTMLElement).tagName)) {
+        if (selectedStockGroup === 'ALL' && displayStockGroupNames[selectedIndex]) {
+          e.preventDefault();
+          setSelectedStockGroup(displayStockGroupNames[selectedIndex]);
+          setSelectedIndex(0);
+        } else if (selectedStockGroup !== 'ALL' && filteredStockProducts[selectedIndex]) {
+          e.preventDefault();
+          setSelectedSummaryProduct(filteredStockProducts[selectedIndex]);
+        }
       } else if (e.altKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         handlePrint();
@@ -379,12 +483,7 @@ export default function Reports() {
 
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [reportType, vouchers, products, dateRange, selectedLedgerId, selectedSummaryVoucher, isDeleteModalOpen, isAiModalOpen]);
-
-  const calculatedProductStocks = React.useMemo(
-    () => calculateProductStocks(products, vouchers, godowns),
-    [products, vouchers, godowns]
-  );
+  }, [reportType, vouchers, products, dateRange, selectedLedgerId, selectedSummaryVoucher, selectedSummaryProduct, selectedStockGroup, displayStockGroupNames, filteredStockProducts, selectedIndex, isDeleteModalOpen, isAiModalOpen]);
 
   const canonicalGodownList = React.useMemo(() => {
     const entries: Array<{ id: string; name: string }> = [{ id: 'Main Location', name: 'Main Location' }];
@@ -437,7 +536,15 @@ export default function Reports() {
         return;
       }
 
-      if (v.mode === 'Invoice' && v.items) {
+      const isItemVoucher =
+        v.mode === 'Invoice' ||
+        (v.mode !== 'Double Entry' &&
+          v.mode !== 'Normal' &&
+          Array.isArray(v.items) &&
+          v.items.length > 0 &&
+          ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type));
+
+      if (isItemVoucher && v.items) {
         v.items.forEach(item => {
           if (item.productId === productId && !isSkippedByNote) {
             const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
@@ -1212,21 +1319,24 @@ export default function Reports() {
     let filename = "Accounting_Report.xlsx";
 
     if (reportType === 'STOCK') {
-      data = products.map(p => {
-        const { inwards, outwards } = getStockStats(p.id!);
-        const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
-        return {
-          [t('product_name')]: p.name,
-          [t('hsn_code')]: p.hsnCode || '',
-          [t('opening_qty')]: p.openingStock || 0,
-          [t('inwards_purchase')]: inwards,
-          [t('outwards_sales')]: outwards,
-          [t('closing_qty')]: closingQty,
-          [t('unit')]: p.unit,
-          [t('rate')]: p.purchasePrice,
-          [t('value')]: closingQty * p.purchasePrice
-        };
-      });
+      data = [...filteredStockProducts]
+        .sort((a, b) => resolveProductStockGroup(a).localeCompare(resolveProductStockGroup(b)) || a.name.localeCompare(b.name))
+        .map(p => {
+          const { inwards, outwards } = getStockStats(p.id!);
+          const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
+          return {
+            [t('product_name')]: p.name,
+            'Stock Group': resolveProductStockGroup(p),
+            [t('hsn_code')]: p.hsnCode || '',
+            [t('opening_qty')]: p.openingStock || 0,
+            [t('inwards_purchase')]: inwards,
+            [t('outwards_sales')]: outwards,
+            [t('closing_qty')]: closingQty,
+            [t('unit')]: p.unit,
+            [t('rate')]: p.purchasePrice,
+            [t('value')]: closingQty * p.purchasePrice
+          };
+        });
       filename = "Stock_Summary.xlsx";
     } else if (reportType === 'POS_REGISTER') {
       data = vouchers
@@ -1383,7 +1493,7 @@ export default function Reports() {
         .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0), 0);
 
       const gstTotal = gstOnSales - gstOnPurchases;
-      const stockValue = products.reduce((sum, p) => sum + (p.stockQuantity * p.purchasePrice), 0);
+      const stockValue = financialData.closingStockValue;
       const netProfit = financialData.netProfit;
 
       const totalLiabilitiesRaw = capitalBal + loansBal + currentLiabBal + 
@@ -1614,20 +1724,23 @@ export default function Reports() {
     let body: any[][] = [];
 
     if (reportType === 'STOCK') {
-      head = [[tEn('product'), tEn('hsn_code'), tEn('opening'), tEn('inwards'), tEn('outwards'), tEn('closing'), tEn('value')]];
-      body = products.map(p => {
-        const { inwards, outwards } = getStockStats(p.id!);
-        const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
-        return [
-          p.name,
-          p.hsnCode || '-',
-          (p.openingStock || 0).toString(),
-          inwards.toString(),
-          outwards.toString(),
-          `${closingQty} ${p.unit}`,
-          formatCurrency(closingQty * p.purchasePrice)
-        ];
-      });
+      head = [[tEn('product'), 'Stock Group', tEn('hsn_code'), tEn('opening'), tEn('inwards'), tEn('outwards'), tEn('closing'), tEn('value')]];
+      body = [...filteredStockProducts]
+        .sort((a, b) => resolveProductStockGroup(a).localeCompare(resolveProductStockGroup(b)) || a.name.localeCompare(b.name))
+        .map(p => {
+          const { inwards, outwards } = getStockStats(p.id!);
+          const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
+          return [
+            p.name,
+            resolveProductStockGroup(p),
+            p.hsnCode || '-',
+            (p.openingStock || 0).toString(),
+            inwards.toString(),
+            outwards.toString(),
+            `${closingQty} ${p.unit}`,
+            formatCurrency(closingQty * p.purchasePrice)
+          ];
+        });
     } else if (reportType === 'GODOWN_SUMMARY') {
       head = [['Godown', 'Item Name', 'Available Stock', 'Value']];
       body = [];
@@ -1788,7 +1901,7 @@ export default function Reports() {
         .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0), 0);
 
       const gstTotal = gstOnSales - gstOnPurchases;
-      const stockValue = products.reduce((sum, p) => sum + (p.stockQuantity * p.purchasePrice), 0);
+      const stockValue = financialData.closingStockValue;
       const netProfit = financialData.netProfit;
 
       const totalLiabilitiesRaw = capitalBal + loansBal + currentLiabBal + 
@@ -2336,6 +2449,23 @@ export default function Reports() {
               </button>
             ))}
           </div>
+          {reportType === 'STOCK' && (
+            <div className="space-y-0.5 flex-1 min-w-[200px] max-w-[280px]">
+              <label className="text-[10px] font-bold text-[#0f2942] uppercase">Stock Group</label>
+              <select
+                value={selectedStockGroup}
+                onChange={(e) => { setSelectedStockGroup(e.target.value); setSelectedIndex(0); }}
+                className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
+              >
+                <option value="ALL">All Stock Groups ({products.length})</option>
+                {displayStockGroupNames.map(groupName => (
+                  <option key={groupName} value={groupName}>
+                    {groupName} ({products.filter(p => resolveProductStockGroup(p) === groupName).length})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {reportType === 'GODOWN_SUMMARY' && (
             <div className="space-y-0.5 flex-1 min-w-[200px] flex items-end gap-2">
               <div className="flex-1">
@@ -4532,7 +4662,7 @@ export default function Reports() {
                   <h3 className="text-lg font-bold text-[#0f2942]">Bank Reconciliation Statement (BRS)</h3>
                   <p className="text-xs text-slate-500">Reconcile book balances against your bank statements for the reporting period.</p>
                 </div>
-                <div className="flex items-center space-x-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <label className="text-xs font-bold text-[#0f2942] uppercase">Select Bank Ledger:</label>
                   <select
                     value={selectedBankLedgerId}
@@ -4546,6 +4676,14 @@ export default function Reports() {
                         <option key={l.id} value={l.id}>{l.name}</option>
                       ))}
                   </select>
+                  <button
+                    type="button"
+                    onClick={() => setIsBankScannerOpen(true)}
+                    className="px-3.5 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Upload size={14} />
+                    <span>Scan / Import Statement</span>
+                  </button>
                 </div>
               </div>
 
@@ -4728,7 +4866,11 @@ export default function Reports() {
                             filteredTrans.map(item => {
                               const v = item.voucher;
                               const imp = item.impact;
-                              const oppositeParty = ledgers.find(l => l.id === (v.ledgerId === activeBankId ? v.debitLedgerId || v.creditLedgerId : v.ledgerId))?.name || 'Multiple Ledgers';
+                              const oppositeLedgerId =
+                                v.ledgerId === activeBankId
+                                  ? v.items?.find(i => i.ledgerId && i.ledgerId !== activeBankId)?.ledgerId || v.debitLedgerId || v.creditLedgerId
+                                  : v.ledgerId;
+                              const oppositeParty = ledgers.find(l => l.id === oppositeLedgerId)?.name || 'Multiple Ledgers';
                               const clearingVal = brsClearedDates[v.id] || '';
 
                               return (
@@ -4785,75 +4927,209 @@ export default function Reports() {
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs shadow-xs pb-8">
               <table className="w-full text-left">
             {reportType === 'STOCK' ? (
-              <>
-                <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
-                  <tr>
-                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('product_name')}</th>
-                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('opening')}</th>
-                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('inwards')}</th>
-                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('outwards')}</th>
-                    <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('closing')}</th>
-                    <th className="px-4 py-2.5 text-right">{t('value')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200/80">
-                  {products.map((p, index) => {
-                    const { inwards, outwards } = getStockStats(p.id!);
-                    const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
-                    return (
-                      <tr key={p.id} className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${selectedIndex === index ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'}`} onClick={() => { setSelectedIndex(index); setSelectedSummaryProduct(p); }}>
-                        <td className="px-4 py-2">
-                          <div className="flex items-center space-x-2">
-                            <Package size={14} className="text-[#0f2942]" />
-                            <div>
-                              <span className="text-xs font-bold text-[#0f2942] block">{p.name}</span>
-                              <span className="text-[10px] text-slate-500">{p.hsnCode || '-'}</span>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-2 text-slate-600">
-                          {p.openingStock || 0} {p.unit}
-                        </td>
-                        <td className="px-4 py-2 text-emerald-700 font-medium">
-                          +{inwards} {p.unit}
-                        </td>
-                        <td className="px-4 py-2 text-rose-700 font-medium">
-                          -{outwards} {p.unit}
-                        </td>
-                        <td className="px-4 py-2 text-slate-900 font-bold">
-                          {closingQty} {p.unit}
-                        </td>
-                        <td className="px-4 py-2 font-bold text-slate-900 text-right">
-                          {formatCurrency(closingQty * p.purchasePrice)}
+              selectedStockGroup === 'ALL' ? (
+                <>
+                  <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
+                    <tr>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Stock Group (Click to Open Items)</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-center">Items</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('opening')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('inwards')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('outwards')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('closing')}</th>
+                      <th className="px-4 py-2.5 text-right">{t('value')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80">
+                    {(() => {
+                      if (displayStockGroupNames.length === 0) {
+                        return (
+                          <tr>
+                            <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
+                              {t('no_products_found')}
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      return displayStockGroupNames.map((groupName, gIdx) => {
+                        const groupProducts = products.filter(p => resolveProductStockGroup(p) === groupName);
+                        const groupStats = groupProducts.reduce((acc, p) => {
+                          const { inwards, outwards } = getStockStats(p.id!);
+                          const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
+                          acc.opening += (p.openingStock || 0);
+                          acc.inwards += inwards;
+                          acc.outwards += outwards;
+                          acc.closing += closingQty;
+                          acc.value += (closingQty * p.purchasePrice);
+                          if (p.unit) acc.units.add(p.unit);
+                          return acc;
+                        }, { opening: 0, inwards: 0, outwards: 0, closing: 0, value: 0, units: new Set<string>() });
+
+                        const groupUnitLabel = groupStats.units.size === 1 ? Array.from(groupStats.units)[0] : '';
+
+                        return (
+                          <tr
+                            key={groupName}
+                            onClick={() => {
+                              setSelectedStockGroup(groupName);
+                              setSelectedIndex(0);
+                            }}
+                            className={`hover:bg-blue-50/90 transition-colors cursor-pointer select-none ${
+                              selectedIndex === gIdx ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'
+                            }`}
+                            title={`Click to view items inside ${groupName}`}
+                          >
+                            <td className="px-4 py-3 font-bold text-[#0f2942]">
+                              <div className="flex items-center gap-2.5">
+                                <ChevronRight size={15} className="text-blue-700 shrink-0" />
+                                <Layers size={15} className="text-[#0f2942] shrink-0" />
+                                <span className="text-xs font-extrabold uppercase tracking-wide">{groupName}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-blue-50 text-[#0f2942] border border-blue-200 text-[11px] font-bold tabular-nums">
+                                {groupProducts.length} {groupProducts.length === 1 ? 'item' : 'items'}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-slate-600 font-semibold tabular-nums">
+                              {groupStats.opening}{groupUnitLabel ? ` ${groupUnitLabel}` : ''}
+                            </td>
+                            <td className="px-4 py-3 text-emerald-700 font-semibold tabular-nums">
+                              +{groupStats.inwards}{groupUnitLabel ? ` ${groupUnitLabel}` : ''}
+                            </td>
+                            <td className="px-4 py-3 text-rose-700 font-semibold tabular-nums">
+                              -{groupStats.outwards}{groupUnitLabel ? ` ${groupUnitLabel}` : ''}
+                            </td>
+                            <td className="px-4 py-3 text-[#0f2942] font-extrabold tabular-nums">
+                              {groupStats.closing}{groupUnitLabel ? ` ${groupUnitLabel}` : ''}
+                            </td>
+                            <td className="px-4 py-3 font-extrabold text-[#0f2942] text-right tabular-nums">
+                              {formatCurrency(groupStats.value)}
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()}
+                  </tbody>
+                  {products.length > 0 && (
+                    <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300 border-b border-slate-200">
+                      <tr>
+                        <td colSpan={6} className="px-4 py-2.5 text-[#0f2942]">{t('total_value')}</td>
+                        <td className="px-4 py-2.5 text-right text-[#0f2942] tabular-nums">
+                          {formatCurrency(products.reduce((sum, p) => {
+                            const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
+                            return sum + (closingQty * p.purchasePrice);
+                          }, 0))}
                         </td>
                       </tr>
-                    );
-                  })}
-                  {products.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
-                        {t('no_products_found')}
-                      </td>
-                    </tr>
+                    </tfoot>
                   )}
-                </tbody>
-                {products.length > 0 && (
-                  <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300 border-b border-slate-200">
-                    <tr>
-                      <td colSpan={2} className="px-4 py-2.5 text-[#0f2942]">{t('total_value')}</td>
-                      <td className="px-4 py-2.5"></td>
-                      <td className="px-4 py-2.5"></td>
-                      <td className="px-4 py-2.5"></td>
-                      <td className="px-4 py-2.5 text-right text-[#0f2942]">
-                        {formatCurrency(products.reduce((sum, p) => {
-                          const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
-                          return sum + (closingQty * p.purchasePrice);
-                        }, 0))}
-                      </td>
+                </>
+              ) : (
+                <>
+                  <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
+                    <tr className="bg-[#163d66] border-b border-slate-700">
+                      <th colSpan={7} className="px-4 py-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => { setSelectedStockGroup('ALL'); setSelectedIndex(0); }}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/15 hover:bg-white/25 text-white border border-white/20 text-[11px] font-bold normal-case cursor-pointer transition-colors"
+                            >
+                              <ArrowLeft size={13} />
+                              <span>All Stock Groups</span>
+                            </button>
+                            <span className="text-amber-300 text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5">
+                              <Layers size={14} />
+                              <span>Stock Group: {selectedStockGroup}</span>
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold normal-case">
+                              {filteredStockProducts.length} {filteredStockProducts.length === 1 ? 'item' : 'items'}
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-sky-200 font-normal normal-case">Click item for voucher details · Esc to go back</span>
+                        </div>
+                      </th>
                     </tr>
-                  </tfoot>
-                )}
-              </>
+                    <tr>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('product_name')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Stock Group</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('opening')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('inwards')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('outwards')}</th>
+                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('closing')}</th>
+                      <th className="px-4 py-2.5 text-right">{t('value')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80">
+                    {filteredStockProducts.map((p, curIdx) => {
+                      const { inwards, outwards } = getStockStats(p.id!);
+                      const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
+                      return (
+                        <tr
+                          key={p.id}
+                          className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${
+                            selectedIndex === curIdx ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'
+                          }`}
+                          onClick={() => { setSelectedIndex(curIdx); setSelectedSummaryProduct(p); }}
+                        >
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center space-x-2">
+                              <Package size={14} className="text-[#0f2942]" />
+                              <div>
+                                <span className="text-xs font-bold text-[#0f2942] block">{p.name}</span>
+                                <span className="text-[10px] text-slate-500">{p.hsnCode || '-'}</span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 text-[#0f2942] border border-blue-200/80 text-[10px] font-bold">
+                              {resolveProductStockGroup(p)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-600 tabular-nums">
+                            {p.openingStock || 0} {p.unit}
+                          </td>
+                          <td className="px-4 py-2.5 text-emerald-700 font-medium tabular-nums">
+                            +{inwards} {p.unit}
+                          </td>
+                          <td className="px-4 py-2.5 text-rose-700 font-medium tabular-nums">
+                            -{outwards} {p.unit}
+                          </td>
+                          <td className="px-4 py-2.5 text-slate-900 font-bold tabular-nums">
+                            {closingQty} {p.unit}
+                          </td>
+                          <td className="px-4 py-2.5 font-bold text-slate-900 text-right tabular-nums">
+                            {formatCurrency(closingQty * p.purchasePrice)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredStockProducts.length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
+                          No stock items found in Stock Group &quot;{selectedStockGroup}&quot;
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  {filteredStockProducts.length > 0 && (
+                    <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300 border-b border-slate-200">
+                      <tr>
+                        <td colSpan={6} className="px-4 py-2.5 text-[#0f2942]">Total Value ({selectedStockGroup})</td>
+                        <td className="px-4 py-2.5 text-right text-[#0f2942] tabular-nums">
+                          {formatCurrency(filteredStockProducts.reduce((sum, p) => {
+                            const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
+                            return sum + (closingQty * p.purchasePrice);
+                          }, 0))}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </>
+              )
             ) : reportType === 'GODOWN_SUMMARY' ? (
               <>
                 <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
@@ -5606,6 +5882,26 @@ export default function Reports() {
           product={selectedSummaryProduct}
           companyId={activeCompany.id}
           onClose={() => setSelectedSummaryProduct(null)}
+        />
+      )}
+      {activeCompany?.id && (
+        <BankStatementScannerModal
+          isOpen={isBankScannerOpen}
+          onClose={() => setIsBankScannerOpen(false)}
+          companyId={activeCompany.id}
+          currencySymbol={currencySymbol}
+          ledgers={ledgers}
+          vouchers={vouchers}
+          defaultBankLedgerId={selectedBankLedgerId}
+          onImported={({ bankLedgerId }) => {
+            if (bankLedgerId) setSelectedBankLedgerId(bankLedgerId);
+            try {
+              const stored = localStorage.getItem(`smartacc_brs_${activeCompany.id}`);
+              if (stored) setBrsClearedDates(JSON.parse(stored));
+            } catch {
+              // ignore
+            }
+          }}
         />
       )}
     </div>

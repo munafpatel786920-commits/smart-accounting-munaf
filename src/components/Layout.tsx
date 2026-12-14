@@ -30,10 +30,8 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
-  Layers,
   Warehouse,
   Scale,
-  Ruler,
   Briefcase,
   PieChart,
   Landmark,
@@ -202,9 +200,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       items: [
         { path: '/ledgers', label: t('ledgers', 'Ledgers'), icon: BookOpen },
         { path: '/groups', label: 'Account Groups', icon: FolderTree },
-        { path: '/inventory', label: t('inventory', 'Stock Items'), icon: Package },
-        { path: '/stock-groups', label: 'Stock Groups', icon: Layers },
-        { path: '/units', label: t('unit', 'Units'), icon: Ruler },
+        { path: '/inventory', label: t('stock_items', 'Stock Items'), icon: Package },
         { path: '/godowns', label: 'Godowns', icon: Warehouse },
         ...(activeCompany?.enableCostCenters !== false
           ? [{ path: '/cost-centers', label: t('cost_centers', 'Cost Centres'), icon: Briefcase }]
@@ -218,6 +214,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       title: 'Reports & Finance',
       items: [
         { path: '/reports', label: t('reports', 'All Reports'), icon: BarChart3, exactReports: true },
+        { path: '/reports?type=STOCK', label: t('stock_summary', 'Stock Summary'), icon: Package },
         { path: '/reports?type=BS', label: t('balance_sheet', 'Balance Sheet'), icon: PieChart },
         { path: '/reports?type=PL', label: t('profit_and_loss', 'Profit & Loss'), icon: BarChart3 },
         { path: '/reports?type=GST', label: 'GST Reports', icon: Receipt },
@@ -807,7 +804,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
               isActiveRoute('/inventory') ? 'bg-blue-600 text-white font-bold' : 'bg-white/10 hover:bg-blue-600 text-white'
             }`}
           >
-            Stock
+            Stock Items
           </button>
           <button
             type="button"
