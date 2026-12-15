@@ -126,6 +126,7 @@ export default function Reports() {
   const [voucherToDelete, setVoucherToDelete] = useState<Voucher | null>(null);
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiInsights, setAiInsights] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
   const [reportType, setReportType] = useState<'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'DAYBOOK' | 'LEDGER' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS'>((searchParams.get('type') as any) || 'DAYBOOK');
   const [selectedLedgerId, setSelectedLedgerId] = useState<string>(searchParams.get('ledgerId') || '');
@@ -2199,12 +2200,31 @@ export default function Reports() {
   const handleAiInsights = async () => {
     if (!activeCompany) return;
     setIsAiLoading(true);
+    setAiError(null);
+    setAiInsights(null);
+    setIsAiModalOpen(true);
     try {
-      const insights = await getFinancialInsights(financialData, activeCompany.name, reportType);
+      const cashBalance = reportLedgers
+        .filter(l => (l.group || '').trim().toLowerCase() === 'cash-in-hand' || ['cash', 'cash a/c'].includes((l.name || '').trim().toLowerCase()))
+        .reduce((s, l) => s + (Number(financialData.ledgerBalances[l.id!]) || 0), 0);
+      const bankBalance = reportLedgers
+        .filter(l => ['bank accounts', 'bank account', 'bank occ a/c', 'bank od a/c'].includes((l.group || '').trim().toLowerCase()))
+        .reduce((s, l) => s + (Number(financialData.ledgerBalances[l.id!]) || 0), 0);
+
+      const insights = await getFinancialInsights(
+        {
+          ...financialData,
+          cashBalance,
+          bankBalance,
+        },
+        activeCompany.name,
+        reportType
+      );
       setAiInsights(insights);
-      setIsAiModalOpen(true);
     } catch (error: any) {
-      toast.error("Failed to generate AI insights: " + error.message);
+      const msg = error?.message || 'Unknown error';
+      setAiError(msg);
+      toast.error("Failed to generate AI insights: " + msg);
     } finally {
       setIsAiLoading(false);
     }
@@ -5808,7 +5828,19 @@ export default function Reports() {
               </button>
             </div>
             <div className="p-6 overflow-y-auto flex-1 prose prose-sm max-w-none bg-slate-50">
-              {aiInsights ? (
+              {aiError ? (
+                <div className="bg-rose-50 border border-rose-200 text-rose-800 p-5 rounded-xl space-y-3">
+                  <div className="font-extrabold text-sm">Could not generate AI Financial Insights</div>
+                  <p className="text-xs leading-relaxed">{aiError}</p>
+                  <button
+                    type="button"
+                    onClick={handleAiInsights}
+                    className="px-4 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-bold cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : aiInsights ? (
                 <div className="markdown-body bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
                   <Markdown>{aiInsights}</Markdown>
                 </div>

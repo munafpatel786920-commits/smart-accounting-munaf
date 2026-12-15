@@ -53,14 +53,91 @@ async function startServer() {
   app.use(express.json({ limit: '25mb' }));
   app.use(express.urlencoded({ limit: '25mb', extended: true }));
 
-  const ai = new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY || "",
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      }
+  function getConfiguredApiKey(): string {
+    const raw = (process.env.GEMINI_API_KEY || process.env.API_KEY || "").trim();
+    if (!raw || raw === "MY_GEMINI_API_KEY") return "";
+    return raw;
+  }
+
+  let cachedKey = "";
+  let cachedAi: GoogleGenAI | null = null;
+  let cachedAudioAi: GoogleGenAI | null = null;
+
+  function getAiClients() {
+    const apiKey = getConfiguredApiKey();
+    if (!apiKey) {
+      return { apiKey: "", ai: null, audioAi: null };
     }
-  });
+    if (!cachedAi || !cachedAudioAi || cachedKey !== apiKey) {
+      cachedKey = apiKey;
+      cachedAi = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
+      cachedAudioAi = new GoogleGenAI({
+        apiKey,
+        apiVersion: "v1beta",
+        httpOptions: {
+          headers: {
+            "User-Agent": "aistudio-build",
+          },
+        },
+      });
+    }
+    return { apiKey, ai: cachedAi, audioAi: cachedAudioAi };
+  }
+
+  function mapGeminiError(error: any, fallbackMsg = "Gemini AI request failed.") {
+    const statusNum = Number(error?.status || error?.code || 0);
+    const msg = String(error?.message || error || "");
+    if (
+      /API_KEY_INVALID|API key not valid|invalid api key/i.test(msg) ||
+      statusNum === 400 && /key/i.test(msg)
+    ) {
+      return {
+        status: 400,
+        code: "API_KEY_INVALID",
+        message: "Gemini API key is invalid. Please check GEMINI_API_KEY in Settings > Secrets and redeploy.",
+      };
+    }
+    if (statusNum === 403 || /PERMISSION_DENIED|permission/i.test(msg)) {
+      return {
+        status: 403,
+        code: "PERMISSION_DENIED",
+        message: "Gemini API permission denied. Please check your GEMINI_API_KEY in Settings > Secrets and redeploy.",
+      };
+    }
+    if (statusNum === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) {
+      return {
+        status: 429,
+        code: "RESOURCE_EXHAUSTED",
+        message: "Gemini API quota/rate limit exceeded. Please wait a moment or check your billing-enabled API key in Settings > Secrets.",
+      };
+    }
+    if (/timeout/i.test(msg)) {
+      return {
+        status: 504,
+        code: "UPSTREAM_TIMEOUT",
+        message: "Gemini AI took too long to respond. Please try again.",
+      };
+    }
+    if (statusNum === 503 || /UNAVAILABLE|high demand/i.test(msg)) {
+      return {
+        status: 503,
+        code: "SERVICE_UNAVAILABLE",
+        message: "Gemini AI service is experiencing high demand. Please try again shortly.",
+      };
+    }
+    return {
+      status: statusNum >= 400 && statusNum < 600 ? statusNum : 502,
+      code: "GEMINI_ERROR",
+      message: msg || fallbackMsg,
+    };
+  }
 
   const generateWithFallback = async (params: {
     contents: any;
@@ -69,86 +146,62 @@ async function startServer() {
     attemptsPerModel?: number;
     timeoutMs?: number;
   }) => {
+    const { ai } = getAiClients();
+    if (!ai) {
+      const err: any = new Error("GEMINI_API_KEY is missing.");
+      err.code = "API_KEY_MISSING";
+      throw err;
+    }
     const candidateModels = params.models || [
       "gemini-3.5-flash-lite",
       "gemini-4-hydrogen",
-      "gemini-2.5-flash"
     ];
     const timeoutMs = params.timeoutMs || 15000;
+    const attempts = params.attemptsPerModel || 2;
     let lastErr: any;
-    for (const model of candidateModels) {
-      const attempts = params.attemptsPerModel || 1;
-      for (let i = 0; i < attempts; i++) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      for (const model of candidateModels) {
         try {
           const response = await Promise.race([
             ai.models.generateContent({
               model,
               contents: params.contents,
-              config: params.config
+              config: params.config,
             }),
             new Promise<never>((_, reject) =>
               setTimeout(() => reject(new Error(`Timeout after ${timeoutMs}ms on ${model}`)), timeoutMs)
-            )
+            ),
           ]);
           if (response && response.text) {
             return response;
           }
         } catch (err: any) {
           lastErr = err;
-          const status = err?.status || err?.code;
-          console.warn(`Model ${model} attempt ${i + 1} failed: ${status || err?.message}`);
-          if (i < attempts - 1) {
-            await new Promise((r) => setTimeout(r, 600));
+          const mapped = mapGeminiError(err);
+          console.warn(`Model ${model} round ${attempt + 1} failed: ${mapped.code} - ${err?.message || err}`);
+          if (mapped.code === "API_KEY_INVALID" || mapped.code === "PERMISSION_DENIED") {
+            throw err;
           }
         }
       }
+      if (attempt < attempts - 1) {
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+      }
     }
-    throw lastErr;
+    throw lastErr || new Error("No response returned from Gemini.");
   };
 
-  const generateFallbackFinancialInsights = (financialData: any, companyName: string, reportType: string): string => {
-    const comp = companyName || "Company";
-    const rep = reportType || "FINANCIAL SUMMARY";
-    const d = financialData || {};
 
-    const sales = Number(d.salesTotal || 0);
-    const purchase = Number(d.purchaseTotal || 0);
-    const gp = Number(d.grossProfit || (sales - purchase));
-    const np = Number(d.netProfit || d.currentNetProfit || gp);
-    const closingStock = Number(d.closingStockValue || 0);
-    const cashBal = Number(d.cashBalance || 0);
-    const bankBal = Number(d.bankBalance || 0);
-
-    const gpMargin = sales > 0 ? ((gp / sales) * 100).toFixed(1) : "0.0";
-    const npMargin = sales > 0 ? ((np / sales) * 100).toFixed(1) : "0.0";
-
-    const formatINR = (val: number) => `₹${Math.abs(val).toLocaleString('en-IN')}${val < 0 ? ' (Dr/Loss)' : ''}`;
-
-    return `### Financial Analysis & Executive Insights: ${comp}
-**Report Source:** ${rep} | **Generated:** Live Financial Analytics
-
----
-
-#### 1. Executive Summary
-- **Revenue & Turnover:** Current sales turnover stands at **${formatINR(sales)}** with total purchases of **${formatINR(purchase)}**.
-- **Profitability:** Gross Profit is **${formatINR(gp)}** (${gpMargin}% gross margin), leading to a Net Profit of **${formatINR(np)}** (${npMargin}% net margin).
-- **Liquidity & Stock:** Closing inventory on hand is valued at **${formatINR(closingStock)}**, supported by cash & bank balances of **${formatINR(cashBal + bankBal)}**.
-
-#### 2. Key Operational Strengths
-- **Positive Operational Spread:** The business demonstrates a healthy spread between product acquisition cost and realized sales volume.
-- **Synchronized Ledgers:** Ledger postings remain in continuous double-entry balance across Daybook, Trial Balance, and Profit & Loss.
-- **Working Capital Buffer:** Inventory on hand combined with current liquid assets provides adequate coverage for ongoing vendor obligations.
-
-#### 3. Areas of Attention & Risk Management
-- **Receivable Aging:** Ensure credit extended to Sundry Debtors is collected systematically within credit period terms to protect cash velocity.
-- **Inventory Holding:** Monitor slow-moving stock lines to prevent holding depreciation and optimize warehouse storage space.
-- **Tax Compliance Discipline:** Regularly reconcile GSTR-1 outward supplies with purchase tax credits in GSTR-2B before monthly GST filings.
-
-#### 4. Actionable Strategic Recommendations
-1. **Accelerate Debt Recovery:** Send automated WhatsApp payment reminders and party statements to top outstanding customer accounts.
-2. **Vendor Terms Negotiation:** Seek early settlement cash discounts or extended payment cycles with primary raw material suppliers.
-3. **Weekly Bank Reconciliation:** Run BRS matching against uploaded bank statements to detect uncredited cheques and bank charges promptly.`;
-  };
+  // Health check endpoint for verifying backend & Gemini secret availability on deployments
+  app.get("/api/gemini/health", (_req, res) => {
+    const apiKey = getConfiguredApiKey();
+    res.json({
+      ok: true,
+      geminiConfigured: Boolean(apiKey),
+      nodeEnv: process.env.NODE_ENV || "unset",
+      service: process.env.K_SERVICE || "local",
+    });
+  });
 
   // API Routes
   app.post("/api/gemini/insights", async (req, res) => {
@@ -169,12 +222,15 @@ async function startServer() {
       totalIncome: Number(d.totalIncome || 0),
       totalExpenses: Number(d.totalExpenses || 0),
       cashBalance: Number(d.cashBalance || 0),
-      bankBalance: Number(d.bankBalance || 0)
+      bankBalance: Number(d.bankBalance || 0),
     };
 
     try {
-      if (!process.env.GEMINI_API_KEY) {
-        return res.json({ text: generateFallbackFinancialInsights(compactData, companyName, reportType) });
+      if (!getConfiguredApiKey()) {
+        return res.status(503).json({
+          error: "GEMINI_API_KEY is not set on this deployment. Please add GEMINI_API_KEY in AI Studio Settings > Secrets and redeploy.",
+          code: "API_KEY_MISSING",
+        });
       }
 
       const prompt = `You are a professional financial analyst. 
@@ -191,16 +247,16 @@ Keep the response professional, concise, and formatted in clean Markdown with cl
 
       const response = await generateWithFallback({
         contents: prompt,
-        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash"],
-        attemptsPerModel: 1,
-        timeoutMs: 12000
+        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+        attemptsPerModel: 2,
+        timeoutMs: 15000,
       });
 
       res.json({ text: response.text });
     } catch (error: any) {
-      console.warn("Gemini Insights API notice:", error?.message || error);
-      const fallbackReport = generateFallbackFinancialInsights(compactData, companyName, reportType);
-      res.json({ text: fallbackReport });
+      console.error("Gemini Insights API error:", error);
+      const mapped = mapGeminiError(error, "Failed to generate AI financial insights.");
+      res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
     }
   });
 
@@ -220,24 +276,26 @@ Provide 3 variations:
 
 Format the response as a JSON object: { "variations": ["...", "...", "..."] }`;
 
+      if (!getConfiguredApiKey()) {
+        return res.status(503).json({
+          error: "GEMINI_API_KEY is not set on this deployment. Please check Settings > Secrets and redeploy.",
+          code: "API_KEY_MISSING",
+        });
+      }
+
       const response = await generateWithFallback({
         contents: prompt,
-        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash"],
+        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
         config: {
           responseMimeType: "application/json",
-        }
+        },
       });
 
-      res.json(JSON.parse(response.text));
+      res.json(parseJsonSafe(response.text || "{}"));
     } catch (error: any) {
-      console.warn("Gemini Narration notice:", error?.message || error);
-      res.json({
-        variations: [
-          `Being amount paid/received towards ${req.body?.ledgerName || 'transaction'}`,
-          `Being payment/receipt processed against bill reference for amount ₹${req.body?.amount || 0}`,
-          `Being transaction recorded for ${req.body?.type || 'Voucher'}`
-        ]
-      });
+      console.error("Gemini Narration API error:", error);
+      const mapped = mapGeminiError(error, "Failed to generate narration suggestions.");
+      res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
     }
   });
 
@@ -245,8 +303,11 @@ Format the response as a JSON object: { "variations": ["...", "...", "..."] }`;
     try {
       const { fileBase64, mimeType, textContent, fileName, bankName, ledgers } = req.body || {};
 
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: "Server scanning service is not configured yet." });
+      if (!getConfiguredApiKey()) {
+        return res.status(503).json({
+          error: "GEMINI_API_KEY is not set on this deployment. Please check Settings > Secrets and redeploy.",
+          code: "API_KEY_MISSING",
+        });
       }
 
       if (!fileBase64 && (!textContent || String(textContent).trim().length === 0)) {
@@ -284,7 +345,7 @@ STRICT EXTRACTION RULES:
 
       const response = await generateWithFallback({
         contents: contentsPayload,
-        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash"],
+        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -380,8 +441,11 @@ STRICT EXTRACTION RULES:
     try {
       const { fileBase64, mimeType, fileName, companyState, defaultTaxRate, ledgers, products } = req.body || {};
 
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: "Server scanning service is not configured yet." });
+      if (!getConfiguredApiKey()) {
+        return res.status(503).json({
+          error: "GEMINI_API_KEY is not set on this deployment. Please check Settings > Secrets and redeploy.",
+          code: "API_KEY_MISSING",
+        });
       }
 
       if (!fileBase64 || !mimeType) {
@@ -437,7 +501,7 @@ STRICT EXTRACTION RULES:
           { inlineData: { data: fileBase64, mimeType } },
           { text: prompt }
         ],
-        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash"],
+        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -616,8 +680,11 @@ STRICT EXTRACTION RULES:
     try {
       const { fileBase64, mimeType, fileName, existingLedgers } = req.body || {};
 
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: "Server scanning service is not configured yet." });
+      if (!getConfiguredApiKey()) {
+        return res.status(503).json({
+          error: "GEMINI_API_KEY is not set on this deployment. Please check Settings > Secrets and redeploy.",
+          code: "API_KEY_MISSING",
+        });
       }
 
       if (!fileBase64 || !mimeType) {
@@ -663,7 +730,7 @@ STRICT EXTRACTION RULES:
           { inlineData: { data: fileBase64, mimeType } },
           { text: prompt }
         ],
-        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash"],
+        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -762,8 +829,11 @@ STRICT EXTRACTION RULES:
         existingProducts
       } = req.body || {};
 
-      if (!process.env.GEMINI_API_KEY) {
-        return res.status(500).json({ error: "Server scanning service is not configured yet." });
+      if (!getConfiguredApiKey()) {
+        return res.status(503).json({
+          error: "GEMINI_API_KEY is not set on this deployment. Please check Settings > Secrets and redeploy.",
+          code: "API_KEY_MISSING",
+        });
       }
 
       if (!fileBase64 && (!textContent || String(textContent).trim().length === 0)) {
@@ -803,7 +873,7 @@ STRICT EXTRACTION RULES:
 
       const response = await generateWithFallback({
         contents: contentsPayload,
-        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash"],
+        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -873,265 +943,6 @@ STRICT EXTRACTION RULES:
     }
   });
 
-  const fallbackAssistantResponse = (resolvedText: string, ctx: any) => {
-    const lower = String(resolvedText || "").toLowerCase().trim();
-    const totals = ctx?.totals || {};
-    const ledgers = Array.isArray(ctx?.ledgers) ? ctx.ledgers : [];
-    const products = Array.isArray(ctx?.products) ? ctx.products : [];
-    const currency = ctx?.currencySymbol || "₹";
-
-    // 1. Navigation intents
-    if (/daybook|day\s*book/i.test(lower)) {
-      return {
-        actionType: "NAVIGATE",
-        reply: "Daybook khola ja raha hai jahan aap aaj ki sabhi vouchers aur entries dekh sakte hain.",
-        navigationTarget: { route: "/reports?type=DAYBOOK", label: "Daybook" }
-      };
-    }
-    if (/profit|loss|p&l|p\s*and\s*l|p\s*\/?\s*l/i.test(lower) && /kholo|open|dikhao|show|report/i.test(lower)) {
-      return {
-        actionType: "NAVIGATE",
-        reply: "Profit & Loss Account report open kiya ja raha hai.",
-        navigationTarget: { route: "/reports?type=PL", label: "Profit & Loss" }
-      };
-    }
-    if (/balance\s*sheet|bs/i.test(lower) && /kholo|open|dikhao|show|report/i.test(lower)) {
-      return {
-        actionType: "NAVIGATE",
-        reply: "Balance Sheet report open ki ja rahi hai.",
-        navigationTarget: { route: "/reports?type=BS", label: "Balance Sheet" }
-      };
-    }
-    if (/trial\s*balance/i.test(lower)) {
-      return {
-        actionType: "NAVIGATE",
-        reply: "Trial Balance report open ho rahi hai.",
-        navigationTarget: { route: "/reports?type=TRIAL", label: "Trial Balance" }
-      };
-    }
-    if (/\bgst\b|gstr/i.test(lower)) {
-      return {
-        actionType: "NAVIGATE",
-        reply: "GST Returns report (GSTR-1 / GSTR-3B) open ho raha hai.",
-        navigationTarget: { route: "/reports?type=GST", label: "GST Reports" }
-      };
-    }
-    if (/brs|bank\s*reconciliation/i.test(lower)) {
-      return {
-        actionType: "NAVIGATE",
-        reply: "Bank Reconciliation (BRS) page open ho raha hai.",
-        navigationTarget: { route: "/reports?type=BRS", label: "Bank Reconciliation" }
-      };
-    }
-    if (/inventory|stock\s*item|products|items/i.test(lower) && /kholo|open|dikhao|show|list/i.test(lower)) {
-      return {
-        actionType: "NAVIGATE",
-        reply: "Inventory & Stock Items page open ho raha hai.",
-        navigationTarget: { route: "/inventory", label: "Inventory" }
-      };
-    }
-    if (/ledger|khata|parties/i.test(lower) && /kholo|open|dikhao|show|list/i.test(lower)) {
-      return {
-        actionType: "NAVIGATE",
-        reply: "Ledgers & Parties master open ho raha hai.",
-        navigationTarget: { route: "/ledgers", label: "Ledgers" }
-      };
-    }
-    if (/voucher|entry/i.test(lower) && /kholo|open|dikhao|show|list/i.test(lower)) {
-      return {
-        actionType: "NAVIGATE",
-        reply: "Vouchers entry page open kiya ja raha hai.",
-        navigationTarget: { route: "/vouchers", label: "Vouchers" }
-      };
-    }
-    if (/settings|setting|configuration/i.test(lower)) {
-      return {
-        actionType: "NAVIGATE",
-        reply: "System Settings page open ho raha hai.",
-        navigationTarget: { route: "/settings", label: "Settings" }
-      };
-    }
-
-    // 2. Scanner intents
-    if (/bank\s*statement|statement.*scan|passbook/i.test(lower)) {
-      return {
-        actionType: "OPEN_SCANNER",
-        reply: "Bank Statement Scanner khola ja raha hai. Aap PDF, Excel ya photo upload karke transactions seedha import kar sakte hain.",
-        scannerType: "BANK_SCANNER"
-      };
-    }
-    if (/bill.*scan|invoice.*scan|receipt.*scan|parcha|kharcha.*scan|purchase.*scan/i.test(lower)) {
-      return {
-        actionType: "OPEN_SCANNER",
-        reply: "Purchase Bill & Expense Receipt Scanner open kiya ja raha hai.",
-        scannerType: "BILL_SCANNER"
-      };
-    }
-    if (/visiting.*card|gst.*certificate|card.*scan|party.*scan/i.test(lower)) {
-      return {
-        actionType: "OPEN_SCANNER",
-        reply: "Party / GST Certificate & Visiting Card Scanner open kiya ja raha hai.",
-        scannerType: "PARTY_SCANNER"
-      };
-    }
-    if (/price\s*list|catalogue|rate\s*list|inventory.*scan/i.test(lower)) {
-      return {
-        actionType: "OPEN_SCANNER",
-        reply: "Price List & Inventory Scanner open kiya ja raha hai.",
-        scannerType: "INVENTORY_SCANNER"
-      };
-    }
-
-    // 3. Balance / Financial questions
-    if (/cash.*balance|cash.*kitna|rokad/i.test(lower)) {
-      const cash = totals.cashBalance ?? 0;
-      return {
-        actionType: "ANSWER",
-        reply: `Aapka current Cash-in-Hand balance **${currency}${Number(cash).toLocaleString('en-IN')}** hai.`
-      };
-    }
-    if (/bank.*balance|bank.*kitna/i.test(lower)) {
-      const bank = totals.bankBalance ?? 0;
-      return {
-        actionType: "ANSWER",
-        reply: `Aapka total Bank balance **${currency}${Number(bank).toLocaleString('en-IN')}** hai.`
-      };
-    }
-    if (/sales.*kitn|bikri|total\s*sale/i.test(lower)) {
-      const s = totals.salesTotal ?? 0;
-      return {
-        actionType: "ANSWER",
-        reply: `Current financial year me total Sales turnover **${currency}${Number(s).toLocaleString('en-IN')}** hui hai.`
-      };
-    }
-    if (/purchase.*kitn|kharidi|total\s*purchase/i.test(lower)) {
-      const p = totals.purchaseTotal ?? 0;
-      return {
-        actionType: "ANSWER",
-        reply: `Total Purchases **${currency}${Number(p).toLocaleString('en-IN')}** recorded hain.`
-      };
-    }
-    if (/profit|munafa|fayda/i.test(lower)) {
-      const np = totals.netProfit ?? 0;
-      const gp = totals.grossProfit ?? 0;
-      return {
-        actionType: "ANSWER",
-        reply: `Aapka Gross Profit **${currency}${Number(gp).toLocaleString('en-IN')}** aur Net Profit **${currency}${Number(np).toLocaleString('en-IN')}** hai.`
-      };
-    }
-
-    // 4. Specific party ledger balance
-    for (const l of ledgers) {
-      if (l.name && lower.includes(l.name.toLowerCase())) {
-        return {
-          actionType: "ANSWER",
-          reply: `**${l.name}** (${l.group}) ka current balance **${l.balanceLabel || (currency + l.balance)}** hai.`
-        };
-      }
-    }
-
-    // 5. Specific product stock query
-    for (const p of products) {
-      if (p.name && lower.includes(p.name.toLowerCase())) {
-        return {
-          actionType: "ANSWER",
-          reply: `**${p.name}** ka available stock **${p.stockQty} ${p.unit || 'Pcs'}** hai (Sale Rate: ${currency}${p.salesPrice}, Cost: ${currency}${p.purchasePrice}).`
-        };
-      }
-    }
-
-    // 6. Voucher creation intent parsing
-    const amtMatch = lower.match(/(?:rs\.?|inr|₹|\bamt\b|\bamount\b)?\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
-    const detectedAmount = amtMatch ? Number(amtMatch[1].replace(/,/g, '')) : 0;
-
-    if (/\b(?:sale|sales)\b/i.test(lower) && detectedAmount > 0) {
-      let party = "Cash";
-      for (const l of ledgers) {
-        if (l.name && lower.includes(l.name.toLowerCase())) {
-          party = l.name;
-          break;
-        }
-      }
-      return {
-        actionType: "CREATE_VOUCHER",
-        reply: `Maine **${party}** ke liye **${currency}${detectedAmount.toLocaleString('en-IN')}** ki Sales entry ka draft taiyar kar diya hai. Kripya niche confirm kijiye:`,
-        voucherDraft: {
-          voucherType: "Sales",
-          partyName: party,
-          partyGroup: "Sundry Debtors",
-          withTax: true,
-          gstRate: ctx.defaultTaxRate || 18,
-          amount: detectedAmount,
-          date: ctx.todayDate || new Date().toISOString().split('T')[0],
-          narration: `Being sales invoice generated for ${party}`,
-          items: [{
-            productName: "General Goods/Services",
-            quantity: 1,
-            rate: detectedAmount,
-            unit: "Pcs",
-            gstRate: ctx.defaultTaxRate || 18,
-            discountPercent: 0
-          }]
-        }
-      };
-    }
-
-    if (/\bpayment\b/i.test(lower) && detectedAmount > 0) {
-      let party = "Expenses";
-      for (const l of ledgers) {
-        if (l.name && lower.includes(l.name.toLowerCase())) {
-          party = l.name;
-          break;
-        }
-      }
-      return {
-        actionType: "CREATE_VOUCHER",
-        reply: `Maine **${party}** ke liye **${currency}${detectedAmount.toLocaleString('en-IN')}** ka Payment voucher draft taiyar kiya hai. Please review karke confirm kijiye:`,
-        voucherDraft: {
-          voucherType: "Payment",
-          accountName: "Cash",
-          counterpartyName: party,
-          counterpartyGroup: "Indirect Expenses",
-          amount: detectedAmount,
-          date: ctx.todayDate || new Date().toISOString().split('T')[0],
-          narration: `Being payment processed towards ${party}`
-        }
-      };
-    }
-
-    if (/\breceipt\b/i.test(lower) && detectedAmount > 0) {
-      let party = "Customer Receipt";
-      for (const l of ledgers) {
-        if (l.name && lower.includes(l.name.toLowerCase())) {
-          party = l.name;
-          break;
-        }
-      }
-      return {
-        actionType: "CREATE_VOUCHER",
-        reply: `Maine **${party}** se **${currency}${detectedAmount.toLocaleString('en-IN')}** ka Receipt voucher draft plan kiya hai. Confirm karne ke liye button click karein:`,
-        voucherDraft: {
-          voucherType: "Receipt",
-          accountName: "Cash",
-          counterpartyName: party,
-          counterpartyGroup: "Sundry Debtors",
-          amount: detectedAmount,
-          date: ctx.todayDate || new Date().toISOString().split('T')[0],
-          narration: `Being payment received from ${party}`
-        }
-      };
-    }
-
-    return {
-      actionType: "ANSWER",
-      reply: `Namaste! Main aapka Smart Accounting Assistant hoon. Aap mujhse kisi bhi ledger ka balance, turnover, ya report pooch sakte hain, jaise:
-- *"Cash & Bank balance kitna hai?"*
-- *"Sales Rs 10,000 Ramesh Traders ko banao"*
-- *"Daybook ya Profit & Loss report kholo"*
-- *"Bank statement ya Bill scan karo"*`
-    };
-  };
-
   app.post("/api/gemini/assistant", async (req, res) => {
     const { message, audioBase64, audioMimeType, history, context } = req.body || {};
     let resolvedText = String(message || "").trim();
@@ -1139,59 +950,61 @@ STRICT EXTRACTION RULES:
     const ctx = context || {};
 
     try {
+      const { apiKey, ai, audioAi } = getAiClients();
+      if (!apiKey || !ai || !audioAi) {
+        return res.status(503).json({
+          error: "GEMINI_API_KEY is not set on this deployment. Please add GEMINI_API_KEY in AI Studio Settings > Secrets and redeploy.",
+          code: "API_KEY_MISSING",
+        });
+      }
+
       // Audio transcription if audio is provided
-      if (audioBase64 && audioMimeType && process.env.GEMINI_API_KEY) {
+      if (audioBase64 && audioMimeType) {
         try {
-          const transcribeRes = await ai.models.generateContent({
+          const transcribeInteraction = await audioAi.interactions.create({
             model: "gemini-3.5-transcribe",
-            contents: {
-              parts: [
-                { inlineData: { data: audioBase64, mimeType: audioMimeType } },
-                { text: "Transcribe this spoken accounting instruction accurately, preserving numbers, amounts, GST rates, item names, party names, and the speaker's original language (Hindi, Hinglish, English, Gujarati, Marathi, etc.). Output only the transcribed text." }
-              ]
-            }
+            input: [
+              {
+                type: "audio",
+                data: audioBase64,
+                mime_type: audioMimeType,
+              },
+              {
+                type: "text",
+                text: "Transcribe this spoken accounting instruction accurately, preserving numbers, amounts, GST rates, item names, party names, and the speaker's original language (Hindi, Hinglish, English, Gujarati, Marathi, etc.). Output only the transcribed text.",
+              },
+            ],
+            store: false,
           });
-          transcript = (transcribeRes.text || "").trim();
+          transcript = (transcribeInteraction.output_text || "").trim();
           if (!resolvedText) {
             resolvedText = transcript;
           }
         } catch (audioErr: any) {
-          console.warn("Voice transcription fallback attempt:", audioErr?.message);
-          try {
-            const fallbackVoice = await ai.models.generateContent({
-              model: "gemini-3.5-flash-lite",
-              contents: {
-                parts: [
-                  { inlineData: { data: audioBase64, mimeType: audioMimeType } },
-                  { text: "Transcribe this audio instruction into plain text:" }
-                ]
-              }
-            });
-            transcript = (fallbackVoice.text || "").trim();
-            if (!resolvedText) resolvedText = transcript;
-          } catch (e) {
-            console.warn("Voice transcription unavailable, proceeding with typed text or fallback");
+          const mappedAudioErr = mapGeminiError(audioErr);
+          if (mappedAudioErr.code === "API_KEY_INVALID" || mappedAudioErr.code === "PERMISSION_DENIED") {
+            throw audioErr;
           }
+          console.warn("gemini-3.5-transcribe fallback attempt:", audioErr?.message || audioErr);
+          const fallbackVoice = await generateWithFallback({
+            contents: {
+              parts: [
+                { inlineData: { data: audioBase64, mimeType: audioMimeType } },
+                { text: "Transcribe this audio instruction accurately into plain text:" },
+              ],
+            },
+            models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+            timeoutMs: 18000,
+          });
+          transcript = (fallbackVoice.text || "").trim();
+          if (!resolvedText) resolvedText = transcript;
         }
       }
 
       if (!resolvedText) {
-        if (transcript) {
-          resolvedText = transcript;
-        } else {
-          return res.json({
-            actionType: "ANSWER",
-            reply: "Kripya apna accounting instruction boliye ya type kijiye (jaise: 'Cash balance kitna hai' ya 'Sales entry banao')."
-          });
-        }
-      }
-
-      // If no API key configured on this deployment, run smart built-in accounting engine
-      if (!process.env.GEMINI_API_KEY) {
-        const localPlan = fallbackAssistantResponse(resolvedText, ctx);
-        return res.json({
-          transcript: transcript || undefined,
-          ...localPlan
+        return res.status(400).json({
+          error: "Could not detect any spoken or typed accounting instruction. Please speak clearly or type your request.",
+          code: "EMPTY_INPUT",
         });
       }
 
@@ -1344,14 +1157,14 @@ STRICT INSTRUCTIONS:
 
       const response = await generateWithFallback({
         contents: userTurn,
-        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash"],
-        attemptsPerModel: 1,
-        timeoutMs: 12000,
+        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+        attemptsPerModel: 2,
+        timeoutMs: 15000,
         config: {
           systemInstruction: systemPrompt,
           responseMimeType: "application/json",
-          responseSchema: assistantSchema
-        }
+          responseSchema: assistantSchema,
+        },
       });
 
       const rawText = (response.text || "").trim();
@@ -1369,16 +1182,12 @@ STRICT INSTRUCTIONS:
         voucherDraft: parsed?.voucherDraft || null,
         ledgerDraft: parsed?.ledgerDraft || null,
         productDraft: parsed?.productDraft || null,
-        deleteTarget: parsed?.deleteTarget || null
+        deleteTarget: parsed?.deleteTarget || null,
       });
     } catch (error: any) {
-      console.warn("AI Assistant fallback notice:", error?.message || error);
-      // Guarantee response via local accounting assistant engine
-      const fallbackPlan = fallbackAssistantResponse(resolvedText, ctx);
-      res.json({
-        transcript: transcript || undefined,
-        ...fallbackPlan
-      });
+      console.error("AI Assistant API error:", error);
+      const mapped = mapGeminiError(error, "AI Assistant could not process your request.");
+      res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
     }
   });
 

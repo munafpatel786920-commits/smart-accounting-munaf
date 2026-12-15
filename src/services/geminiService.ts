@@ -1,3 +1,41 @@
+async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: number = 60000): Promise<T> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+
+    const contentType = (response.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.includes("application/json")) {
+      if (response.status === 404) {
+        throw new Error("AI backend endpoint not found (404). Make sure the full-stack server is deployed with node server.ts.");
+      }
+      throw new Error(
+        `AI server returned an unexpected response (${response.status}). Please refresh the page or check Settings > Secrets.`
+      );
+    }
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data?.error || `AI request failed (${response.status})`);
+    }
+    return data as T;
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      throw new Error("AI request timed out. Please try again.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 export async function getFinancialInsights(financialData: any, companyName: string, reportType: string): Promise<string> {
   const d = financialData || {};
   const compactData = {
@@ -18,82 +56,21 @@ export async function getFinancialInsights(financialData: any, companyName: stri
     bankBalance: Number(d.bankBalance || 0),
   };
 
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 20000);
-  try {
-    const response = await fetch("/api/gemini/insights", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ financialData: compactData, companyName, reportType }),
-      signal: controller.signal,
-    });
+  const data = await postGeminiJson<{ text?: string }>("/api/gemini/insights", {
+    financialData: compactData,
+    companyName,
+    reportType,
+  });
 
-    if (response.ok) {
-      const data = await response.json().catch(() => ({}));
-      if (data?.text) {
-        return data.text;
-      }
-    }
-  } catch (error) {
-    console.warn("Server insights fetch notice, using client financial synthesis:", error);
-  } finally {
-    clearTimeout(timeoutId);
+  if (!data?.text) {
+    throw new Error("Empty insights response received from AI server.");
   }
-
-  // Resilient client-side synthesis fallback if server endpoint is temporarily unreachable
-  const comp = companyName || "Company";
-  const rep = reportType || "FINANCIAL";
-  const sales = compactData.salesTotal;
-  const purchase = compactData.purchaseTotal;
-  const gp = Number(d.grossProfit || (sales - purchase));
-  const np = Number(d.netProfit || d.currentNetProfit || gp);
-  const stock = Number(d.closingStockValue || 0);
-  const cash = Number(d.cashBalance || 0);
-  const bank = Number(d.bankBalance || 0);
-  const gpMargin = sales > 0 ? ((gp / sales) * 100).toFixed(1) : "0.0";
-  const npMargin = sales > 0 ? ((np / sales) * 100).toFixed(1) : "0.0";
-  const inr = (n: number) => `₹${Math.abs(n).toLocaleString('en-IN')}`;
-
-  return `### Financial Analysis & Executive Insights: ${comp}
-**Report Source:** ${rep} | **Status:** Real-time Synchronized
-
----
-
-#### 1. Executive Summary
-- **Revenue Turnover:** Total sales stand at **${inr(sales)}** against purchases of **${inr(purchase)}**.
-- **Profit Margins:** Gross Profit is **${inr(gp)}** (${gpMargin}%), and Net Profit is **${inr(np)}** (${npMargin}%).
-- **Available Liquidity:** Closing stock stands at **${inr(stock)}** with cash & bank reserves of **${inr(cash + bank)}**.
-
-#### 2. Key Operational Strengths
-- **Operating Viability:** Positive gross margin provides adequate buffer over direct procurement expenses.
-- **Accurate Ledger Sync:** Double-entry journal postings are maintained across balance sheet and profit & loss accounts.
-- **Working Capital Runway:** Inventory and liquid funds provide sufficient coverage for short-term operational expenses.
-
-#### 3. Strategic Recommendations
-1. **Debtor Collection Cycle:** Use automated WhatsApp reminders to follow up on overdue customer receivables.
-2. **Vendor Rebalancing:** Consolidate volume purchases to negotiate better credit terms with top suppliers.
-3. **Periodic Stock Reconciliation:** Audit physical inventory with godown stock records to minimize shrinkage.`;
+  return data.text;
 }
 
 export async function getNarrationSuggestions(voucherData: { type: string; ledgerName: string; amount: number; items?: any[] }) {
-  try {
-    const response = await fetch("/api/gemini/narration", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(voucherData),
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error || "Failed to generate narration");
-    }
-
-    const data = await response.json();
-    return data.variations as string[];
-  } catch (error) {
-    console.error("Error fetching narration suggestions:", error);
-    throw error;
-  }
+  const data = await postGeminiJson<{ variations?: string[] }>("/api/gemini/narration", voucherData);
+  return data.variations as string[];
 }
 
 export interface ParsedBankTransaction {
@@ -121,17 +98,7 @@ export async function parseBankStatement(payload: {
   bankName?: string;
   ledgers?: { name: string; group: string }[];
 }): Promise<ParseBankStatementResponse> {
-  const response = await fetch("/api/gemini/parse-bank-statement", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data?.error || "Failed to scan bank statement");
-  }
-  return data as ParseBankStatementResponse;
+  return postGeminiJson<ParseBankStatementResponse>("/api/gemini/parse-bank-statement", payload, 60000);
 }
 
 export interface ParsedBillItem {
@@ -176,17 +143,7 @@ export async function parsePurchaseBill(payload: {
   ledgers?: { name: string; group: string; gstNumber?: string }[];
   products?: { name: string; hsnCode?: string; unit?: string; gstRate?: number }[];
 }): Promise<ParsedPurchaseBillResponse> {
-  const response = await fetch("/api/gemini/parse-purchase-bill", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data?.error || "Failed to scan purchase bill or receipt");
-  }
-  return data as ParsedPurchaseBillResponse;
+  return postGeminiJson<ParsedPurchaseBillResponse>("/api/gemini/parse-purchase-bill", payload, 60000);
 }
 
 export interface ParsedPriceListItem {
@@ -215,17 +172,7 @@ export async function parsePriceList(payload: {
   existingUnits?: string[];
   existingProducts?: string[];
 }): Promise<ParsedPriceListResponse> {
-  const response = await fetch("/api/gemini/parse-price-list", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data?.error || "Failed to scan price list or inventory sheet");
-  }
-  return data as ParsedPriceListResponse;
+  return postGeminiJson<ParsedPriceListResponse>("/api/gemini/parse-price-list", payload, 60000);
 }
 
 export interface AssistantVoucherItemDraft {
@@ -297,17 +244,7 @@ export async function parsePartyCard(payload: {
   fileName?: string;
   existingLedgers?: { name: string; gstNumber?: string }[];
 }): Promise<ParsedPartyCardResponse> {
-  const response = await fetch("/api/gemini/parse-party-card", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(data?.error || "Failed to scan GST certificate or visiting card");
-  }
-  return data as ParsedPartyCardResponse;
+  return postGeminiJson<ParsedPartyCardResponse>("/api/gemini/parse-party-card", payload, 60000);
 }
 
 export interface AssistantActionPlan {
@@ -351,160 +288,9 @@ export async function askAccountingAssistant(payload: {
     recentVouchers: { id: string; voucherNumber: string; type: string; date: string; partyName: string; totalAmount: number }[];
   };
 }): Promise<AssistantActionPlan> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 20000);
-  try {
-    const response = await fetch("/api/gemini/assistant", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-
-    const data = await response.json().catch(() => ({}));
-    if (response.ok && data?.reply) {
-      return data as AssistantActionPlan;
-    }
-  } catch (err) {
-    console.warn("Server assistant fetch notice, using client fallback engine:", err);
-  } finally {
-    clearTimeout(timeoutId);
+  const data = await postGeminiJson<AssistantActionPlan>("/api/gemini/assistant", payload);
+  if (!data?.reply) {
+    throw new Error("Empty response received from AI Assistant.");
   }
-
-  // Client-side fallback if server endpoint is temporarily unreachable
-  const text = (payload.message || "").toLowerCase().trim();
-  const ctx = payload.context;
-  const curr = ctx.currencySymbol || "₹";
-  const totals = ctx.totals || {};
-  const ledgers = Array.isArray(ctx.ledgers) ? ctx.ledgers : [];
-  const products = Array.isArray(ctx.products) ? ctx.products : [];
-
-  if (/cash.*balance|cash.*kitna|rokad/i.test(text)) {
-    return {
-      actionType: "ANSWER",
-      reply: `Aapka current Cash-in-Hand balance **${curr}${Number(totals.cashBalance || 0).toLocaleString('en-IN')}** hai.`
-    };
-  }
-  if (/bank.*balance|bank.*kitna/i.test(text)) {
-    return {
-      actionType: "ANSWER",
-      reply: `Aapka total Bank balance **${curr}${Number(totals.bankBalance || 0).toLocaleString('en-IN')}** hai.`
-    };
-  }
-  if (/sales.*kitn|bikri|total\s*sale/i.test(text)) {
-    return {
-      actionType: "ANSWER",
-      reply: `Current financial year me total Sales turnover **${curr}${Number(totals.salesTotal || 0).toLocaleString('en-IN')}** hai.`
-    };
-  }
-  if (/purchase.*kitn|kharidi|total\s*purchase/i.test(text)) {
-    return {
-      actionType: "ANSWER",
-      reply: `Total Purchases **${curr}${Number(totals.purchaseTotal || 0).toLocaleString('en-IN')}** recorded hain.`
-    };
-  }
-  if (/daybook|day\s*book/i.test(text)) {
-    return {
-      actionType: "NAVIGATE",
-      reply: "Daybook khola ja raha hai.",
-      navigationTarget: { route: "/reports?type=DAYBOOK", label: "Daybook" }
-    };
-  }
-  if (/profit|loss|p&l/i.test(text) && /kholo|open|dikhao|show|report/i.test(text)) {
-    return {
-      actionType: "NAVIGATE",
-      reply: "Profit & Loss Account report open ho rahi hai.",
-      navigationTarget: { route: "/reports?type=PL", label: "Profit & Loss" }
-    };
-  }
-  if (/profit|munafa|fayda/i.test(text)) {
-    return {
-      actionType: "ANSWER",
-      reply: `Aapka Gross Profit **${curr}${Number(totals.grossProfit || 0).toLocaleString('en-IN')}** aur Net Profit **${curr}${Number(totals.netProfit || 0).toLocaleString('en-IN')}** hai.`
-    };
-  }
-  if (/balance\s*sheet|bs/i.test(text)) {
-    return {
-      actionType: "NAVIGATE",
-      reply: "Balance Sheet report open ki ja rahi hai.",
-      navigationTarget: { route: "/reports?type=BS", label: "Balance Sheet" }
-    };
-  }
-  if (/\bgst\b|gstr/i.test(text)) {
-    return {
-      actionType: "NAVIGATE",
-      reply: "GST Reports open kiye ja rahe hain.",
-      navigationTarget: { route: "/reports?type=GST", label: "GST Reports" }
-    };
-  }
-  if (/scanner|scan|bill|statement|visiting\s*card/i.test(text)) {
-    const scannerType = /bank|statement/i.test(text)
-      ? "BANK_SCANNER"
-      : /visiting|gst/i.test(text)
-        ? "PARTY_SCANNER"
-        : /price|catalogue/i.test(text)
-          ? "INVENTORY_SCANNER"
-          : "BILL_SCANNER";
-    return {
-      actionType: "OPEN_SCANNER",
-      reply: "Scanner open kiya ja raha hai.",
-      scannerType
-    };
-  }
-
-  for (const l of ledgers) {
-    if (l.name && text.includes(l.name.toLowerCase())) {
-      return {
-        actionType: "ANSWER",
-        reply: `**${l.name}** (${l.group}) ka current balance **${l.balanceLabel || (curr + l.balance)}** hai.`
-      };
-    }
-  }
-
-  for (const p of products) {
-    if (p.name && text.includes(p.name.toLowerCase())) {
-      return {
-        actionType: "ANSWER",
-        reply: `**${p.name}** ka available stock **${p.stockQty} ${p.unit || 'Pcs'}** hai.`
-      };
-    }
-  }
-
-  const amtMatch = text.match(/(?:rs\.?|inr|₹|\bamt\b|\bamount\b)?\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
-  const detectedAmount = amtMatch ? Number(amtMatch[1].replace(/,/g, '')) : 0;
-  if (/\b(?:sale|sales)\b/i.test(text) && detectedAmount > 0) {
-    const matchedLedger = ledgers.find(l => l.name && text.includes(l.name.toLowerCase()));
-    const party = matchedLedger?.name || "Cash";
-    return {
-      actionType: "CREATE_VOUCHER",
-      reply: `Maine **${party}** ke liye **${curr}${detectedAmount.toLocaleString('en-IN')}** ki Sales entry ka draft taiyar kiya hai. Confirm kijiye:`,
-      voucherDraft: {
-        voucherType: "Sales",
-        partyName: party,
-        partyGroup: "Sundry Debtors",
-        withTax: true,
-        gstRate: ctx.defaultTaxRate || 18,
-        amount: detectedAmount,
-        date: ctx.todayDate,
-        narration: `Being sales invoice generated for ${party}`,
-        items: [{
-          productName: "General Goods/Services",
-          quantity: 1,
-          rate: detectedAmount,
-          unit: "Pcs",
-          gstRate: ctx.defaultTaxRate || 18,
-          discountPercent: 0
-        }]
-      }
-    };
-  }
-
-  return {
-    actionType: "ANSWER",
-    reply: `Namaste! Main aapka Accounting Assistant hoon. Aap pooch sakte hain:
-- *"Cash & Bank balance kitna hai?"*
-- *"Sales Rs 10,000 Ramesh Traders ko banao"*
-- *"Daybook ya Profit & Loss report kholo"*
-- *"Bank statement ya Bill scan karo"*`
-  };
+  return data;
 }

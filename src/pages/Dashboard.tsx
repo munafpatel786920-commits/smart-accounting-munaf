@@ -200,15 +200,29 @@ export default function Dashboard() {
     }
   };
 
+  const [aiError, setAiError] = useState<string | null>(null);
+
   const handleDashboardAiInsights = async () => {
     if (!activeCompany) return;
     setIsAiLoading(true);
+    setAiError(null);
+    setAiInsights(null);
+    setIsAiModalOpen(true);
     try {
-      const insights = await getFinancialInsights(financialSummary, activeCompany.name, 'DASHBOARD');
+      const insights = await getFinancialInsights(
+        {
+          ...financialSummary,
+          cashBalance: stats.cashInHand,
+          bankBalance: stats.bankBalance,
+        },
+        activeCompany.name,
+        'DASHBOARD'
+      );
       setAiInsights(insights);
-      setIsAiModalOpen(true);
     } catch (err: any) {
-      toast.error('Failed to generate AI insights: ' + (err?.message || 'Unknown error'));
+      const msg = err?.message || 'Unknown error';
+      setAiError(msg);
+      toast.error('Failed to generate AI insights: ' + msg);
     } finally {
       setIsAiLoading(false);
     }
@@ -1891,7 +1905,19 @@ export default function Dashboard() {
               </button>
             </div>
             <div className="p-6 overflow-y-auto flex-1 prose prose-sm max-w-none bg-slate-50">
-              {aiInsights ? (
+              {aiError ? (
+                <div className="bg-rose-50 border border-rose-200 text-rose-800 p-5 rounded-xl space-y-3">
+                  <div className="font-extrabold text-sm">Could not generate AI Financial Insights</div>
+                  <p className="text-xs leading-relaxed">{aiError}</p>
+                  <button
+                    type="button"
+                    onClick={handleDashboardAiInsights}
+                    className="px-4 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-bold cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : aiInsights ? (
                 <div className="markdown-body bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
                   <Markdown>{aiInsights}</Markdown>
                 </div>
