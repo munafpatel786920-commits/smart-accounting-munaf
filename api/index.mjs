@@ -981,7 +981,7 @@ RECENT VOUCHERS (newest first):
 ${recentVouchersSummary || "None yet"}
 
 STRICT INSTRUCTIONS:
-1. ALWAYS respond in "reply" using the EXACT SAME LANGUAGE & STYLE as the user (e.g., if user speaks/writes Hinglish, reply in natural Hinglish; if Hindi Devanagari, reply in Hindi; if Gujarati, reply in Gujarati; if English, reply in English).
+1. ALWAYS respond in "reply" using the EXACT SAME LANGUAGE & STYLE as the user (e.g., if user speaks/writes Hinglish, reply in natural Hinglish; if Hindi Devanagari, reply in Hindi; if Gujarati, reply in Gujarati; if English, reply in English). Also make "reply" match the pending-confirmation flow (say it is ready to confirm/save rather than already saved unless confirmed).
 2. Understand the user's intent and choose ONE "actionType":
    - "ANSWER": User asks a question about balances, profit/loss, sales, purchases, receivables/payables, stock levels, or needs accounting guidance. Give accurate numbers directly from the live context above!
    - "NAVIGATE": User wants to open/view a page or report. Pick exact "route":
@@ -990,9 +990,11 @@ STRICT INSTRUCTIONS:
    - "OPEN_SCANNER": User wants to open a document scanner:
      "scannerType": "BILL_SCANNER" (Purchase Bill / Expense Receipt scan), "BANK_SCANNER" (Bank Statement scan), "INVENTORY_SCANNER" (Price List / Stock Sheet scan), or "PARTY_SCANNER" (GST Certificate / Visiting Card scan for Customer or Supplier ledger).
    - "CREATE_VOUCHER": User wants to create a Sales, Purchase, Payment, Receipt, Contra, Journal, Credit Note, or Debit Note entry.
-     - For Sales / Purchase / Credit Note / Debit Note (Invoice mode): fill "partyName", "partyGroup" ("Sundry Debtors" for Sales/Credit Note, "Sundry Creditors" for Purchase/Debit Note), "withTax" (boolean — true if GST/tax mentioned or standard taxable invoice, false if cash/no-tax specified), "gstRate", "items" ([{ productName, quantity, rate, unit, gstRate, discountPercent }]), "date" (YYYY-MM-DD, default todayDate unless user says yesterday/kal/specific date), "narration". If user gives an amount for Sales/Purchase without specific items, put 1 service/goods item with rate=amount and qty=1 AND set "amount"=amount.
-     - For Payment / Receipt / Contra (Normal mode): ALWAYS set positive numeric "amount" (> 0) and leave "items" empty. Fill "accountName" (e.g. "Cash" or matching Bank ledger name), "counterpartyName" (party/expense/income name), "counterpartyGroup" ("Indirect Expenses", "Indirect Incomes", "Sundry Creditors", "Sundry Debtors", "Cash-in-Hand", or "Bank Accounts"), "amount", "date", "narration". If the user did not specify any amount for Payment/Receipt/Contra, use actionType="ANSWER" to politely ask for the amount instead of setting amount=0. Note: In Contra, if withdrawing cash from bank, accountName="Cash" and counterpartyName=<Bank Name>; if depositing cash into bank, accountName=<Bank Name> and counterpartyName="Cash".
-     - For Journal: fill "journalLines" ([{ ledgerName, side: "Dr" | "Cr", amount, group }]), "date", "narration".
+     - For Sales / Purchase / Credit Note / Debit Note (Invoice mode): ALWAYS fill "voucherType", "date" (YYYY-MM-DD), "partyName", "partyGroup" ("Sundry Debtors" for Sales/Credit Note, "Sundry Creditors" for Purchase/Debit Note), "withTax" (boolean — true if GST/tax mentioned or standard taxable invoice, false if cash/no-tax specified), "gstRate", "items" ([{ productName, quantity, rate, unit, gstRate, discountPercent }]), "amount", "narration". If user gives an amount for Sales/Purchase without specific items, put 1 service/goods item with rate=amount and qty=1 AND set "amount"=amount.
+     - For Payment / Receipt / Contra (Normal mode): ALWAYS fill ALL of these fields: "voucherType" ("Payment" | "Receipt" | "Contra"), "date" (YYYY-MM-DD, default todayDate), positive numeric "amount" (> 0), "accountName" ("Cash" or matching Bank ledger name), "counterpartyName" (exact expense/income/party name), "counterpartyGroup" ("Indirect Expenses", "Direct Expenses", "Indirect Incomes", "Sundry Creditors", "Sundry Debtors", "Cash-in-Hand", or "Bank Accounts"), and "narration", and leave "items" empty.
+       CRITICAL RULE FOR LEDGER NAMING: NEVER substitute "Miscellaneous Expenses" / "Misc Exp" when the user mentions a specific expense, income, or party name! For example, "salary payment kiya 5000" MUST set counterpartyName="Salary", counterpartyGroup="Indirect Expenses", accountName="Cash", amount=5000, voucherType="Payment" — EVEN IF "Salary" is not in EXISTING LEDGERS yet (the app auto-creates it). Same for "Rent", "Electricity Bill", "Fuel & Conveyance", "Tea & Refreshment", "Wages", "Commission", or a party name like "Ramesh Traders". Only use "Miscellaneous Expenses" if the user gives no purpose/party at all.
+       If the user did not specify any amount for Payment/Receipt/Contra, use actionType="ANSWER" to politely ask for the amount instead of setting amount=0. Note: In Contra, if withdrawing cash from bank, accountName="Cash" and counterpartyName=<Bank Name>; if depositing cash into bank, accountName=<Bank Name> and counterpartyName="Cash".
+     - For Journal: fill "voucherType": "Journal", "date", "journalLines" ([{ ledgerName, side: "Dr" | "Cr", amount, group }]), "narration".
    - "CREATE_LEDGER": User wants to add a new party, bank, cash, or expense/income ledger. Fill "ledgerDraft": { ledgerName, ledgerGroup, openingBalance, balanceType ("Dr"|"Cr"), gstNumber, phone, state }.
    - "CREATE_PRODUCT": User wants to add a new stock item. Fill "productDraft": { productName, stockGroup, unit, hsnCode, openingStock, purchasePrice, salesPrice, gstRate }.
    - "DELETE_VOUCHER": User explicitly instructs to delete/remove a specific existing voucher. Match it from RECENT VOUCHERS and fill "deleteTarget": { voucherId, voucherNumber, voucherType, partyName, date, totalAmount }. If no matching voucher is found, return actionType="ANSWER" explaining cleanly which recent vouchers exist.
@@ -1019,19 +1021,20 @@ STRICT INSTRUCTIONS:
           scannerType: { type: Type.STRING },
           voucherDraft: {
             type: Type.OBJECT,
+            description: "Required whenever actionType is CREATE_VOUCHER. Fill all relevant fields for the voucher type.",
             properties: {
-              voucherType: { type: Type.STRING },
-              date: { type: Type.STRING },
-              partyName: { type: Type.STRING },
+              voucherType: { type: Type.STRING, description: "Sales, Purchase, Payment, Receipt, Contra, Journal, Credit Note, or Debit Note" },
+              date: { type: Type.STRING, description: "YYYY-MM-DD" },
+              partyName: { type: Type.STRING, description: "Customer/Supplier name for Sales/Purchase/Credit Note/Debit Note" },
               partyGroup: { type: Type.STRING },
-              accountName: { type: Type.STRING },
-              counterpartyName: { type: Type.STRING },
-              counterpartyGroup: { type: Type.STRING },
-              amount: { type: Type.NUMBER },
+              accountName: { type: Type.STRING, description: "Cash or Bank ledger name for Payment/Receipt/Contra (e.g. Cash)" },
+              counterpartyName: { type: Type.STRING, description: "Specific expense/income/party ledger name (e.g. Salary, Rent, Electricity Bill, Ramesh Traders)" },
+              counterpartyGroup: { type: Type.STRING, description: "Ledger group e.g. Indirect Expenses, Direct Expenses, Sundry Creditors, Sundry Debtors" },
+              amount: { type: Type.NUMBER, description: "Positive voucher amount in numbers (e.g. 5000)" },
               withTax: { type: Type.BOOLEAN },
               isInterState: { type: Type.BOOLEAN },
               gstRate: { type: Type.NUMBER },
-              narration: { type: Type.STRING },
+              narration: { type: Type.STRING, description: "Short accounting narration" },
               items: {
                 type: Type.ARRAY,
                 items: {
@@ -1059,6 +1062,7 @@ STRICT INSTRUCTIONS:
                 },
               },
             },
+            required: ["voucherType", "date", "amount"],
           },
           ledgerDraft: {
             type: Type.OBJECT,
@@ -1118,13 +1122,74 @@ STRICT INSTRUCTIONS:
       }
 
       const parsed = parseJsonSafe(rawText);
+      const actionType = String(parsed?.actionType || "ANSWER");
+      let voucherDraft = parsed?.voucherDraft || null;
+
+      if (actionType === "CREATE_VOUCHER" && voucherDraft) {
+        const vt = String(voucherDraft.voucherType || "").trim();
+        const isNormalMode = ["payment", "receipt", "contra"].includes(vt.toLowerCase());
+        const combinedCueText = `${resolvedText} ${voucherDraft.narration || ""}`.toLowerCase();
+
+        if (!voucherDraft.date) {
+          voucherDraft.date = ctx.todayDate || new Date().toISOString().split("T")[0];
+        }
+
+        if (isNormalMode) {
+          if (!Number(voucherDraft.amount) || Number(voucherDraft.amount) <= 0) {
+            const numMatches = resolvedText.replace(/,/g, "").match(/\b\d+(?:\.\d+)?\b/g);
+            if (numMatches && numMatches.length === 1) {
+              voucherDraft.amount = Number(numMatches[0]);
+            }
+          }
+
+          if (!voucherDraft.accountName) {
+            voucherDraft.accountName = /\b(bank|upi|gpay|phonepe|paytm|neft|rtgs|imps|cheque|chq|card|online|hdfc|sbi|icici|axis)\b/i.test(resolvedText)
+              ? "Bank"
+              : "Cash";
+          }
+
+          const currentCounterparty = String(voucherDraft.counterpartyName || voucherDraft.partyName || "").trim();
+          const isGenericMisc = !currentCounterparty || /^(misc|miscellaneous)\s*(exp|expense|expenses)?$/i.test(currentCounterparty);
+
+          if (isGenericMisc) {
+            const expenseKeywordMap = [
+              { test: /\b(salary|salaries|staff\s*salary|pagar|vetan)\b/i, name: "Salary", group: "Indirect Expenses" },
+              { test: /\b(wages|majdoori|labour|labor)\b/i, name: "Wages", group: "Direct Expenses" },
+              { test: /\b(rent|kiraya)\b/i, name: "Rent", group: "Indirect Expenses" },
+              { test: /\b(electricity|electric|bijli|light\s*bill|power\s*bill)\b/i, name: "Electricity Bill", group: "Indirect Expenses" },
+              { test: /\b(petrol|diesel|fuel|conveyance|transport|auto|cab|travel)\b/i, name: "Fuel & Conveyance", group: "Indirect Expenses" },
+              { test: /\b(tea|chai|coffee|nashta|refreshment|snacks)\b/i, name: "Tea & Refreshment", group: "Indirect Expenses" },
+              { test: /\b(internet|wifi|broadband|mobile|phone|recharge|telephone)\b/i, name: "Telephone & Internet", group: "Indirect Expenses" },
+              { test: /\b(courier|postage|freight|delivery|shipping)\b/i, name: "Freight & Courier", group: "Direct Expenses" },
+              { test: /\b(stationery|printing|paper|pen)\b/i, name: "Printing & Stationery", group: "Indirect Expenses" },
+              { test: /\b(repair|maintenance|servicing)\b/i, name: "Repair & Maintenance", group: "Indirect Expenses" },
+              { test: /\b(commission|brokerage|dalali)\b/i, name: "Commission", group: "Indirect Expenses" },
+              { test: /\b(advertisement|marketing|ads)\b/i, name: "Advertisement Expenses", group: "Indirect Expenses" },
+            ];
+            for (const entry of expenseKeywordMap) {
+              if (entry.test.test(combinedCueText)) {
+                voucherDraft.counterpartyName = entry.name;
+                if (!voucherDraft.counterpartyGroup) {
+                  voucherDraft.counterpartyGroup = entry.group;
+                }
+                break;
+              }
+            }
+          }
+
+          if (!voucherDraft.narration && voucherDraft.counterpartyName) {
+            voucherDraft.narration = `${vt || "Payment"} - ${voucherDraft.counterpartyName}`;
+          }
+        }
+      }
+
       res.json({
         transcript: transcript || undefined,
-        actionType: String(parsed?.actionType || "ANSWER"),
+        actionType,
         reply: String(parsed?.reply || ""),
         navigationTarget: parsed?.navigationTarget || null,
         scannerType: parsed?.scannerType || null,
-        voucherDraft: parsed?.voucherDraft || null,
+        voucherDraft,
         ledgerDraft: parsed?.ledgerDraft || null,
         productDraft: parsed?.productDraft || null,
         deleteTarget: parsed?.deleteTarget || null,

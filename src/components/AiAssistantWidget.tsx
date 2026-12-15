@@ -805,20 +805,31 @@ export default function AiAssistantWidget() {
           return;
         }
 
-        const cashBankDefault =
-          ledgers.find(l => l.group === 'Cash-in-Hand')?.name ||
-          ledgers.find(l => ['Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group))?.name ||
-          'Cash';
+        const firstCashLedger = ledgers.find(l => l.group === 'Cash-in-Hand');
+        const firstBankLedger = ledgers.find(l => ['Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group));
+        const requestedAccount = (d.accountName || '').trim();
+        const wantsBank = /\b(bank|upi|gpay|phonepe|paytm|neft|rtgs|imps|cheque|chq|card|online)\b/i.test(requestedAccount);
+        const resolvedAccountInput =
+          requestedAccount && requestedAccount.toLowerCase() !== 'bank'
+            ? requestedAccount
+            : wantsBank
+              ? (firstBankLedger?.name || 'Bank Account')
+              : (firstCashLedger?.name || firstBankLedger?.name || 'Cash');
 
         const accountLedgerId = await resolveOrCreateLedger(
-          d.accountName || cashBankDefault,
-          (d.accountName || '').toLowerCase().includes('bank') ? 'Bank Accounts' : 'Cash-in-Hand'
+          resolvedAccountInput,
+          wantsBank || resolvedAccountInput.toLowerCase().includes('bank') ? 'Bank Accounts' : 'Cash-in-Hand'
         );
         const counterpartyDefaultGroup =
           d.counterpartyGroup ||
           (vType === 'Receipt' ? 'Sundry Debtors' : vType === 'Contra' ? 'Bank Accounts' : 'Indirect Expenses');
+        const resolvedCounterpartyName =
+          (d.counterpartyName || '').trim() ||
+          (d.partyName || '').trim() ||
+          (d.items?.[0]?.productName || '').trim() ||
+          (vType === 'Receipt' ? 'Customer Receipt' : 'Miscellaneous Expenses');
         const counterpartyLedgerId = await resolveOrCreateLedger(
-          d.counterpartyName || d.partyName || (vType === 'Receipt' ? 'Customer Receipt' : 'Miscellaneous Expenses'),
+          resolvedCounterpartyName,
           counterpartyDefaultGroup
         );
 
@@ -967,17 +978,64 @@ export default function AiAssistantWidget() {
                 ))}
               </div>
             ) : (
-              <div className="space-y-1 text-[11px]">
-                <div>
-                  <span className="font-semibold">Account:</span>{' '}
-                  {plan.voucherDraft.accountName || 'Cash'}
+              <div className="space-y-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold shrink-0">Account:</span>
+                  {!isDone && !isCancelled ? (
+                    <input
+                      type="text"
+                      value={plan.voucherDraft.accountName ?? 'Cash'}
+                      onChange={(e) => {
+                        updateMessageStatus(msg.id, {
+                          actionStatus: 'PENDING',
+                          actionNote: undefined,
+                          plan: {
+                            ...plan,
+                            voucherDraft: {
+                              ...plan.voucherDraft!,
+                              accountName: e.target.value
+                            }
+                          }
+                        });
+                      }}
+                      className="flex-1 max-w-[190px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                    />
+                  ) : (
+                    <span className="font-semibold text-[#0f2942]">
+                      {plan.voucherDraft.accountName || 'Cash'}
+                    </span>
+                  )}
                 </div>
-                <div>
-                  <span className="font-semibold">Particulars:</span>{' '}
-                  {plan.voucherDraft.counterpartyName || plan.voucherDraft.partyName || plan.voucherDraft.items?.[0]?.productName || 'General'}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold shrink-0">Particulars:</span>
+                  {!isDone && !isCancelled ? (
+                    <input
+                      type="text"
+                      value={plan.voucherDraft.counterpartyName ?? plan.voucherDraft.partyName ?? plan.voucherDraft.items?.[0]?.productName ?? ''}
+                      placeholder="Ledger / Party Name"
+                      onChange={(e) => {
+                        updateMessageStatus(msg.id, {
+                          actionStatus: 'PENDING',
+                          actionNote: undefined,
+                          plan: {
+                            ...plan,
+                            voucherDraft: {
+                              ...plan.voucherDraft!,
+                              counterpartyName: e.target.value
+                            }
+                          }
+                        });
+                      }}
+                      className="flex-1 max-w-[190px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                    />
+                  ) : (
+                    <span className="font-semibold text-[#0f2942]">
+                      {plan.voucherDraft.counterpartyName || plan.voucherDraft.partyName || plan.voucherDraft.items?.[0]?.productName || 'General'}
+                    </span>
+                  )}
                 </div>
-                <div className="flex items-center gap-2 pt-0.5">
-                  <span className="font-semibold">Amount ({currencySymbol}):</span>
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="font-semibold shrink-0">Amount ({currencySymbol}):</span>
                   {!isDone && !isCancelled ? (
                     <input
                       type="number"
@@ -1003,7 +1061,7 @@ export default function AiAssistantWidget() {
                           }
                         });
                       }}
-                      className="w-28 px-2 py-0.5 border border-slate-300 rounded font-mono font-bold text-[#0f2942] bg-white text-xs"
+                      className="w-28 px-2 py-0.5 border border-slate-300 rounded font-mono font-bold text-[#0f2942] bg-white text-xs text-right"
                     />
                   ) : (
                     <span className="font-mono font-bold text-[#0f2942]">
