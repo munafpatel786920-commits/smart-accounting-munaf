@@ -14,10 +14,17 @@ async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: numbe
     const contentType = (response.headers.get("content-type") || "").toLowerCase();
     if (!contentType.includes("application/json")) {
       if (response.status === 404) {
-        throw new Error("AI backend endpoint not found (404). Make sure the full-stack server is deployed with node server.ts.");
+        throw new Error(
+          "AI backend endpoint not found (404). Make sure the deployment includes the /api serverless routes or node server.ts."
+        );
+      }
+      if (response.status === 413) {
+        throw new Error(
+          "Uploaded file is too large for the server (max ~3 MB PDF). Please upload a smaller PDF or compressed photo."
+        );
       }
       throw new Error(
-        `AI server returned an unexpected response (${response.status}). Please refresh the page or check Settings > Secrets.`
+        `AI server returned an unexpected response (${response.status}). Please refresh or check GEMINI_API_KEY in Environment Variables.`
       );
     }
 
@@ -34,6 +41,83 @@ async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: numbe
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Failed to read selected file."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function compressImageFile(file: File, maxDimension = 1800, quality = 0.84): Promise<{ dataUrl: string; mimeType: string } | null> {
+  if (typeof document === "undefined" || typeof Image === "undefined") return null;
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Failed to decode image."));
+      el.src = objectUrl;
+    });
+
+    const scale = Math.min(1, maxDimension / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const outMime = "image/jpeg";
+    const dataUrl = canvas.toDataURL(outMime, quality);
+    return { dataUrl, mimeType: outMime };
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function prepareFileForAiUpload(
+  file: File,
+  fallbackMime: string
+): Promise<{ dataUrl: string; base64: string; mimeType: string }> {
+  const lower = file.name.toLowerCase();
+  const isImage = file.type.startsWith("image/") || /\.(jpe?g|png|webp|bmp)$/i.test(lower);
+
+  if (isImage && file.size > 1.5 * 1024 * 1024) {
+    const compressed = await compressImageFile(file, 1800, 0.84);
+    if (compressed) {
+      const commaIdx = compressed.dataUrl.indexOf(",");
+      const base64 = commaIdx >= 0 ? compressed.dataUrl.slice(commaIdx + 1) : compressed.dataUrl;
+      if (base64.length <= 3.9 * 1024 * 1024) {
+        return { dataUrl: compressed.dataUrl, base64, mimeType: compressed.mimeType };
+      }
+      const tighter = await compressImageFile(file, 1400, 0.72);
+      if (tighter) {
+        const idx2 = tighter.dataUrl.indexOf(",");
+        return {
+          dataUrl: tighter.dataUrl,
+          base64: idx2 >= 0 ? tighter.dataUrl.slice(idx2 + 1) : tighter.dataUrl,
+          mimeType: tighter.mimeType,
+        };
+      }
+    }
+  }
+
+  const dataUrl = await readBlobAsDataUrl(file);
+  const commaIdx = dataUrl.indexOf(",");
+  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  return {
+    dataUrl,
+    base64,
+    mimeType: file.type || fallbackMime,
+  };
 }
 
 export async function getFinancialInsights(financialData: any, companyName: string, reportType: string): Promise<string> {

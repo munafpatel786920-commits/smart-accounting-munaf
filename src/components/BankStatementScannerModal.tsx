@@ -4,7 +4,7 @@ import { db, auth } from '../firebase';
 import { Ledger, Voucher } from '../types';
 import { updateBalances } from '../lib/voucherUtils';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
-import { parseBankStatement, ParsedBankTransaction } from '../services/geminiService';
+import { parseBankStatement, ParsedBankTransaction, prepareFileForAiUpload } from '../services/geminiService';
 import { formatCurrency as formatCurrencyUtil } from '../lib/utils';
 import { TALLY_GROUPS } from '../constants';
 import { toast } from 'sonner';
@@ -453,22 +453,12 @@ export default function BankStatementScannerModal({
         throw new Error('File is too large (max 18 MB). Please upload a smaller PDF or photo.');
       }
 
-      const base64Data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const result = String(reader.result || '');
-          const commaIdx = result.indexOf(',');
-          resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
-        };
-        reader.onerror = () => reject(new Error('Failed to read selected file'));
-        reader.readAsDataURL(file);
-      });
-
-      const resolvedMime = file.type || (isPdf ? 'application/pdf' : lowerName.endsWith('.png') ? 'image/png' : lowerName.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+      const fallbackMime = isPdf ? 'application/pdf' : lowerName.endsWith('.png') ? 'image/png' : lowerName.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+      const prepared = await prepareFileForAiUpload(file, fallbackMime);
 
       const aiResult = await parseBankStatement({
-        fileBase64: base64Data,
-        mimeType: resolvedMime,
+        fileBase64: prepared.base64,
+        mimeType: prepared.mimeType,
         fileName: file.name,
         bankName: targetBankName,
         ledgers: compactLedgers

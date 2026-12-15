@@ -4,7 +4,7 @@ import { db, auth } from '../firebase';
 import { Ledger } from '../types';
 import { TALLY_GROUPS, getGroupCategory } from '../constants';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
-import { parsePartyCard, ParsedPartyCardResponse } from '../services/geminiService';
+import { parsePartyCard, ParsedPartyCardResponse, prepareFileForAiUpload } from '../services/geminiService';
 import { toast } from 'sonner';
 import {
   X,
@@ -224,20 +224,12 @@ export default function PartyCardScannerModal({
     setPreviewIsPdf(isPdf);
 
     try {
-      const dataUrl: string = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Failed to read file'));
-        reader.readAsDataURL(file);
-      });
-
-      setPreviewDataUrl(dataUrl);
-      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-      const mimeType = isPdf ? 'application/pdf' : (file.type || 'image/jpeg');
+      const prepared = await prepareFileForAiUpload(file, isPdf ? 'application/pdf' : 'image/jpeg');
+      setPreviewDataUrl(prepared.dataUrl);
 
       const parsed = await parsePartyCard({
-        fileBase64: base64,
-        mimeType,
+        fileBase64: prepared.base64,
+        mimeType: prepared.mimeType,
         fileName: file.name,
         existingLedgers: ledgers.map(l => ({ name: l.name, gstNumber: l.gstNumber }))
       });

@@ -3,7 +3,7 @@ import { addDoc, collection, doc, updateDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { Product, UnitMaster } from '../types';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
-import { parsePriceList, ParsedPriceListItem } from '../services/geminiService';
+import { parsePriceList, ParsedPriceListItem, prepareFileForAiUpload } from '../services/geminiService';
 import { formatCurrency as formatCurrencyUtil } from '../lib/utils';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
@@ -306,24 +306,13 @@ export default function InventoryScannerModal({
         throw new Error('File exceeds 18 MB limit. Please upload a smaller PDF or image.');
       }
 
-      const base64Data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const result = String(reader.result || '');
-          const commaIdx = result.indexOf(',');
-          resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
-        };
-        reader.onerror = () => reject(new Error('Failed to read file.'));
-        reader.readAsDataURL(file);
-      });
-
-      const resolvedMime =
-        file.type ||
-        (isPdf ? 'application/pdf' : lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+      const fallbackMime =
+        isPdf ? 'application/pdf' : lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+      const prepared = await prepareFileForAiUpload(file, fallbackMime);
 
       const aiRes = await parsePriceList({
-        fileBase64: base64Data,
-        mimeType: resolvedMime,
+        fileBase64: prepared.base64,
+        mimeType: prepared.mimeType,
         fileName: file.name,
         defaultTaxRate,
         existingStockGroups: existingGroupNames,

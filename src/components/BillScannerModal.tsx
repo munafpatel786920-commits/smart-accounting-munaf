@@ -4,7 +4,7 @@ import { db, auth } from '../firebase';
 import { Godown, Ledger, Product, Voucher } from '../types';
 import { syncLocalProductStocks, updateBalances } from '../lib/voucherUtils';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
-import { parsePurchaseBill, ParsedPurchaseBillResponse } from '../services/geminiService';
+import { parsePurchaseBill, ParsedPurchaseBillResponse, prepareFileForAiUpload } from '../services/geminiService';
 import { formatCurrency as formatCurrencyUtil } from '../lib/utils';
 import { toast } from 'sonner';
 import {
@@ -302,25 +302,16 @@ export default function BillScannerModal({
         throw new Error('File size exceeds 18 MB limit. Please upload a smaller image or PDF.');
       }
 
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Failed to read selected file.'));
-        reader.readAsDataURL(file);
-      });
+      const fallbackMime =
+        isPdf ? 'application/pdf' : lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+      const prepared = await prepareFileForAiUpload(file, fallbackMime);
 
       setPreviewIsPdf(isPdf);
-      setPreviewDataUrl(isImage ? dataUrl : null);
-
-      const commaIdx = dataUrl.indexOf(',');
-      const base64Data = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
-      const mimeType =
-        file.type ||
-        (isPdf ? 'application/pdf' : lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+      setPreviewDataUrl(isImage ? prepared.dataUrl : null);
 
       const result = await parsePurchaseBill({
-        fileBase64: base64Data,
-        mimeType,
+        fileBase64: prepared.base64,
+        mimeType: prepared.mimeType,
         fileName: file.name,
         companyState,
         defaultTaxRate,
