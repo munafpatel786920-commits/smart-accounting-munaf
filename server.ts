@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
-import { mountApiRoutes, mountApiErrorHandler } from "./api/index.ts";
+import { mountApiRoutes, mountApiErrorHandler } from "./api/index.mjs";
 
 dotenv.config();
 

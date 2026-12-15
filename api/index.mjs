@@ -1,32 +1,23 @@
-import express, { type Request, type Response, type NextFunction } from "express";
+import express from "express";
 import { GoogleGenAI, Type } from "@google/genai";
-import dotenv from "dotenv";
-import { initializeApp as initAdminApp, getApps as getAdminApps } from "firebase-admin/app";
-import { getAuth as getAdminAuth } from "firebase-admin/auth";
 
-dotenv.config();
-
-export const config = {
-  maxDuration: 60,
-};
-
-function parseJsonSafe(rawText: string) {
-  const cleaned = rawText
+function parseJsonSafe(rawText) {
+  const cleaned = String(rawText || "")
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
   return JSON.parse(cleaned);
 }
 
-function getConfiguredApiKey(): string {
+function getConfiguredApiKey() {
   const raw = (process.env.GEMINI_API_KEY || process.env.API_KEY || "").trim();
   if (!raw || raw === "MY_GEMINI_API_KEY") return "";
   return raw;
 }
 
 let cachedKey = "";
-let cachedAi: GoogleGenAI | null = null;
-let cachedAudioAi: GoogleGenAI | null = null;
+let cachedAi = null;
+let cachedAudioAi = null;
 
 function getAiClients() {
   const apiKey = getConfiguredApiKey();
@@ -56,7 +47,7 @@ function getAiClients() {
   return { apiKey, ai: cachedAi, audioAi: cachedAudioAi };
 }
 
-function mapGeminiError(error: any, fallbackMsg = "Gemini AI request failed.") {
+function mapGeminiError(error, fallbackMsg = "Gemini AI request failed.") {
   const statusNum = Number(error?.status || error?.code || 0);
   const msg = String(error?.message || error || "");
   if (error?.code === "API_KEY_MISSING") {
@@ -122,16 +113,10 @@ function mapGeminiError(error: any, fallbackMsg = "Gemini AI request failed.") {
   };
 }
 
-async function generateWithFallback(params: {
-  contents: any;
-  models?: string[];
-  config?: any;
-  attemptsPerModel?: number;
-  timeoutMs?: number;
-}) {
+async function generateWithFallback(params) {
   const { ai } = getAiClients();
   if (!ai) {
-    const err: any = new Error("GEMINI_API_KEY is missing.");
+    const err = new Error("GEMINI_API_KEY is missing.");
     err.code = "API_KEY_MISSING";
     throw err;
   }
@@ -141,7 +126,7 @@ async function generateWithFallback(params: {
   ];
   const timeoutMs = params.timeoutMs || 15000;
   const attempts = params.attemptsPerModel || 2;
-  let lastErr: any;
+  let lastErr;
   for (let attempt = 0; attempt < attempts; attempt++) {
     for (const model of candidateModels) {
       try {
@@ -151,14 +136,14 @@ async function generateWithFallback(params: {
             contents: params.contents,
             config: params.config,
           }),
-          new Promise<never>((_, reject) =>
+          new Promise((_, reject) =>
             setTimeout(() => reject(new Error(`Timeout after ${timeoutMs}ms on ${model}`)), timeoutMs)
           ),
         ]);
         if (response && response.text) {
           return response;
         }
-      } catch (err: any) {
+      } catch (err) {
         lastErr = err;
         const mapped = mapGeminiError(err);
         console.warn(`Model ${model} round ${attempt + 1} failed: ${mapped.code} - ${err?.message || err}`);
@@ -174,7 +159,7 @@ async function generateWithFallback(params: {
   throw lastErr || new Error("No response returned from Gemini.");
 }
 
-const GST_STATE_CODES: Record<string, string> = {
+const GST_STATE_CODES = {
   "01": "Jammu and Kashmir",
   "02": "Himachal Pradesh",
   "03": "Punjab",
@@ -214,7 +199,7 @@ const GST_STATE_CODES: Record<string, string> = {
   "38": "Ladakh",
 };
 
-export function mountApiRoutes(app: express.Express) {
+export function mountApiRoutes(app) {
   app.get("/api/gemini/health", (_req, res) => {
     const apiKey = getConfiguredApiKey();
     res.json({
@@ -276,7 +261,7 @@ Keep the response professional, concise, and formatted in clean Markdown with cl
       });
 
       res.json({ text: response.text });
-    } catch (error: any) {
+    } catch (error) {
       console.error("Gemini Insights API error:", error);
       const mapped = mapGeminiError(error, "Failed to generate AI financial insights.");
       res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
@@ -316,7 +301,7 @@ Format the response as a JSON object: { "variations": ["...", "...", "..."] }`;
       });
 
       res.json(parseJsonSafe(response.text || "{}"));
-    } catch (error: any) {
+    } catch (error) {
       console.error("Gemini Narration API error:", error);
       const mapped = mapGeminiError(error, "Failed to generate narration suggestions.");
       res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
@@ -343,7 +328,7 @@ Format the response as a JSON object: { "variations": ["...", "...", "..."] }`;
         Array.isArray(ledgers) && ledgers.length > 0
           ? ledgers
               .slice(0, 120)
-              .map((l: any) => `${l.name} (${l.group})`)
+              .map((l) => `${l.name} (${l.group})`)
               .join(", ")
           : "Cash, Bank Charges, Salary, Rent, Electricity Bill, Interest Received";
 
@@ -362,7 +347,7 @@ STRICT EXTRACTION RULES:
 6. For "suggestedCounterparty", infer the clean accounting party or ledger name. Match against these existing company ledgers whenever relevant: [${ledgerHints}]. If no match, extract a clean name (e.g. "Bank Charges", "Interest Received", "Cash", or the vendor/customer name extracted from UPI/NEFT narration).
 7. Pick "suggestedGroup" from: "Indirect Expenses", "Indirect Incomes", "Sundry Creditors", "Sundry Debtors", "Cash-in-Hand", "Bank Accounts", "Duties & Taxes", or "Loans (Liability)".`;
 
-      const contentsPayload: any =
+      const contentsPayload =
         fileBase64 && mimeType
           ? [{ inlineData: { data: fileBase64, mimeType } }, { text: prompt }]
           : `${prompt}\n\nBANK STATEMENT TEXT / ROWS:\n${String(textContent).slice(0, 150000)}`;
@@ -416,7 +401,7 @@ STRICT EXTRACTION RULES:
       const rows = Array.isArray(parsed?.transactions) ? parsed.transactions : [];
 
       const sanitized = rows
-        .map((row: any) => {
+        .map((row) => {
           const w = Math.max(0, Number(row.withdrawal) || 0);
           const d = Math.max(0, Number(row.deposit) || 0);
           const vType =
@@ -433,7 +418,7 @@ STRICT EXTRACTION RULES:
             referenceNo: String(row.referenceNo || "").trim(),
             withdrawal: Number(w.toFixed(2)),
             deposit: Number(d.toFixed(2)),
-            suggestedVoucherType: vType as "Payment" | "Receipt" | "Contra",
+            suggestedVoucherType: vType,
             suggestedCounterparty:
               String(row.suggestedCounterparty || "").trim() ||
               (vType === "Contra" ? "Cash" : vType === "Receipt" ? "Customer Receipt" : "Misc Expenses"),
@@ -441,14 +426,14 @@ STRICT EXTRACTION RULES:
               String(row.suggestedGroup || "").trim() || (vType === "Receipt" ? "Sundry Debtors" : "Indirect Expenses"),
           };
         })
-        .filter((row: any) => (row.withdrawal > 0 || row.deposit > 0) && row.date);
+        .filter((row) => (row.withdrawal > 0 || row.deposit > 0) && row.date);
 
       res.json({
         bankName: String(parsed?.bankName || ""),
         accountNumberHint: String(parsed?.accountNumberHint || ""),
         transactions: sanitized,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error("Bank Statement Scan Error:", error);
       const mapped = mapGeminiError(error, "Failed to scan bank statement.");
       res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
@@ -477,7 +462,7 @@ STRICT EXTRACTION RULES:
         Array.isArray(ledgers) && ledgers.length > 0
           ? ledgers
               .slice(0, 100)
-              .map((l: any) => `${l.name}${l.gstNumber ? ` [GSTIN:${l.gstNumber}]` : ""} (${l.group})`)
+              .map((l) => `${l.name}${l.gstNumber ? ` [GSTIN:${l.gstNumber}]` : ""} (${l.group})`)
               .join(", ")
           : "Cash, Sundry Creditors, Office Expenses";
 
@@ -485,7 +470,7 @@ STRICT EXTRACTION RULES:
         Array.isArray(products) && products.length > 0
           ? products
               .slice(0, 100)
-              .map((p: any) => `${p.name}${p.hsnCode ? ` [HSN:${p.hsnCode}]` : ""} (${p.unit || "Pcs"}, ${p.gstRate || 0}% GST)`)
+              .map((p) => `${p.name}${p.hsnCode ? ` [HSN:${p.hsnCode}]` : ""} (${p.unit || "Pcs"}, ${p.gstRate || 0}% GST)`)
               .join(", ")
           : "";
 
@@ -577,7 +562,7 @@ STRICT EXTRACTION RULES:
       const parsed = parseJsonSafe(rawText);
       const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
       const sanitizedItems = rawItems
-        .map((it: any) => {
+        .map((it) => {
           const qty = Math.max(0.001, Number(it.quantity) || 1);
           const rate = Math.max(0, Number(it.rate) || 0);
           const disc = Math.min(100, Math.max(0, Number(it.discountPercent) || 0));
@@ -594,12 +579,12 @@ STRICT EXTRACTION RULES:
             gstRate: Math.max(0, Number(it.gstRate) || 0),
           };
         })
-        .filter((it: any) => it.taxableAmount > 0 || it.rate > 0);
+        .filter((it) => it.taxableAmount > 0 || it.rate > 0);
 
       const cgst = Math.max(0, Number(parsed?.cgstAmount) || 0);
       const sgst = Math.max(0, Number(parsed?.sgstAmount) || 0);
       const igst = Math.max(0, Number(parsed?.igstAmount) || 0);
-      const itemsSum = sanitizedItems.reduce((s: number, it: any) => s + it.taxableAmount, 0);
+      const itemsSum = sanitizedItems.reduce((s, it) => s + it.taxableAmount, 0);
       const taxableSubtotal = Math.max(0, Number(parsed?.taxableSubtotal) || itemsSum);
       const grandTotal = Math.max(0, Number(parsed?.grandTotal) || taxableSubtotal + cgst + sgst + igst);
 
@@ -634,7 +619,7 @@ STRICT EXTRACTION RULES:
         narration: String(parsed?.narration || "").trim(),
         items: sanitizedItems,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error("Purchase Bill Scan Error:", error);
       const mapped = mapGeminiError(error, "Failed to scan purchase bill or receipt.");
       res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
@@ -663,7 +648,7 @@ STRICT EXTRACTION RULES:
         Array.isArray(existingLedgers) && existingLedgers.length > 0
           ? existingLedgers
               .slice(0, 80)
-              .map((l: any) => `${l.name}${l.gstNumber ? ` [GSTIN:${l.gstNumber}]` : ""}`)
+              .map((l) => `${l.name}${l.gstNumber ? ` [GSTIN:${l.gstNumber}]` : ""}`)
               .join(", ")
           : "";
 
@@ -767,7 +752,7 @@ STRICT EXTRACTION RULES:
         state,
         pincode: String(parsed?.pincode || "").replace(/\D/g, "").slice(0, 6),
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error("Party Card Scan Error:", error);
       const mapped = mapGeminiError(error, "Failed to scan GST certificate or visiting card.");
       res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
@@ -826,7 +811,7 @@ STRICT EXTRACTION RULES:
 8. "salesPrice": MRP / Selling / Retail / Sales Rate (>= 0, else 0). If only one rate column exists on a price list, put it in "salesPrice" (and leave "purchasePrice" as 0 unless labeled cost/purchase).
 9. "gstRate": Tax/GST percentage (e.g., 0, 5, 12, 18, 28). Default to ${Number(defaultTaxRate) || 18} if unspecified.`;
 
-      const contentsPayload: any =
+      const contentsPayload =
         fileBase64 && mimeType
           ? [{ inlineData: { data: fileBase64, mimeType } }, { text: prompt }]
           : `${prompt}\n\nINVENTORY / PRICE LIST TEXT:\n${String(textContent).slice(0, 150000)}`;
@@ -870,7 +855,7 @@ STRICT EXTRACTION RULES:
       const parsed = parseJsonSafe(rawText);
       const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
       const sanitized = rawItems
-        .map((it: any) => ({
+        .map((it) => ({
           name: String(it.name || "").trim(),
           stockGroup: String(it.stockGroup || "").trim() || "Primary",
           hsnCode: String(it.hsnCode || "").trim(),
@@ -880,13 +865,13 @@ STRICT EXTRACTION RULES:
           salesPrice: Number(Math.max(0, Number(it.salesPrice) || 0).toFixed(2)),
           gstRate: Math.min(100, Math.max(0, Number(it.gstRate) || 0)),
         }))
-        .filter((it: any) => it.name.length > 0);
+        .filter((it) => it.name.length > 0);
 
       res.json({
         sourceTitle: String(parsed?.sourceTitle || ""),
         items: sanitized,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error("Price List Scan Error:", error);
       const mapped = mapGeminiError(error, "Failed to scan price list or inventory sheet.");
       res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
@@ -930,7 +915,7 @@ STRICT EXTRACTION RULES:
           if (!resolvedText) {
             resolvedText = transcript;
           }
-        } catch (audioErr: any) {
+        } catch (audioErr) {
           const mappedAudioErr = mapGeminiError(audioErr);
           if (mappedAudioErr.code === "API_KEY_INVALID" || mappedAudioErr.code === "PERMISSION_DENIED") {
             throw audioErr;
@@ -959,25 +944,25 @@ STRICT EXTRACTION RULES:
       }
 
       const ledgersSummary = Array.isArray(ctx.ledgers)
-        ? ctx.ledgers.slice(0, 120).map((l: any) => `${l.name} (${l.group}, Bal:${l.balanceLabel || l.balance})`).join("; ")
+        ? ctx.ledgers.slice(0, 120).map((l) => `${l.name} (${l.group}, Bal:${l.balanceLabel || l.balance})`).join("; ")
         : "";
       const productsSummary = Array.isArray(ctx.products)
         ? ctx.products
             .slice(0, 120)
-            .map((p: any) => `${p.name} (Stock:${p.stockQty} ${p.unit}, Buy:${p.purchasePrice}, Sell:${p.salesPrice}, GST:${p.gstRate}%)`)
+            .map((p) => `${p.name} (Stock:${p.stockQty} ${p.unit}, Buy:${p.purchasePrice}, Sell:${p.salesPrice}, GST:${p.gstRate}%)`)
             .join("; ")
         : "";
       const recentVouchersSummary = Array.isArray(ctx.recentVouchers)
         ? ctx.recentVouchers
             .slice(0, 60)
-            .map((v: any) => `[id:${v.id}] #${v.voucherNumber} ${v.type} ${v.date} ${v.partyName} Amt:${v.totalAmount}`)
+            .map((v) => `[id:${v.id}] #${v.voucherNumber} ${v.type} ${v.date} ${v.partyName} Amt:${v.totalAmount}`)
             .join("; ")
         : "";
       const historyStr =
         Array.isArray(history) && history.length > 0
           ? history
               .slice(-6)
-              .map((h: any) => `${h.role === "user" ? "User" : "Assistant"}: ${h.text}`)
+              .map((h) => `${h.role === "user" ? "User" : "Assistant"}: ${h.text}`)
               .join("\n")
           : "";
 
@@ -1144,7 +1129,7 @@ STRICT INSTRUCTIONS:
         productDraft: parsed?.productDraft || null,
         deleteTarget: parsed?.deleteTarget || null,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error("AI Assistant API error:", error);
       const mapped = mapGeminiError(error, "AI Assistant could not process your request.");
       res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
@@ -1158,6 +1143,9 @@ STRICT INSTRUCTIONS:
         return res.status(400).json({ error: "Missing user UID or email" });
       }
 
+      const { initializeApp: initAdminApp, getApps: getAdminApps } = await import("firebase-admin/app");
+      const { getAuth: getAdminAuth } = await import("firebase-admin/auth");
+
       if (getAdminApps().length === 0) {
         initAdminApp({
           projectId: "apt-memento-485612-d6",
@@ -1170,8 +1158,8 @@ STRICT INSTRUCTIONS:
         try {
           await authAdmin.deleteUser(uid);
           console.log(`Successfully deleted user UID: ${uid} from Auth`);
-        } catch (authError: any) {
-          console.warn(`Auth delete failed for UID ${uid}, trying email:`, authError.message);
+        } catch (authError) {
+          console.warn(`Auth delete failed for UID ${uid}, trying email:`, authError?.message || authError);
           if (email) {
             const userRecord = await authAdmin.getUserByEmail(email);
             await authAdmin.deleteUser(userRecord.uid);
@@ -1187,19 +1175,19 @@ STRICT INSTRUCTIONS:
       }
 
       res.json({ success: true, message: "User deleted from Firebase Auth successfully." });
-    } catch (error: any) {
+    } catch (error) {
       console.error("Error in delete-user endpoint:", error);
-      res.status(500).json({ error: error.message || "Failed to delete user from Auth" });
+      res.status(500).json({ error: error?.message || "Failed to delete user from Auth" });
     }
   });
 }
 
-export function mountApiErrorHandler(app: express.Express) {
+export function mountApiErrorHandler(app) {
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "API endpoint not found.", code: "API_NOT_FOUND" });
   });
 
-  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+  app.use((err, req, res, next) => {
     if (!req.path.startsWith("/api")) {
       return next(err);
     }
