@@ -1,9 +1,31 @@
 export async function getFinancialInsights(financialData: any, companyName: string, reportType: string): Promise<string> {
+  const d = financialData || {};
+  const compactData = {
+    openingStockValue: Number(d.openingStockValue || 0),
+    closingStockValue: Number(d.closingStockValue || 0),
+    purchaseTotal: Number(d.purchaseTotal || 0),
+    directExpTotal: Number(d.directExpTotal || 0),
+    salesTotal: Number(d.salesTotal || 0),
+    directIncTotal: Number(d.directIncTotal || 0),
+    grossProfit: Number(d.grossProfit || 0),
+    indirectExpTotal: Number(d.indirectExpTotal || 0),
+    indirectIncTotal: Number(d.indirectIncTotal || 0),
+    currentNetProfit: Number(d.currentNetProfit || 0),
+    netProfit: Number(d.netProfit || 0),
+    totalIncome: Number(d.totalIncome || 0),
+    totalExpenses: Number(d.totalExpenses || 0),
+    cashBalance: Number(d.cashBalance || 0),
+    bankBalance: Number(d.bankBalance || 0),
+  };
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 20000);
   try {
     const response = await fetch("/api/gemini/insights", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ financialData, companyName, reportType }),
+      body: JSON.stringify({ financialData: compactData, companyName, reportType }),
+      signal: controller.signal,
     });
 
     if (response.ok) {
@@ -14,14 +36,15 @@ export async function getFinancialInsights(financialData: any, companyName: stri
     }
   } catch (error) {
     console.warn("Server insights fetch notice, using client financial synthesis:", error);
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   // Resilient client-side synthesis fallback if server endpoint is temporarily unreachable
-  const d = financialData || {};
   const comp = companyName || "Company";
   const rep = reportType || "FINANCIAL";
-  const sales = Number(d.salesTotal || 0);
-  const purchase = Number(d.purchaseTotal || 0);
+  const sales = compactData.salesTotal;
+  const purchase = compactData.purchaseTotal;
   const gp = Number(d.grossProfit || (sales - purchase));
   const np = Number(d.netProfit || d.currentNetProfit || gp);
   const stock = Number(d.closingStockValue || 0);
@@ -328,11 +351,14 @@ export async function askAccountingAssistant(payload: {
     recentVouchers: { id: string; voucherNumber: string; type: string; date: string; partyName: string; totalAmount: number }[];
   };
 }): Promise<AssistantActionPlan> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 20000);
   try {
     const response = await fetch("/api/gemini/assistant", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
 
     const data = await response.json().catch(() => ({}));
@@ -341,6 +367,8 @@ export async function askAccountingAssistant(payload: {
     }
   } catch (err) {
     console.warn("Server assistant fetch notice, using client fallback engine:", err);
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   // Client-side fallback if server endpoint is temporarily unreachable
@@ -348,6 +376,8 @@ export async function askAccountingAssistant(payload: {
   const ctx = payload.context;
   const curr = ctx.currencySymbol || "₹";
   const totals = ctx.totals || {};
+  const ledgers = Array.isArray(ctx.ledgers) ? ctx.ledgers : [];
+  const products = Array.isArray(ctx.products) ? ctx.products : [];
 
   if (/cash.*balance|cash.*kitna|rokad/i.test(text)) {
     return {
@@ -361,18 +391,36 @@ export async function askAccountingAssistant(payload: {
       reply: `Aapka total Bank balance **${curr}${Number(totals.bankBalance || 0).toLocaleString('en-IN')}** hai.`
     };
   }
-  if (/daybook/i.test(text)) {
+  if (/sales.*kitn|bikri|total\s*sale/i.test(text)) {
+    return {
+      actionType: "ANSWER",
+      reply: `Current financial year me total Sales turnover **${curr}${Number(totals.salesTotal || 0).toLocaleString('en-IN')}** hai.`
+    };
+  }
+  if (/purchase.*kitn|kharidi|total\s*purchase/i.test(text)) {
+    return {
+      actionType: "ANSWER",
+      reply: `Total Purchases **${curr}${Number(totals.purchaseTotal || 0).toLocaleString('en-IN')}** recorded hain.`
+    };
+  }
+  if (/daybook|day\s*book/i.test(text)) {
     return {
       actionType: "NAVIGATE",
       reply: "Daybook khola ja raha hai.",
       navigationTarget: { route: "/reports?type=DAYBOOK", label: "Daybook" }
     };
   }
-  if (/profit|loss|p&l/i.test(text)) {
+  if (/profit|loss|p&l/i.test(text) && /kholo|open|dikhao|show|report/i.test(text)) {
     return {
       actionType: "NAVIGATE",
       reply: "Profit & Loss Account report open ho rahi hai.",
       navigationTarget: { route: "/reports?type=PL", label: "Profit & Loss" }
+    };
+  }
+  if (/profit|munafa|fayda/i.test(text)) {
+    return {
+      actionType: "ANSWER",
+      reply: `Aapka Gross Profit **${curr}${Number(totals.grossProfit || 0).toLocaleString('en-IN')}** aur Net Profit **${curr}${Number(totals.netProfit || 0).toLocaleString('en-IN')}** hai.`
     };
   }
   if (/balance\s*sheet|bs/i.test(text)) {
@@ -380,6 +428,13 @@ export async function askAccountingAssistant(payload: {
       actionType: "NAVIGATE",
       reply: "Balance Sheet report open ki ja rahi hai.",
       navigationTarget: { route: "/reports?type=BS", label: "Balance Sheet" }
+    };
+  }
+  if (/\bgst\b|gstr/i.test(text)) {
+    return {
+      actionType: "NAVIGATE",
+      reply: "GST Reports open kiye ja rahe hain.",
+      navigationTarget: { route: "/reports?type=GST", label: "GST Reports" }
     };
   }
   if (/scanner|scan|bill|statement|visiting\s*card/i.test(text)) {
@@ -394,6 +449,53 @@ export async function askAccountingAssistant(payload: {
       actionType: "OPEN_SCANNER",
       reply: "Scanner open kiya ja raha hai.",
       scannerType
+    };
+  }
+
+  for (const l of ledgers) {
+    if (l.name && text.includes(l.name.toLowerCase())) {
+      return {
+        actionType: "ANSWER",
+        reply: `**${l.name}** (${l.group}) ka current balance **${l.balanceLabel || (curr + l.balance)}** hai.`
+      };
+    }
+  }
+
+  for (const p of products) {
+    if (p.name && text.includes(p.name.toLowerCase())) {
+      return {
+        actionType: "ANSWER",
+        reply: `**${p.name}** ka available stock **${p.stockQty} ${p.unit || 'Pcs'}** hai.`
+      };
+    }
+  }
+
+  const amtMatch = text.match(/(?:rs\.?|inr|₹|\bamt\b|\bamount\b)?\s*(\d+(?:,\d+)*(?:\.\d+)?)/i);
+  const detectedAmount = amtMatch ? Number(amtMatch[1].replace(/,/g, '')) : 0;
+  if (/\b(?:sale|sales)\b/i.test(text) && detectedAmount > 0) {
+    const matchedLedger = ledgers.find(l => l.name && text.includes(l.name.toLowerCase()));
+    const party = matchedLedger?.name || "Cash";
+    return {
+      actionType: "CREATE_VOUCHER",
+      reply: `Maine **${party}** ke liye **${curr}${detectedAmount.toLocaleString('en-IN')}** ki Sales entry ka draft taiyar kiya hai. Confirm kijiye:`,
+      voucherDraft: {
+        voucherType: "Sales",
+        partyName: party,
+        partyGroup: "Sundry Debtors",
+        withTax: true,
+        gstRate: ctx.defaultTaxRate || 18,
+        amount: detectedAmount,
+        date: ctx.todayDate,
+        narration: `Being sales invoice generated for ${party}`,
+        items: [{
+          productName: "General Goods/Services",
+          quantity: 1,
+          rate: detectedAmount,
+          unit: "Pcs",
+          gstRate: ctx.defaultTaxRate || 18,
+          discountPercent: 0
+        }]
+      }
     };
   }
 

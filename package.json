@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "NODE_ENV=development tsx server.ts",
+    "dev": "tsx server.ts",
     "build": "vite build",
     "start": "node server.ts",
     "electron:start": "NODE_ENV=development electron electron/main.cjs",

@@ -1,7 +1,7 @@
 import express from "express";
 import fs from "fs";
 import path from "path";
-import { createServer as createViteServer } from "vite";
+import { fileURLToPath } from "url";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import { initializeApp as initAdminApp, getApps as getAdminApps } from "firebase-admin/app";
@@ -9,9 +9,46 @@ import { getAuth as getAdminAuth } from "firebase-admin/auth";
 
 dotenv.config();
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function getCliPort(): number | undefined {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--port" && args[i + 1]) {
+      const p = Number(args[i + 1]);
+      if (Number.isFinite(p) && p > 0) return p;
+    } else if (args[i].startsWith("--port=")) {
+      const p = Number(args[i].split("=")[1]);
+      if (Number.isFinite(p) && p > 0) return p;
+    }
+  }
+  return undefined;
+}
+
+function parseJsonSafe(rawText: string) {
+  const cleaned = rawText
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  return JSON.parse(cleaned);
+}
+
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const hasDistBuild =
+    fs.existsSync(path.join(process.cwd(), "dist", "index.html")) ||
+    fs.existsSync(path.join(__dirname, "dist", "index.html"));
+  const isDevEnv =
+    process.env.NODE_ENV === "development" ||
+    process.env.npm_lifecycle_event === "dev" ||
+    process.argv.some((a) => a === "--port" || a.startsWith("--port=")) ||
+    (process.env.K_SERVICE || "").startsWith("ais-dev-") ||
+    (!hasDistBuild && process.env.NODE_ENV !== "production");
+  const isProduction = process.env.NODE_ENV === "production" || !isDevEnv;
+  const cliPort = getCliPort();
+  const envPort = Number(process.env.PORT);
+  const PORT = cliPort || (isProduction ? (envPort || 3000) : (envPort && envPort !== 8080 ? envPort : 3000));
 
   app.use(express.json({ limit: '25mb' }));
   app.use(express.urlencoded({ limit: '25mb', extended: true }));
@@ -30,22 +67,29 @@ async function startServer() {
     models?: string[];
     config?: any;
     attemptsPerModel?: number;
+    timeoutMs?: number;
   }) => {
     const candidateModels = params.models || [
       "gemini-3.5-flash-lite",
       "gemini-4-hydrogen",
       "gemini-2.5-flash"
     ];
+    const timeoutMs = params.timeoutMs || 15000;
     let lastErr: any;
     for (const model of candidateModels) {
       const attempts = params.attemptsPerModel || 1;
       for (let i = 0; i < attempts; i++) {
         try {
-          const response = await ai.models.generateContent({
-            model,
-            contents: params.contents,
-            config: params.config
-          });
+          const response = await Promise.race([
+            ai.models.generateContent({
+              model,
+              contents: params.contents,
+              config: params.config
+            }),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error(`Timeout after ${timeoutMs}ms on ${model}`)), timeoutMs)
+            )
+          ]);
           if (response && response.text) {
             return response;
           }
@@ -109,10 +153,33 @@ async function startServer() {
   // API Routes
   app.post("/api/gemini/insights", async (req, res) => {
     const { financialData, companyName, reportType } = req.body || {};
+    const d = financialData || {};
+    const compactData = {
+      openingStockValue: Number(d.openingStockValue || 0),
+      closingStockValue: Number(d.closingStockValue || 0),
+      purchaseTotal: Number(d.purchaseTotal || 0),
+      directExpTotal: Number(d.directExpTotal || 0),
+      salesTotal: Number(d.salesTotal || 0),
+      directIncTotal: Number(d.directIncTotal || 0),
+      grossProfit: Number(d.grossProfit || 0),
+      indirectExpTotal: Number(d.indirectExpTotal || 0),
+      indirectIncTotal: Number(d.indirectIncTotal || 0),
+      currentNetProfit: Number(d.currentNetProfit || 0),
+      netProfit: Number(d.netProfit || 0),
+      totalIncome: Number(d.totalIncome || 0),
+      totalExpenses: Number(d.totalExpenses || 0),
+      cashBalance: Number(d.cashBalance || 0),
+      bankBalance: Number(d.bankBalance || 0)
+    };
+
     try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.json({ text: generateFallbackFinancialInsights(compactData, companyName, reportType) });
+      }
+
       const prompt = `You are a professional financial analyst. 
-Analyze the following financial data for the company "${companyName || 'Company'}" from their ${reportType || 'Financial'} report.
-Data: ${JSON.stringify(financialData || {})}
+Analyze the following financial data for the company "${companyName || 'Company'}" from their ${reportType || 'Financial'} report (currency: INR ₹).
+Data: ${JSON.stringify(compactData)}
 
 Please provide:
 1. A brief executive summary with key financial indicators.
@@ -125,14 +192,14 @@ Keep the response professional, concise, and formatted in clean Markdown with cl
       const response = await generateWithFallback({
         contents: prompt,
         models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash"],
-        attemptsPerModel: 1
+        attemptsPerModel: 1,
+        timeoutMs: 12000
       });
 
       res.json({ text: response.text });
     } catch (error: any) {
       console.warn("Gemini Insights API notice:", error?.message || error);
-      // Seamless professional fallback from live financial data
-      const fallbackReport = generateFallbackFinancialInsights(financialData, companyName, reportType);
+      const fallbackReport = generateFallbackFinancialInsights(compactData, companyName, reportType);
       res.json({ text: fallbackReport });
     }
   });
@@ -1279,6 +1346,7 @@ STRICT INSTRUCTIONS:
         contents: userTurn,
         models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash"],
         attemptsPerModel: 1,
+        timeoutMs: 12000,
         config: {
           systemInstruction: systemPrompt,
           responseMimeType: "application/json",
@@ -1291,7 +1359,7 @@ STRICT INSTRUCTIONS:
         throw new Error("Empty assistant response");
       }
 
-      const parsed = JSON.parse(rawText);
+      const parsed = parseJsonSafe(rawText);
       res.json({
         transcript: transcript || undefined,
         actionType: String(parsed?.actionType || "ANSWER"),
@@ -1360,13 +1428,16 @@ STRICT INSTRUCTIONS:
   });
 
   // Static serving for production & Vite middleware for development
-  const isDev = process.env.NODE_ENV === "development";
   const cwdDist = path.join(process.cwd(), 'dist');
-  const distPath = fs.existsSync(path.join(cwdDist, 'index.html')) ? cwdDist : __dirname;
-  const hasDist = fs.existsSync(path.join(distPath, 'index.html'));
-  const isProduction = !isDev && (process.env.NODE_ENV === "production" || Boolean(process.env.K_SERVICE) || hasDist);
+  const localDist = path.join(__dirname, 'dist');
+  const distPath = fs.existsSync(path.join(cwdDist, 'index.html'))
+    ? cwdDist
+    : fs.existsSync(path.join(localDist, 'index.html'))
+      ? localDist
+      : __dirname;
 
   if (!isProduction) {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
