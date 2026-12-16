@@ -147,15 +147,29 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
           ? v.salesPurchaseLedgerId
           : (isSalesSide ? defaultSalesLedger?.id : defaultPurchaseLedger?.id);
 
-        if (targetSpLedgerId && balances[targetSpLedgerId] !== undefined) {
-          balances[targetSpLedgerId] += (isSalesSide ? -amountToUpdate : amountToUpdate);
-        } else if (v.items && Array.isArray(v.items)) {
+        const hasItemLedgers =
+          Array.isArray(v.items) &&
+          v.items.some(it => it.ledgerId && balances[it.ledgerId] !== undefined);
+
+        if (hasItemLedgers && v.items) {
+          let allocated = 0;
           v.items.forEach(item => {
-            if (item.ledgerId && balances[item.ledgerId] !== undefined) {
-              const itemAmt = Number(item.amount) || 0;
-              balances[item.ledgerId] += (isSalesSide ? -itemAmt : itemAmt);
+            const itemAmt = Number(item.amount) || 0;
+            const lid =
+              item.ledgerId && balances[item.ledgerId] !== undefined
+                ? item.ledgerId
+                : targetSpLedgerId;
+            if (lid && balances[lid] !== undefined) {
+              balances[lid] += isSalesSide ? -itemAmt : itemAmt;
+              allocated += itemAmt;
             }
           });
+          const diff = Number((amountToUpdate - allocated).toFixed(2));
+          if (Math.abs(diff) > 0.001 && targetSpLedgerId && balances[targetSpLedgerId] !== undefined) {
+            balances[targetSpLedgerId] += isSalesSide ? -diff : diff;
+          }
+        } else if (targetSpLedgerId && balances[targetSpLedgerId] !== undefined) {
+          balances[targetSpLedgerId] += (isSalesSide ? -amountToUpdate : amountToUpdate);
         }
 
         // Handle GST in Invoice Mode
@@ -248,6 +262,47 @@ export const isSalesLedgerGroup = (l: Ledger): boolean => {
   const n = (l.name || '').trim().toLowerCase();
   if (g === 'sales accounts' || g === 'sales account' || g === 'sales') return true;
   return getGroupCategory(l.group) === 'Income' && n.includes('sales');
+};
+
+export const buildRateLedgerName = (isSalesSide: boolean, gstRate: number): string => {
+  const num = Number(gstRate) || 0;
+  const cleanRate = Number.isInteger(num) ? String(num) : String(Number(num.toFixed(2)));
+  return isSalesSide ? `Sales ${cleanRate}%` : `Purchase ${cleanRate}%`;
+};
+
+export const findRateMatchedLedger = (
+  ledgers: Ledger[],
+  isSalesSide: boolean,
+  gstRate: number,
+  companyId?: string
+): Ledger | undefined => {
+  const targetGroupFn = isSalesSide ? isSalesLedgerGroup : isPurchaseLedgerGroup;
+  const cleanRate = Number(gstRate) || 0;
+  const rateStr = Number.isInteger(cleanRate) ? String(cleanRate) : String(Number(cleanRate.toFixed(2)));
+  const escapedRate = rateStr.replace('.', '\\.');
+  const rateRegex = new RegExp(`(^|[^0-9.])${escapedRate}\\s*%?($|[^0-9.])`, 'i');
+
+  const candidates = ledgers.filter(
+    l => (!companyId || !l.companyId || l.companyId === companyId) && targetGroupFn(l)
+  );
+
+  const exactName = buildRateLedgerName(isSalesSide, cleanRate).toLowerCase();
+  const exactStd = candidates.find(l => (l.name || '').trim().toLowerCase() === exactName);
+  if (exactStd) return exactStd;
+
+  const rateMatched = candidates.find(l => {
+    const n = (l.name || '').trim();
+    if (!rateRegex.test(n)) return false;
+    return n.includes('%') || /\b(sales|sale|purchase|purchases|gst|igst|cgst|sgst|tax|exempt|nil)\b/i.test(n);
+  });
+  if (rateMatched) return rateMatched;
+
+  if (cleanRate === 0) {
+    const exemptMatch = candidates.find(l => /\b(exempt|nil|zero)\b/i.test(l.name || ''));
+    if (exemptMatch) return exemptMatch;
+  }
+
+  return undefined;
 };
 
 export const isDirectExpLedgerGroup = (l: Ledger): boolean => {
@@ -762,8 +817,46 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
         });
       }
 
-      // Update Sales/Purchase Ledger
-      if (voucher.salesPurchaseLedgerId && voucher.salesPurchaseLedgerId.trim() !== '') {
+      // Update Sales/Purchase Ledger(s) — supporting per-item rate-wise Sales/Purchase ledgers
+      const isSpType = ['Sales', 'Debit Note', 'Purchase', 'Credit Note'].includes(voucher.type || '');
+      const hasItemSpLedgers =
+        isSpType &&
+        Array.isArray(voucher.items) &&
+        voucher.items.some(it => it.ledgerId && it.ledgerId.trim() !== '');
+
+      if (hasItemSpLedgers && voucher.items) {
+        const isCreditOnSp = voucher.type === 'Sales' || voucher.type === 'Debit Note';
+        const spAllocations: Record<string, number> = {};
+        let allocatedSum = 0;
+
+        for (const item of voucher.items) {
+          const itemAmt = Number(item.amount) || 0;
+          const lid =
+            item.ledgerId && item.ledgerId.trim() !== ''
+              ? item.ledgerId
+              : (voucher.salesPurchaseLedgerId || '');
+          if (lid && itemAmt !== 0) {
+            spAllocations[lid] = (spAllocations[lid] || 0) + itemAmt;
+            allocatedSum += itemAmt;
+          }
+        }
+
+        const headerTaxable = Number(voucher.amount) || 0;
+        const diff = Number((headerTaxable - allocatedSum).toFixed(2));
+        if (Math.abs(diff) > 0.001 && voucher.salesPurchaseLedgerId && voucher.salesPurchaseLedgerId.trim() !== '') {
+          spAllocations[voucher.salesPurchaseLedgerId] =
+            (spAllocations[voucher.salesPurchaseLedgerId] || 0) + diff;
+        }
+
+        for (const [lid, amt] of Object.entries(spAllocations)) {
+          if (Math.abs(amt) < 0.001) continue;
+          const spLedgerRef = doc(db, 'ledgers', lid);
+          const delta = (isCreditOnSp ? -amt : amt) * multiplier;
+          await safeUpdateDoc(spLedgerRef, {
+            currentBalance: increment(delta)
+          });
+        }
+      } else if (voucher.salesPurchaseLedgerId && voucher.salesPurchaseLedgerId.trim() !== '') {
         const spLedgerRef = doc(db, 'ledgers', voucher.salesPurchaseLedgerId);
         const amountToUpdate = (voucher.type === 'Payment' || voucher.type === 'Receipt') 
           ? total 

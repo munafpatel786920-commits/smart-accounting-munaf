@@ -2,10 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { addDoc, collection, deleteDoc, doc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { Ledger, Product, Voucher } from '../types';
+import { CostCategory, CostCenter, CostCenterAllocation, Ledger, Product, Voucher } from '../types';
 import {
+  buildRateLedgerName,
   calculateFinancialSummary,
+  calculateGodownStock,
   cleanupOrphanedStockItemsAndGroups,
+  findRateMatchedLedger,
   getAffectedProductIdsFromVoucher,
   syncLocalProductStocks,
   updateBalances
@@ -90,6 +93,8 @@ export default function AiAssistantWidget() {
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [godowns, setGodowns] = useState<any[]>([]);
   const [stockGroups, setStockGroups] = useState<any[]>([]);
+  const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
+  const [costCategories, setCostCategories] = useState<CostCategory[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -147,6 +152,8 @@ export default function AiAssistantWidget() {
     });
     const unsubG = dataService.onSnapshotCollection<any>('godowns', conditions, setGodowns);
     const unsubSG = dataService.onSnapshotCollection<any>('stockGroups', conditions, setStockGroups);
+    const unsubCC = dataService.onSnapshotCollection<CostCenter>('costCenters', conditions, setCostCenters);
+    const unsubCCat = dataService.onSnapshotCollection<CostCategory>('costCategories', conditions, setCostCategories);
 
     return () => {
       unsubL();
@@ -154,6 +161,8 @@ export default function AiAssistantWidget() {
       unsubV();
       unsubG();
       unsubSG();
+      unsubCC();
+      unsubCCat();
     };
   }, [isOpen, activeCompany?.id]);
 
@@ -206,6 +215,16 @@ export default function AiAssistantWidget() {
         purchasePrice: Number(p.purchasePrice) || 0,
         salesPrice: Number(p.salesPrice) || 0,
         gstRate: Number(p.gstRate) || 0
+      })),
+      godowns: godowns.map(g => ({
+        name: g.name,
+        alias: g.alias || '',
+        parentGodown: g.parentGodown || 'Primary',
+        address: g.address || ''
+      })),
+      costCenters: costCenters.map(cc => ({
+        name: cc.name,
+        categoryName: costCategories.find(c => c.id === cc.categoryId)?.name || ''
       })),
       recentVouchers: vouchers.slice(0, 50).map(v => ({
         id: v.id || '',
@@ -275,10 +294,21 @@ export default function AiAssistantWidget() {
         );
       }
 
+      if (plan.actionType === 'CREATE_GODOWN' && !plan.godownDraft) {
+        plan.godownDraft = {
+          godownName: '',
+          alias: '',
+          parentGodown: 'Primary',
+          address: ''
+        };
+      }
+
       const needsConfirm =
         plan.actionType === 'CREATE_VOUCHER' ||
         plan.actionType === 'CREATE_LEDGER' ||
         plan.actionType === 'CREATE_PRODUCT' ||
+        plan.actionType === 'CREATE_GODOWN' ||
+        plan.actionType === 'CREATE_COST_CENTER' ||
         plan.actionType === 'DELETE_VOUCHER';
 
       const assistantMsg: ChatMessage = {
@@ -449,6 +479,101 @@ export default function AiAssistantWidget() {
       return created.id;
     };
 
+    const ccCatCache = new Map<string, string>();
+    const ccCache = new Map<string, { id: string; categoryId: string; name: string }>();
+
+    const resolveOrCreateCostCategory = async (categoryName?: string): Promise<string> => {
+      const cleanCat = (categoryName || '').trim();
+      if (!cleanCat || cleanCat.toLowerCase() === 'primary') return '';
+      const key = cleanCat.toLowerCase();
+      if (ccCatCache.has(key)) return ccCatCache.get(key)!;
+      const existing = costCategories.find(c => c.id && (c.name || '').trim().toLowerCase() === key);
+      if (existing?.id) {
+        ccCatCache.set(key, existing.id);
+        return existing.id;
+      }
+      const catPayload = {
+        name: cleanCat,
+        companyId,
+        createdBy: uid,
+        createdAt: nowIso
+      };
+      const createdCat = useLocalStore
+        ? await dataService.addDocument('costCategories', catPayload)
+        : await addDoc(collection(db, 'costCategories'), catPayload);
+      ccCatCache.set(key, createdCat.id);
+      return createdCat.id;
+    };
+
+    const resolveOrCreateCostCenter = async (
+      name: string,
+      categoryName?: string
+    ): Promise<{ id: string; categoryId: string; name: string }> => {
+      const cleanName = (name || '').trim();
+      const key = cleanName.toLowerCase();
+      if (ccCache.has(key)) return ccCache.get(key)!;
+
+      const exact = costCenters.find(cc => cc.id && (cc.name || '').trim().toLowerCase() === key);
+      if (exact?.id) {
+        const info = { id: exact.id, categoryId: exact.categoryId || '', name: exact.name };
+        ccCache.set(key, info);
+        return info;
+      }
+      if (cleanName.length >= 3) {
+        const partial = costCenters.find(cc => {
+          const cn = (cc.name || '').trim().toLowerCase();
+          return cc.id && ((cn && key.includes(cn)) || cn.includes(key));
+        });
+        if (partial?.id) {
+          const info = { id: partial.id, categoryId: partial.categoryId || '', name: partial.name };
+          ccCache.set(key, info);
+          return info;
+        }
+      }
+
+      const categoryId = await resolveOrCreateCostCategory(categoryName);
+      const ccPayload = {
+        name: cleanName,
+        categoryId,
+        companyId,
+        createdBy: uid,
+        createdAt: nowIso
+      };
+      const createdCc = useLocalStore
+        ? await dataService.addDocument('costCenters', ccPayload)
+        : await addDoc(collection(db, 'costCenters'), ccPayload);
+      const info = { id: createdCc.id, categoryId, name: cleanName };
+      ccCache.set(key, info);
+      return info;
+    };
+
+    const resolveAllocationsList = async (
+      rawAllocs?: { costCenterName: string; categoryName?: string; amount: number }[],
+      fallbackTotal?: number
+    ): Promise<CostCenterAllocation[]> => {
+      if (!Array.isArray(rawAllocs) || rawAllocs.length === 0) return [];
+      const validRows = rawAllocs.filter(a => (a?.costCenterName || '').trim().length > 0);
+      if (validRows.length === 0) return [];
+      const out: CostCenterAllocation[] = [];
+      for (let i = 0; i < validRows.length; i++) {
+        const row = validRows[i];
+        const amt =
+          Number(row.amount) > 0
+            ? Number(row.amount)
+            : validRows.length === 1 && fallbackTotal && fallbackTotal > 0
+              ? fallbackTotal
+              : 0;
+        if (amt <= 0) continue;
+        const ccInfo = await resolveOrCreateCostCenter(row.costCenterName, row.categoryName);
+        out.push({
+          costCenterId: ccInfo.id,
+          ...(ccInfo.categoryId ? { categoryId: ccInfo.categoryId } : {}),
+          amount: Number(amt.toFixed(2))
+        });
+      }
+      return out;
+    };
+
     try {
       if (plan.actionType === 'CREATE_LEDGER' && plan.ledgerDraft) {
         const d = plan.ledgerDraft;
@@ -540,19 +665,35 @@ export default function AiAssistantWidget() {
         return;
       }
 
-      if (plan.actionType === 'CREATE_GODOWN' && plan.godownDraft) {
-        const d = plan.godownDraft;
+      if (plan.actionType === 'CREATE_GODOWN') {
+        const d = plan.godownDraft || { godownName: '', alias: '', parentGodown: 'Primary', address: '' };
         const cleanName = (d.godownName || '').trim();
-        if (!cleanName) throw new Error('Godown name is missing.');
+        if (!cleanName) {
+          const msgText = 'Please enter a Godown name in the card above before confirming.';
+          updateMessageStatus(msgId, {
+            actionStatus: 'ERROR',
+            actionNote: msgText
+          });
+          toast.error(msgText);
+          return;
+        }
         const existing = godowns.find(g => (g.name || '').trim().toLowerCase() === cleanName.toLowerCase());
         if (existing) throw new Error(`Godown "${existing.name}" already exists.`);
+
+        const rawParent = (d.parentGodown || '').trim() || 'Primary';
+        const matchedParent =
+          rawParent.toLowerCase() === 'primary'
+            ? null
+            : godowns.find(g => (g.name || '').trim().toLowerCase() === rawParent.toLowerCase());
 
         const payload = cleanUndefined({
           name: cleanName,
           alias: (d.alias || '').trim(),
-          parentGodown: (d.parentGodown || '').trim() || 'Primary',
+          parentGodown: matchedParent?.name || rawParent,
           address: (d.address || '').trim(),
           allowStorage: true,
+          ourStockWithThirdParty: false,
+          thirdPartyStockWithUs: false,
           companyId,
           createdBy: uid,
           createdAt: nowIso
@@ -565,6 +706,41 @@ export default function AiAssistantWidget() {
           actionNote: `Godown "${cleanName}" created.`
         });
         toast.success(`Godown "${cleanName}" created!`);
+        return;
+      }
+
+      if (plan.actionType === 'CREATE_COST_CENTER') {
+        const d = plan.costCenterDraft || { costCenterName: '', categoryName: '' };
+        const cleanName = (d.costCenterName || '').trim();
+        if (!cleanName) {
+          const msgText = 'Please enter a Cost Center name in the card above before confirming.';
+          updateMessageStatus(msgId, {
+            actionStatus: 'ERROR',
+            actionNote: msgText
+          });
+          toast.error(msgText);
+          return;
+        }
+        const existing = costCenters.find(cc => (cc.name || '').trim().toLowerCase() === cleanName.toLowerCase());
+        if (existing) throw new Error(`Cost Center "${existing.name}" already exists.`);
+
+        const catName = (d.categoryName || '').trim();
+        const categoryId = await resolveOrCreateCostCategory(catName);
+        const payload = cleanUndefined({
+          name: cleanName,
+          categoryId,
+          companyId,
+          createdBy: uid,
+          createdAt: nowIso
+        });
+        if (useLocalStore) await dataService.addDocument('costCenters', payload);
+        else await addDoc(collection(db, 'costCenters'), payload);
+
+        updateMessageStatus(msgId, {
+          actionStatus: 'DONE',
+          actionNote: `Cost Center "${cleanName}"${catName ? ` (${catName})` : ''} created.`
+        });
+        toast.success(`Cost Center "${cleanName}" created!`);
         return;
       }
 
@@ -617,8 +793,13 @@ export default function AiAssistantWidget() {
         const vTypeMap: Record<string, Voucher['type']> = {
           sales: 'Sales',
           sale: 'Sales',
+          'sales order': 'Sales Order',
+          'sale order': 'Sales Order',
+          so: 'Sales Order',
           purchase: 'Purchase',
           purchases: 'Purchase',
+          'purchase order': 'Purchase Order',
+          po: 'Purchase Order',
           payment: 'Payment',
           payments: 'Payment',
           receipt: 'Receipt',
@@ -626,33 +807,77 @@ export default function AiAssistantWidget() {
           contra: 'Contra',
           journal: 'Journal',
           'credit note': 'Credit Note',
-          'debit note': 'Debit Note'
+          'debit note': 'Debit Note',
+          'stock journal': 'Stock Journal',
+          'stock transfer': 'Stock Journal',
+          'godown transfer': 'Stock Journal'
         };
         const vType: Voucher['type'] = vTypeMap[rawVType] || (d.voucherType as Voucher['type']) || 'Payment';
         const vDate = d.date && /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : getLocalToday();
         const vNum = getNextVoucherNumber(vType);
 
-        if (['Sales', 'Purchase', 'Credit Note', 'Debit Note'].includes(vType)) {
-          const isSalesSide = vType === 'Sales' || vType === 'Credit Note';
-          const defaultPartyGroup = isSalesSide ? 'Sundry Debtors' : 'Sundry Creditors';
-          const partyLedgerId = await resolveOrCreateLedger(
-            d.partyName || (isSalesSide ? 'Cash Customer' : 'Cash Supplier'),
-            d.partyGroup || defaultPartyGroup
-          );
-          const spLedgerId = await resolveOrCreateLedger(
-            isSalesSide ? 'Sales A/c' : 'Purchase A/c',
-            isSalesSide ? 'Sales Accounts' : 'Purchase Accounts'
-          );
+        if (vType === 'Stock Journal') {
+          const godownCache = new Map<string, { id: string; name: string }>();
+          const resolveOrCreateGodown = async (rawName?: string): Promise<{ id: string; name: string }> => {
+            const clean = (rawName || '').trim();
+            if (!clean || /^(main|main\s*location|default)$/i.test(clean)) {
+              return { id: 'Main Location', name: 'Main Location' };
+            }
+            const cacheKey = clean.toLowerCase();
+            if (godownCache.has(cacheKey)) return godownCache.get(cacheKey)!;
 
-          const findMatchingProduct = (rawName: string): Product | undefined => {
+            const exact = godowns.find(
+              g =>
+                (g.name || '').trim().toLowerCase() === cacheKey ||
+                (g.alias || '').trim().toLowerCase() === cacheKey
+            );
+            if (exact?.id) {
+              const info = { id: exact.id, name: exact.name };
+              godownCache.set(cacheKey, info);
+              return info;
+            }
+            const partial = godowns.find(g => {
+              const gn = (g.name || '').trim().toLowerCase();
+              return (gn && cacheKey.includes(gn)) || (cacheKey.length >= 3 && gn.includes(cacheKey));
+            });
+            if (partial?.id) {
+              const info = { id: partial.id, name: partial.name };
+              godownCache.set(cacheKey, info);
+              return info;
+            }
+
+            const newGodownPayload = cleanUndefined({
+              name: clean,
+              alias: '',
+              parentGodown: 'Primary',
+              address: '',
+              allowStorage: true,
+              ourStockWithThirdParty: false,
+              thirdPartyStockWithUs: false,
+              companyId,
+              createdBy: uid,
+              createdAt: nowIso
+            });
+            const createdG = useLocalStore
+              ? await dataService.addDocument('godowns', newGodownPayload)
+              : await addDoc(collection(db, 'godowns'), newGodownPayload);
+            const info = { id: createdG.id, name: clean };
+            godownCache.set(cacheKey, info);
+            return info;
+          };
+
+          const rawTransferItems =
+            Array.isArray(d.items) && d.items.length > 0
+              ? d.items
+              : [{ productName: '', quantity: 1, rate: Number(d.amount) || 0, unit: 'Pcs' }];
+
+          const findMatchingProductForTransfer = (rawName: string): Product | undefined => {
             const clean = (rawName || '').trim().toLowerCase();
             if (!clean) return undefined;
-            // 1. Exact or alias match
             const exact = products.find(
               p => p.name.trim().toLowerCase() === clean || p.alias?.trim().toLowerCase() === clean
             );
             if (exact) return exact;
-            // 2. Partial containment match (prefer longest matching product name)
             if (clean.length >= 3) {
               const contained = products
                 .filter(p => {
@@ -662,7 +887,152 @@ export default function AiAssistantWidget() {
                 .sort((a, b) => b.name.length - a.name.length)[0];
               if (contained) return contained;
             }
-            // 3. Token overlap match (e.g. "Samsung TV" matches "Samsung LED TV 32")
+            return undefined;
+          };
+
+          const resolvedHeaderSrc = await resolveOrCreateGodown(d.sourceGodown || rawTransferItems[0]?.sourceGodown);
+          const resolvedHeaderDst = await resolveOrCreateGodown(d.destinationGodown || rawTransferItems[0]?.destinationGodown);
+
+          if (resolvedHeaderSrc.id === resolvedHeaderDst.id && !rawTransferItems.some(it => it.sourceGodown || it.destinationGodown)) {
+            const msgText = 'Source and Destination godown cannot be the same.';
+            updateMessageStatus(msgId, { actionStatus: 'ERROR', actionNote: msgText });
+            toast.error(msgText);
+            return;
+          }
+
+          const resolvedTransferItems = [];
+          const newCreatedTransferProds: Product[] = [];
+
+          for (const it of rawTransferItems) {
+            const itemName = (it.productName || '').trim();
+            if (!itemName) {
+              const msgText = 'Please specify a Stock Item name to transfer.';
+              updateMessageStatus(msgId, { actionStatus: 'ERROR', actionNote: msgText });
+              toast.error(msgText);
+              return;
+            }
+            const prod = findMatchingProductForTransfer(itemName);
+            let prodId = prod?.id || '';
+            const qty = Math.max(0.001, Number(it.quantity) || 1);
+            const rate = Math.max(0, Number(it.rate) || prod?.purchasePrice || prod?.salesPrice || 0);
+
+            if (!prodId) {
+              const prodPayload: Omit<Product, 'id'> = cleanUndefined({
+                name: itemName,
+                stockGroup: 'Primary',
+                unit: it.unit || 'Pcs',
+                hsnCode: '',
+                openingStock: 0,
+                stockQuantity: 0,
+                purchasePrice: rate,
+                salesPrice: rate,
+                gstRate: defaultTaxRate,
+                taxability: defaultTaxRate > 0 ? 'Taxable' : 'Exempt',
+                decimalPlaces: 0,
+                companyId,
+                createdBy: uid,
+                createdAt: nowIso
+              });
+              const createdP = useLocalStore
+                ? await dataService.addDocument('products', prodPayload)
+                : await addDoc(collection(db, 'products'), prodPayload);
+              prodId = createdP.id;
+              newCreatedTransferProds.push({ ...prodPayload, id: prodId } as Product);
+            }
+
+            const itemSrc = it.sourceGodown ? await resolveOrCreateGodown(it.sourceGodown) : resolvedHeaderSrc;
+            const itemDst = it.destinationGodown ? await resolveOrCreateGodown(it.destinationGodown) : resolvedHeaderDst;
+
+            if (itemSrc.id === itemDst.id) {
+              const msgText = `Source and Destination godown cannot be the same for "${prod?.name || itemName}".`;
+              updateMessageStatus(msgId, { actionStatus: 'ERROR', actionNote: msgText });
+              toast.error(msgText);
+              return;
+            }
+
+            resolvedTransferItems.push({
+              productId: prodId,
+              productName: prod?.name || itemName,
+              quantity: qty,
+              actualQuantity: qty,
+              billedQuantity: qty,
+              rate,
+              amount: Number((qty * rate).toFixed(2)),
+              godownId: itemSrc.id,
+              destinationGodownId: itemDst.id
+            });
+          }
+
+          const totalTransferValue = Number(resolvedTransferItems.reduce((s, it) => s + it.amount, 0).toFixed(2));
+          const voucherPayload: Omit<Voucher, 'id'> = cleanUndefined({
+            type: 'Stock Journal',
+            mode: 'Invoice',
+            date: vDate,
+            voucherNumber: vNum,
+            ledgerId: '',
+            salesPurchaseLedgerId: '',
+            amount: totalTransferValue,
+            gstRate: 0,
+            withTax: false,
+            cgst: 0,
+            sgst: 0,
+            igst: 0,
+            totalAmount: totalTransferValue,
+            narration: d.narration || `Stock transfer from ${resolvedHeaderSrc.name} to ${resolvedHeaderDst.name} via Assistant`,
+            status: 'Regular',
+            items: resolvedTransferItems,
+            companyId,
+            createdBy: uid,
+            createdAt: nowIso
+          });
+
+          const saved = useLocalStore
+            ? await dataService.addDocument('vouchers', voucherPayload)
+            : await addDoc(collection(db, 'vouchers'), voucherPayload);
+
+          if (useLocalStore) {
+            await syncLocalProductStocks(
+              [...products, ...newCreatedTransferProds],
+              [...vouchers, { ...voucherPayload, id: saved.id } as Voucher],
+              godowns,
+              (pid, qty) => dataService.updateDocument('products', pid, { stockQuantity: qty })
+            );
+          }
+
+          updateMessageStatus(msgId, {
+            actionStatus: 'DONE',
+            actionNote: `Stock Journal #${vNum} (${resolvedHeaderSrc.name} → ${resolvedHeaderDst.name}) saved.`
+          });
+          toast.success(`Stock Transfer #${vNum} saved!`);
+          return;
+        }
+
+        if (['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Sales Order', 'Purchase Order'].includes(vType)) {
+          const isOrderVoucher = vType === 'Sales Order' || vType === 'Purchase Order';
+          const isSalesSide = vType === 'Sales' || vType === 'Credit Note' || vType === 'Sales Order';
+          const targetSpGroup = isSalesSide ? 'Sales Accounts' : 'Purchase Accounts';
+          const defaultPartyGroup = isSalesSide ? 'Sundry Debtors' : 'Sundry Creditors';
+          const partyLedgerId = await resolveOrCreateLedger(
+            d.partyName || (isSalesSide ? 'Cash Customer' : 'Cash Supplier'),
+            d.partyGroup || defaultPartyGroup
+          );
+
+          const findMatchingProduct = (rawName: string): Product | undefined => {
+            const clean = (rawName || '').trim().toLowerCase();
+            if (!clean) return undefined;
+            const exact = products.find(
+              p => p.name.trim().toLowerCase() === clean || p.alias?.trim().toLowerCase() === clean
+            );
+            if (exact) return exact;
+            if (clean.length >= 3) {
+              const contained = products
+                .filter(p => {
+                  const pn = p.name.trim().toLowerCase();
+                  return pn.includes(clean) || (pn.length >= 3 && clean.includes(pn));
+                })
+                .sort((a, b) => b.name.length - a.name.length)[0];
+              if (contained) return contained;
+            }
             const tokens = clean.split(/\s+/).filter(t => t.length >= 2);
             if (tokens.length > 0) {
               const tokenMatch = products.find(p => {
@@ -698,6 +1068,35 @@ export default function AiAssistantWidget() {
                   }
                 ];
 
+          const applyTax = Boolean(d.withTax);
+          const inter = Boolean(d.isInterState);
+          const headerFallbackRate = applyTax ? Number(d.gstRate) || defaultTaxRate : 0;
+
+          // Pre-compute effective GST rates so we know if rate-wise Sales/Purchase ledgers apply
+          const precomputedRates = rawItems.map(it => {
+            const prod = findMatchingProduct((it.productName || 'Item').trim());
+            return applyTax
+              ? (it.gstRate !== undefined && it.gstRate !== null ? Number(it.gstRate) : (prod?.gstRate !== undefined ? Number(prod.gstRate) : headerFallbackRate))
+              : 0;
+          });
+          const useRateWise = applyTax && (new Set(precomputedRates).size > 1 || Boolean(d.useRateWiseLedgers));
+          const rateSpCache = new Map<number, { id: string; name: string }>();
+
+          const resolveRateWiseSpLedger = async (rate: number): Promise<{ id: string; name: string }> => {
+            if (rateSpCache.has(rate)) return rateSpCache.get(rate)!;
+            const existing = findRateMatchedLedger(ledgers, isSalesSide, rate, companyId);
+            if (existing?.id) {
+              const info = { id: existing.id, name: existing.name };
+              rateSpCache.set(rate, info);
+              return info;
+            }
+            const ledgerTitle = buildRateLedgerName(isSalesSide, rate);
+            const createdId = await resolveOrCreateLedger(ledgerTitle, targetSpGroup);
+            const info = { id: createdId, name: ledgerTitle };
+            rateSpCache.set(rate, info);
+            return info;
+          };
+
           const resolvedItems = [];
           const newCreatedProds: Product[] = [];
 
@@ -705,9 +1104,12 @@ export default function AiAssistantWidget() {
             const itemName = (it.productName || 'Item').trim();
             const prod = findMatchingProduct(itemName);
             let prodId = prod?.id || '';
+            const itemGstRate = applyTax
+              ? (it.gstRate !== undefined && it.gstRate !== null ? Number(it.gstRate) : (prod?.gstRate !== undefined ? Number(prod.gstRate) : headerFallbackRate))
+              : 0;
 
             if (!prodId) {
-              const pGst = Number(it.gstRate) ?? Number(d.gstRate) ?? defaultTaxRate;
+              const pGst = it.gstRate !== undefined ? Number(it.gstRate) : (Number(d.gstRate) ?? defaultTaxRate);
               const pRate = Number(it.rate) || 0;
               const prodPayload: Omit<Product, 'id'> = cleanUndefined({
                 name: itemName,
@@ -732,38 +1134,71 @@ export default function AiAssistantWidget() {
               newCreatedProds.push({ ...prodPayload, id: prodId } as Product);
             }
 
+            let itemSpLedgerId: string | undefined;
+            if (useRateWise) {
+              const spInfo = await resolveRateWiseSpLedger(itemGstRate);
+              itemSpLedgerId = spInfo.id;
+            }
+
             const qty = Math.max(0.001, Number(it.quantity) || 1);
             const rate = Math.max(0, Number(it.rate) || (isSalesSide ? prod?.salesPrice : prod?.purchasePrice) || 0);
             const disc = Math.min(100, Math.max(0, Number(it.discountPercent) || 0));
             const lineAmt = Number((qty * rate * (1 - disc / 100)).toFixed(2));
+            const lineTax = applyTax ? Number(((lineAmt * itemGstRate) / 100).toFixed(2)) : 0;
+            const lineCgst = applyTax && !inter ? Number((lineTax / 2).toFixed(2)) : 0;
+            const lineSgst = applyTax && !inter ? Number((lineTax / 2).toFixed(2)) : 0;
+            const lineIgst = applyTax && inter ? lineTax : 0;
 
             resolvedItems.push({
               productId: prodId,
               productName: prod?.name || itemName,
+              ...(itemSpLedgerId ? { ledgerId: itemSpLedgerId } : {}),
               quantity: qty,
               actualQuantity: qty,
               billedQuantity: qty,
               rate,
               discount: disc,
+              gstRate: itemGstRate,
+              cgst: lineCgst,
+              sgst: lineSgst,
+              igst: lineIgst,
               amount: lineAmt
             });
           }
 
+          const spLedgerId = useRateWise && resolvedItems[0]?.ledgerId
+            ? resolvedItems[0].ledgerId
+            : await resolveOrCreateLedger(
+                isSalesSide ? 'Sales A/c' : 'Purchase A/c',
+                targetSpGroup
+              );
+
           const taxableAmount = Number(resolvedItems.reduce((s, it) => s + it.amount, 0).toFixed(2));
-          const applyTax = Boolean(d.withTax);
-          const gstRateVal = applyTax ? Number(d.gstRate) || defaultTaxRate : 0;
-          const totalTax = applyTax ? Number(((taxableAmount * gstRateVal) / 100).toFixed(2)) : 0;
-          const inter = Boolean(d.isInterState);
-          const cgst = applyTax && !inter ? Number((totalTax / 2).toFixed(2)) : 0;
-          const sgst = applyTax && !inter ? Number((totalTax / 2).toFixed(2)) : 0;
-          const igst = applyTax && inter ? totalTax : 0;
+          const headerCcAllocs = await resolveAllocationsList(d.costCenterAllocations, taxableAmount);
+          if (headerCcAllocs.length > 0 && resolvedItems.length > 0) {
+            resolvedItems[0] = {
+              ...resolvedItems[0],
+              costCenterAllocations: headerCcAllocs
+            };
+          }
+
+          const cgst = Number(resolvedItems.reduce((s, it) => s + (it.cgst || 0), 0).toFixed(2));
+          const sgst = Number(resolvedItems.reduce((s, it) => s + (it.sgst || 0), 0).toFixed(2));
+          const igst = Number(resolvedItems.reduce((s, it) => s + (it.igst || 0), 0).toFixed(2));
+          const distinctRates = new Set(resolvedItems.map(it => it.gstRate));
+          const gstRateVal = applyTax ? (distinctRates.size === 1 ? resolvedItems[0].gstRate : headerFallbackRate) : 0;
           const grandTotal = Number((taxableAmount + cgst + sgst + igst).toFixed(2));
+
+          const resolvedOrderNumber = isOrderVoucher
+            ? ((d.orderNumber || '').trim() || `${vType === 'Sales Order' ? 'SO' : 'PO'}-${vNum}`)
+            : undefined;
 
           const voucherPayload: Omit<Voucher, 'id'> = cleanUndefined({
             type: vType,
             mode: 'Invoice',
             date: vDate,
             voucherNumber: vNum,
+            ...(resolvedOrderNumber ? { orderNumber: resolvedOrderNumber } : {}),
             ledgerId: partyLedgerId,
             salesPurchaseLedgerId: spLedgerId,
             amount: taxableAmount,
@@ -773,6 +1208,7 @@ export default function AiAssistantWidget() {
             sgst,
             igst,
             isInterState: inter,
+            isMultiGst: applyTax && distinctRates.size > 1,
             totalAmount: grandTotal,
             narration: d.narration || `${vType} entry via Assistant`,
             status: 'Regular',
@@ -786,33 +1222,51 @@ export default function AiAssistantWidget() {
             ? await dataService.addDocument('vouchers', voucherPayload)
             : await addDoc(collection(db, 'vouchers'), voucherPayload);
 
-          if (useLocalStore) {
-            await syncLocalProductStocks(
-              [...products, ...newCreatedProds],
-              [...vouchers, { ...voucherPayload, id: saved.id } as Voucher],
-              godowns,
-              (pid, qty) => dataService.updateDocument('products', pid, { stockQuantity: qty })
-            );
-          } else {
-            await updateBalances(db, { ...voucherPayload, id: saved.id }, 1);
+          if (!isOrderVoucher) {
+            if (useLocalStore) {
+              await syncLocalProductStocks(
+                [...products, ...newCreatedProds],
+                [...vouchers, { ...voucherPayload, id: saved.id } as Voucher],
+                godowns,
+                (pid, qty) => dataService.updateDocument('products', pid, { stockQuantity: qty })
+              );
+            } else {
+              await updateBalances(db, { ...voucherPayload, id: saved.id }, 1);
+            }
           }
+
+          const usedRateLedgerNames = useRateWise
+            ? ` (${Array.from(rateSpCache.values()).map(v => v.name).join(', ')})`
+            : '';
 
           updateMessageStatus(msgId, {
             actionStatus: 'DONE',
-            actionNote: `${vType} #${vNum} (${formatCurrencyUtil(grandTotal, currencySymbol)}) saved.`
+            actionNote: `${vType} #${resolvedOrderNumber || vNum} (${formatCurrencyUtil(grandTotal, currencySymbol)})${usedRateLedgerNames} saved.`
           });
-          toast.success(`${vType} #${vNum} saved!`);
+          toast.success(`${vType} #${resolvedOrderNumber || vNum} saved!`);
           return;
         }
 
         if (vType === 'Journal' && Array.isArray(d.journalLines) && d.journalLines.length > 0) {
-          const resolvedLines: { ledgerId: string; amount: number; type: 'Dr' | 'Cr' }[] = [];
+          const resolvedLines: { ledgerId: string; amount: number; type: 'Dr' | 'Cr'; costCenterAllocations?: CostCenterAllocation[] }[] = [];
+          const hasLineAllocs = d.journalLines.some(jl => Array.isArray(jl.costCenterAllocations) && jl.costCenterAllocations.length > 0);
+          let appliedHeaderCc = false;
+
           for (const line of d.journalLines) {
             const lid = await resolveOrCreateLedger(line.ledgerName, line.group || 'Indirect Expenses');
+            const lineAmt = Math.max(0, Number(line.amount) || 0);
+            let lineCcAllocs: CostCenterAllocation[] = [];
+            if (Array.isArray(line.costCenterAllocations) && line.costCenterAllocations.length > 0) {
+              lineCcAllocs = await resolveAllocationsList(line.costCenterAllocations, lineAmt);
+            } else if (!hasLineAllocs && !appliedHeaderCc && line.side !== 'Cr' && Array.isArray(d.costCenterAllocations) && d.costCenterAllocations.length > 0) {
+              lineCcAllocs = await resolveAllocationsList(d.costCenterAllocations, lineAmt);
+              appliedHeaderCc = true;
+            }
             resolvedLines.push({
               ledgerId: lid,
-              amount: Math.max(0, Number(line.amount) || 0),
-              type: line.side === 'Cr' ? 'Cr' : 'Dr'
+              amount: lineAmt,
+              type: line.side === 'Cr' ? 'Cr' : 'Dr',
+              ...(lineCcAllocs.length > 0 ? { costCenterAllocations: lineCcAllocs } : {})
             });
           }
           const totalDr = resolvedLines.filter(l => l.type === 'Dr').reduce((s, l) => s + l.amount, 0);
@@ -895,6 +1349,7 @@ export default function AiAssistantWidget() {
           counterpartyDefaultGroup
         );
 
+        const resolvedCcAllocs = await resolveAllocationsList(d.costCenterAllocations, amount);
         const itemSide: 'Dr' | 'Cr' = vType === 'Payment' ? 'Dr' : 'Cr';
         const debitLedgerId = vType === 'Payment' ? counterpartyLedgerId : accountLedgerId;
         const creditLedgerId = vType === 'Payment' ? accountLedgerId : counterpartyLedgerId;
@@ -916,7 +1371,14 @@ export default function AiAssistantWidget() {
           totalAmount: amount,
           narration: d.narration || `${vType} entry via Assistant`,
           status: 'Regular',
-          items: [{ ledgerId: counterpartyLedgerId, amount, type: itemSide }],
+          items: [
+            {
+              ledgerId: counterpartyLedgerId,
+              amount,
+              type: itemSide,
+              ...(resolvedCcAllocs.length > 0 ? { costCenterAllocations: resolvedCcAllocs } : {})
+            }
+          ],
           companyId,
           createdBy: uid,
           createdAt: nowIso
@@ -929,9 +1391,14 @@ export default function AiAssistantWidget() {
           await updateBalances(db, { ...voucherPayload, id: saved.id }, 1);
         }
 
+        const ccNote =
+          resolvedCcAllocs.length > 0
+            ? ` · Cost Centers: ${d.costCenterAllocations?.map(a => a.costCenterName).filter(Boolean).join(', ')}`
+            : '';
+
         updateMessageStatus(msgId, {
           actionStatus: 'DONE',
-          actionNote: `${vType} #${vNum} (${formatCurrencyUtil(amount, currencySymbol)}) saved.`
+          actionNote: `${vType} #${vNum} (${formatCurrencyUtil(amount, currencySymbol)})${ccNote} saved.`
         });
         toast.success(`${vType} #${vNum} saved!`);
       }
@@ -980,6 +1447,7 @@ export default function AiAssistantWidget() {
       plan.actionType !== 'CREATE_LEDGER' &&
       plan.actionType !== 'CREATE_PRODUCT' &&
       plan.actionType !== 'CREATE_GODOWN' &&
+      plan.actionType !== 'CREATE_COST_CENTER' &&
       plan.actionType !== 'DELETE_VOUCHER'
     ) {
       return null;
@@ -1009,16 +1477,236 @@ export default function AiAssistantWidget() {
                 {plan.voucherDraft.date || getLocalToday()}
               </span>
             </div>
-            {['sales', 'sale', 'purchase', 'purchases', 'credit note', 'debit note'].includes(String(plan.voucherDraft.voucherType || '').toLowerCase()) ? (() => {
+            {['stock journal', 'stock transfer', 'godown transfer'].includes(String(plan.voucherDraft.voucherType || '').toLowerCase()) ? (() => {
               const draft = plan.voucherDraft!;
-              const isSalesCard = ['sales', 'sale', 'credit note'].includes(String(draft.voucherType || '').toLowerCase());
+              const transferItems =
+                Array.isArray(draft.items) && draft.items.length > 0
+                  ? draft.items
+                  : [{ productName: '', quantity: 1, rate: 0, unit: 'Pcs' }];
+              const srcName = draft.sourceGodown || transferItems[0]?.sourceGodown || 'Main Location';
+              const dstName = draft.destinationGodown || transferItems[0]?.destinationGodown || 'Main Location';
+              const transferTotal = transferItems.reduce(
+                (s, it) => s + (Number(it.quantity) || 0) * (Number(it.rate) || 0),
+                0
+              );
+
+              const patchTransferDraft = (patch: Partial<typeof draft>) => {
+                updateMessageStatus(msg.id, {
+                  actionStatus: 'PENDING',
+                  actionNote: undefined,
+                  plan: { ...plan, voucherDraft: { ...draft, ...patch } }
+                });
+              };
+
+              const resolveGodownKeyForPreview = (gName: string) => {
+                const clean = (gName || '').trim();
+                if (!clean || /^(main|main\s*location|default)$/i.test(clean)) return 'Main Location';
+                const matched = godowns.find(g => (g.name || '').trim().toLowerCase() === clean.toLowerCase());
+                return matched?.id || 'Main Location';
+              };
+              const srcKey = resolveGodownKeyForPreview(srcName);
+
+              return (
+                <div className="space-y-2 text-[11px]">
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-600 block mb-0.5">From Godown (Source)</span>
+                      {!isDone && !isCancelled ? (
+                        <input
+                          type="text"
+                          list="ai-assistant-godowns-list"
+                          value={srcName}
+                          placeholder="Main Location"
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            patchTransferDraft({
+                              sourceGodown: val,
+                              items: transferItems.map(r => ({ ...r, sourceGodown: val }))
+                            });
+                          }}
+                          className="w-full px-2 py-1 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-[11px]"
+                        />
+                      ) : (
+                        <span className="font-semibold text-[#0f2942]">{srcName}</span>
+                      )}
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-600 block mb-0.5">To Godown (Destination)</span>
+                      {!isDone && !isCancelled ? (
+                        <input
+                          type="text"
+                          list="ai-assistant-godowns-list"
+                          value={dstName}
+                          placeholder="Destination Godown"
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            patchTransferDraft({
+                              destinationGodown: val,
+                              items: transferItems.map(r => ({ ...r, destinationGodown: val }))
+                            });
+                          }}
+                          className="w-full px-2 py-1 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-[11px]"
+                        />
+                      ) : (
+                        <span className="font-semibold text-[#0f2942]">{dstName}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 border-t border-slate-200/80 pt-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Transfer Items</span>
+                      {!isDone && !isCancelled && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            patchTransferDraft({
+                              items: [
+                                ...transferItems,
+                                { productName: '', quantity: 1, rate: 0, unit: 'Pcs', sourceGodown: srcName, destinationGodown: dstName }
+                              ]
+                            })
+                          }
+                          className="text-[10px] font-bold text-[#0f2942] hover:underline flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <Plus size={11} /> Add Item
+                        </button>
+                      )}
+                    </div>
+
+                    {transferItems.map((it, idx) => {
+                      const matchedProd = products.find(
+                        p => p.name.trim().toLowerCase() === (it.productName || '').trim().toLowerCase()
+                      );
+                      const availSrcQty = matchedProd?.id
+                        ? calculateGodownStock(matchedProd.id, srcKey, vouchers, matchedProd.openingStock || 0, godowns)
+                        : null;
+
+                      return !isDone && !isCancelled ? (
+                        <div key={idx} className="bg-white border border-slate-200 rounded-lg p-1.5 space-y-1">
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="text"
+                              list="ai-assistant-products-list"
+                              value={it.productName}
+                              placeholder="Select / type Stock Item..."
+                              onChange={(e) => {
+                                const typed = e.target.value;
+                                const mp = products.find(p => p.name.trim().toLowerCase() === typed.trim().toLowerCase());
+                                patchTransferDraft({
+                                  items: transferItems.map((row, rIdx) =>
+                                    rIdx === idx
+                                      ? {
+                                          ...row,
+                                          productName: typed,
+                                          ...(mp
+                                            ? {
+                                                rate: Number(row.rate) > 0 ? row.rate : (mp.purchasePrice || mp.salesPrice || 0),
+                                                unit: mp.unit || row.unit || 'Pcs'
+                                              }
+                                            : {})
+                                        }
+                                      : row
+                                  )
+                                });
+                              }}
+                              className="flex-1 min-w-0 px-1.5 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] text-[11px]"
+                            />
+                            {transferItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => patchTransferDraft({ items: transferItems.filter((_, rIdx) => rIdx !== idx) })}
+                                className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                title="Remove item"
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 font-mono text-[11px] flex-wrap">
+                            <label className="text-[10px] text-slate-500">Qty</label>
+                            <input
+                              type="number"
+                              min="0.01"
+                              step="any"
+                              value={it.quantity}
+                              onChange={(e) => {
+                                const q = Math.max(0, Number(e.target.value) || 0);
+                                patchTransferDraft({
+                                  items: transferItems.map((row, rIdx) => (rIdx === idx ? { ...row, quantity: q } : row))
+                                });
+                              }}
+                              className="w-14 px-1.5 py-0.5 border border-slate-300 rounded text-right bg-slate-50"
+                            />
+                            <label className="text-[10px] text-slate-500">Rate</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={it.rate}
+                              onChange={(e) => {
+                                const r = Math.max(0, Number(e.target.value) || 0);
+                                patchTransferDraft({
+                                  items: transferItems.map((row, rIdx) => (rIdx === idx ? { ...row, rate: r } : row))
+                                });
+                              }}
+                              className="w-16 px-1.5 py-0.5 border border-slate-300 rounded text-right bg-slate-50"
+                            />
+                            {availSrcQty !== null && (
+                              <span className="text-[10px] text-emerald-700 font-sans font-semibold">
+                                Avail: {availSrcQty}
+                              </span>
+                            )}
+                            <span className="ml-auto font-bold text-[#0f2942]">
+                              {formatCurrencyUtil((Number(it.quantity) || 0) * (Number(it.rate) || 0), currencySymbol)}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div key={idx} className="flex justify-between font-mono text-slate-700">
+                          <span>
+                            {it.productName} ({it.quantity} × {formatCurrencyUtil(it.rate, currencySymbol)})
+                          </span>
+                          <span className="font-bold">
+                            {formatCurrencyUtil((Number(it.quantity) || 0) * (Number(it.rate) || 0), currencySymbol)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/80">
+                    <span className="text-[10px] text-slate-500 font-semibold">{srcName} → {dstName}</span>
+                    <span className="font-mono font-extrabold text-[#0f2942]">
+                      Value: {formatCurrencyUtil(transferTotal, currencySymbol)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })() : ['sales', 'sale', 'purchase', 'purchases', 'credit note', 'debit note', 'sales order', 'sale order', 'purchase order'].includes(String(plan.voucherDraft.voucherType || '').toLowerCase()) ? (() => {
+              const draft = plan.voucherDraft!;
+              const vtLow = String(draft.voucherType || '').toLowerCase();
+              const isOrderCard = ['sales order', 'sale order', 'purchase order'].includes(vtLow);
+              const isSalesCard = ['sales', 'sale', 'credit note', 'sales order', 'sale order'].includes(vtLow);
               const displayItems =
                 Array.isArray(draft.items) && draft.items.length > 0
                   ? draft.items
                   : [{ productName: '', quantity: 1, rate: Number(draft.amount) || 0, unit: 'Pcs', gstRate: Number(draft.gstRate) || defaultTaxRate }];
-              const itemsSubTotal = displayItems.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.rate) || 0), 0);
+              const itemsSubTotal = displayItems.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.rate) || 0) * (1 - (Number(it.discountPercent) || 0) / 100), 0);
               const gstPct = draft.withTax ? (Number(draft.gstRate) || defaultTaxRate) : 0;
-              const estTotal = itemsSubTotal + (itemsSubTotal * gstPct) / 100;
+              const estTax = draft.withTax
+                ? displayItems.reduce((s, it) => {
+                    const lineSub = (Number(it.quantity) || 0) * (Number(it.rate) || 0) * (1 - (Number(it.discountPercent) || 0) / 100);
+                    const r = it.gstRate !== undefined ? Number(it.gstRate) : gstPct;
+                    return s + (lineSub * r) / 100;
+                  }, 0)
+                : 0;
+              const distinctItemRates = Array.from(
+                new Set(
+                  displayItems.map(it => (it.gstRate !== undefined ? Number(it.gstRate) : gstPct))
+                )
+              ).sort((a, b) => a - b);
+              const estTotal = itemsSubTotal + estTax;
 
               const patchInvoiceItems = (nextItems: typeof displayItems) => {
                 updateMessageStatus(msg.id, {
@@ -1060,6 +1748,32 @@ export default function AiAssistantWidget() {
                       <span className="font-semibold text-[#0f2942]">{draft.partyName || 'Cash'}</span>
                     )}
                   </div>
+
+                  {isOrderCard && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold shrink-0">Order No:</span>
+                      {!isDone && !isCancelled ? (
+                        <input
+                          type="text"
+                          value={draft.orderNumber ?? ''}
+                          placeholder={`Auto (${isSalesCard ? 'SO' : 'PO'})`}
+                          onChange={(e) => {
+                            updateMessageStatus(msg.id, {
+                              actionStatus: 'PENDING',
+                              actionNote: undefined,
+                              plan: {
+                                ...plan,
+                                voucherDraft: { ...draft, orderNumber: e.target.value }
+                              }
+                            });
+                          }}
+                          className="flex-1 max-w-[205px] px-2 py-0.5 border border-slate-300 rounded font-mono font-semibold text-[#0f2942] bg-white text-xs"
+                        />
+                      ) : (
+                        <span className="font-mono font-semibold text-[#0f2942]">{draft.orderNumber || 'Auto'}</span>
+                      )}
+                    </div>
+                  )}
 
                   <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
                     <div className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-500">
@@ -1117,7 +1831,7 @@ export default function AiAssistantWidget() {
                               </button>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                          <div className="flex items-center gap-1.5 font-mono text-[11px] flex-wrap">
                             <label className="text-[10px] text-slate-500">Qty</label>
                             <input
                               type="number"
@@ -1128,7 +1842,7 @@ export default function AiAssistantWidget() {
                                 const q = Math.max(0, Number(e.target.value) || 0);
                                 patchInvoiceItems(displayItems.map((row, rIdx) => (rIdx === idx ? { ...row, quantity: q } : row)));
                               }}
-                              className="w-16 px-1.5 py-0.5 border border-slate-300 rounded text-right bg-slate-50"
+                              className="w-14 px-1.5 py-0.5 border border-slate-300 rounded text-right bg-slate-50"
                             />
                             <label className="text-[10px] text-slate-500">Rate</label>
                             <input
@@ -1140,8 +1854,25 @@ export default function AiAssistantWidget() {
                                 const r = Math.max(0, Number(e.target.value) || 0);
                                 patchInvoiceItems(displayItems.map((row, rIdx) => (rIdx === idx ? { ...row, rate: r } : row)));
                               }}
-                              className="w-20 px-1.5 py-0.5 border border-slate-300 rounded text-right bg-slate-50"
+                              className="w-16 px-1.5 py-0.5 border border-slate-300 rounded text-right bg-slate-50"
                             />
+                            {draft.withTax && (
+                              <>
+                                <label className="text-[10px] text-slate-500">GST%</label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="any"
+                                  value={it.gstRate !== undefined ? it.gstRate : gstPct}
+                                  onChange={(e) => {
+                                    const g = Math.max(0, Number(e.target.value) || 0);
+                                    patchInvoiceItems(displayItems.map((row, rIdx) => (rIdx === idx ? { ...row, gstRate: g } : row)));
+                                  }}
+                                  className="w-12 px-1 py-0.5 border border-slate-300 rounded text-right bg-slate-50"
+                                />
+                              </>
+                            )}
                             <span className="ml-auto font-bold text-[#0f2942]">
                               {formatCurrencyUtil((Number(it.quantity) || 0) * (Number(it.rate) || 0), currencySymbol)}
                             </span>
@@ -1150,7 +1881,7 @@ export default function AiAssistantWidget() {
                       ) : (
                         <div key={idx} className="flex justify-between font-mono text-slate-700">
                           <span>
-                            {it.productName} ({it.quantity} × {formatCurrencyUtil(it.rate, currencySymbol)})
+                            {it.productName} ({it.quantity} × {formatCurrencyUtil(it.rate, currencySymbol)}{draft.withTax ? ` · ${it.gstRate ?? gstPct}% GST` : ''})
                           </span>
                           <span className="font-bold">
                             {formatCurrencyUtil(it.quantity * it.rate, currencySymbol)}
@@ -1183,147 +1914,334 @@ export default function AiAssistantWidget() {
                           className="accent-[#0f2942] cursor-pointer"
                         />
                         <span>GST</span>
-                        {draft.withTax && (
+                        {draft.withTax && distinctItemRates.length <= 1 && (
                           <input
                             type="number"
                             min="0"
                             max="100"
-                            value={draft.gstRate ?? defaultTaxRate}
+                            value={distinctItemRates[0] ?? draft.gstRate ?? defaultTaxRate}
                             onChange={(e) => {
+                              const nextG = Math.max(0, Number(e.target.value) || 0);
                               updateMessageStatus(msg.id, {
                                 actionStatus: 'PENDING',
                                 actionNote: undefined,
                                 plan: {
                                   ...plan,
-                                  voucherDraft: { ...draft, gstRate: Math.max(0, Number(e.target.value) || 0) }
+                                  voucherDraft: {
+                                    ...draft,
+                                    gstRate: nextG,
+                                    items: displayItems.map(row => ({ ...row, gstRate: nextG }))
+                                  }
                                 }
                               });
                             }}
                             className="w-12 px-1 py-0.5 border border-slate-300 rounded font-mono text-right bg-white text-[11px]"
                           />
                         )}
-                        {draft.withTax && <span>%</span>}
+                        {draft.withTax && distinctItemRates.length <= 1 && <span>%</span>}
+                        {draft.withTax && distinctItemRates.length > 1 && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-[#0f2942] font-mono text-[10px] font-bold">
+                            Multi ({distinctItemRates.map(r => `${r}%`).join('+')})
+                          </span>
+                        )}
                       </label>
                     ) : (
                       <span className="text-[10px] text-emerald-700 font-semibold">
-                        {draft.withTax ? `+ GST ${draft.gstRate ?? defaultTaxRate}%` : 'No GST'}
+                        {draft.withTax
+                          ? distinctItemRates.length > 1
+                            ? `Multi-GST (${distinctItemRates.map(r => `${r}%`).join(' + ')})`
+                            : `+ GST ${distinctItemRates[0] ?? draft.gstRate ?? defaultTaxRate}%`
+                          : 'No GST'}
                       </span>
                     )}
                     <span className="font-mono font-extrabold text-[#0f2942]">
                       Total: {formatCurrencyUtil(estTotal, currencySymbol)}
                     </span>
                   </div>
+                  {draft.withTax && (distinctItemRates.length > 1 || draft.useRateWiseLedgers) && (
+                    <div className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">
+                      Ledgers:{' '}
+                      {distinctItemRates
+                        .map(r => findRateMatchedLedger(ledgers, isSalesCard, r, activeCompany?.id)?.name || buildRateLedgerName(isSalesCard, r))
+                        .join(', ')}
+                    </div>
+                  )}
+                  {Array.isArray(draft.costCenterAllocations) && draft.costCenterAllocations.length > 0 && (
+                    <div className="pt-1 border-t border-slate-200/80 space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-500">
+                        <span>Cost Center Allocations</span>
+                        {!isDone && !isCancelled && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const currentTotal = (draft.costCenterAllocations || []).reduce((s, a) => s + (Number(a.amount) || 0), 0);
+                              const rem = Math.max(0, Number((itemsSubTotal - currentTotal).toFixed(2)));
+                              updateMessageStatus(msg.id, {
+                                actionStatus: 'PENDING',
+                                actionNote: undefined,
+                                plan: {
+                                  ...plan,
+                                  voucherDraft: {
+                                    ...draft,
+                                    costCenterAllocations: [...(draft.costCenterAllocations || []), { costCenterName: '', amount: rem }]
+                                  }
+                                }
+                              });
+                            }}
+                            className="text-[#0f2942] hover:underline flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <Plus size={11} /> Add
+                          </button>
+                        )}
+                      </div>
+                      {draft.costCenterAllocations.map((alloc, aIdx) =>
+                        !isDone && !isCancelled ? (
+                          <div key={aIdx} className="flex items-center gap-1">
+                            <input
+                              type="text"
+                              list="ai-assistant-costcenters-list"
+                              value={alloc.costCenterName}
+                              placeholder="Cost Center..."
+                              onChange={(e) => {
+                                const next = (draft.costCenterAllocations || []).map((r, i) =>
+                                  i === aIdx ? { ...r, costCenterName: e.target.value } : r
+                                );
+                                updateMessageStatus(msg.id, {
+                                  actionStatus: 'PENDING',
+                                  actionNote: undefined,
+                                  plan: { ...plan, voucherDraft: { ...draft, costCenterAllocations: next } }
+                                });
+                              }}
+                              className="flex-1 min-w-0 px-1.5 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-[11px]"
+                            />
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={alloc.amount}
+                              onChange={(e) => {
+                                const val = Math.max(0, Number(e.target.value) || 0);
+                                const next = (draft.costCenterAllocations || []).map((r, i) =>
+                                  i === aIdx ? { ...r, amount: val } : r
+                                );
+                                updateMessageStatus(msg.id, {
+                                  actionStatus: 'PENDING',
+                                  actionNote: undefined,
+                                  plan: { ...plan, voucherDraft: { ...draft, costCenterAllocations: next } }
+                                });
+                              }}
+                              className="w-20 px-1.5 py-0.5 border border-slate-300 rounded font-mono text-right bg-white text-[11px]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = (draft.costCenterAllocations || []).filter((_, i) => i !== aIdx);
+                                updateMessageStatus(msg.id, {
+                                  actionStatus: 'PENDING',
+                                  actionNote: undefined,
+                                  plan: { ...plan, voucherDraft: { ...draft, costCenterAllocations: next } }
+                                });
+                              }}
+                              className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        ) : (
+                          <div key={aIdx} className="flex justify-between font-mono text-[10px] text-slate-700">
+                            <span>{alloc.costCenterName}</span>
+                            <span>{formatCurrencyUtil(Number(alloc.amount) || 0, currencySymbol)}</span>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })() : plan.voucherDraft.journalLines && plan.voucherDraft.journalLines.length > 0 ? (
-              <div className="space-y-1 text-[11px] font-mono">
+              <div className="space-y-1.5 text-[11px] font-mono">
                 {plan.voucherDraft.journalLines.map((jl, idx) => (
-                  <div key={idx} className="flex justify-between">
-                    <span>{jl.side} {jl.ledgerName}</span>
-                    <span>{formatCurrencyUtil(jl.amount, currencySymbol)}</span>
+                  <div key={idx} className="space-y-0.5">
+                    <div className="flex justify-between">
+                      <span>{jl.side} {jl.ledgerName}</span>
+                      <span>{formatCurrencyUtil(jl.amount, currencySymbol)}</span>
+                    </div>
+                    {Array.isArray(jl.costCenterAllocations) && jl.costCenterAllocations.length > 0 && (
+                      <div className="pl-3 text-[10px] text-slate-500 font-sans">
+                        Cost Centers: {jl.costCenterAllocations.map(a => `${a.costCenterName} (${formatCurrencyUtil(a.amount, currencySymbol)})`).join(', ')}
+                      </div>
+                    )}
                   </div>
                 ))}
+                {Array.isArray(plan.voucherDraft.costCenterAllocations) && plan.voucherDraft.costCenterAllocations.length > 0 && (
+                  <div className="pt-1 border-t border-slate-200/80 text-[10px] font-sans text-slate-600">
+                    Cost Centers: {plan.voucherDraft.costCenterAllocations.map(a => `${a.costCenterName} (${formatCurrencyUtil(a.amount, currencySymbol)})`).join(', ')}
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="space-y-1.5 text-[11px]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold shrink-0">Account:</span>
-                  {!isDone && !isCancelled ? (
-                    <input
-                      type="text"
-                      value={plan.voucherDraft.accountName ?? 'Cash'}
-                      onChange={(e) => {
-                        updateMessageStatus(msg.id, {
-                          actionStatus: 'PENDING',
-                          actionNote: undefined,
-                          plan: {
-                            ...plan,
-                            voucherDraft: {
-                              ...plan.voucherDraft!,
-                              accountName: e.target.value
+            ) : (() => {
+              const draft = plan.voucherDraft!;
+              const normalAmt =
+                Number(draft.amount) ||
+                (Array.isArray(draft.items)
+                  ? draft.items.reduce((s, it) => s + (Number(it.quantity) || 1) * (Number(it.rate) || 0), 0)
+                  : 0);
+              const ccAllocs = Array.isArray(draft.costCenterAllocations) ? draft.costCenterAllocations : [];
+              const patchNormalCc = (nextAllocs: typeof ccAllocs) => {
+                updateMessageStatus(msg.id, {
+                  actionStatus: 'PENDING',
+                  actionNote: undefined,
+                  plan: {
+                    ...plan,
+                    voucherDraft: { ...draft, costCenterAllocations: nextAllocs }
+                  }
+                });
+              };
+
+              return (
+                <div className="space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Account:</span>
+                    {!isDone && !isCancelled ? (
+                      <input
+                        type="text"
+                        list="ai-assistant-ledgers-list"
+                        value={draft.accountName ?? 'Cash'}
+                        onChange={(e) => {
+                          updateMessageStatus(msg.id, {
+                            actionStatus: 'PENDING',
+                            actionNote: undefined,
+                            plan: {
+                              ...plan,
+                              voucherDraft: { ...draft, accountName: e.target.value }
                             }
-                          }
-                        });
-                      }}
-                      className="flex-1 max-w-[190px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
-                    />
-                  ) : (
-                    <span className="font-semibold text-[#0f2942]">
-                      {plan.voucherDraft.accountName || 'Cash'}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold shrink-0">Particulars:</span>
-                  {!isDone && !isCancelled ? (
-                    <input
-                      type="text"
-                      value={plan.voucherDraft.counterpartyName ?? plan.voucherDraft.partyName ?? plan.voucherDraft.items?.[0]?.productName ?? ''}
-                      placeholder="Ledger / Party Name"
-                      onChange={(e) => {
-                        updateMessageStatus(msg.id, {
-                          actionStatus: 'PENDING',
-                          actionNote: undefined,
-                          plan: {
-                            ...plan,
-                            voucherDraft: {
-                              ...plan.voucherDraft!,
-                              counterpartyName: e.target.value
+                          });
+                        }}
+                        className="flex-1 max-w-[190px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                      />
+                    ) : (
+                      <span className="font-semibold text-[#0f2942]">
+                        {draft.accountName || 'Cash'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Particulars:</span>
+                    {!isDone && !isCancelled ? (
+                      <input
+                        type="text"
+                        list="ai-assistant-ledgers-list"
+                        value={draft.counterpartyName ?? draft.partyName ?? draft.items?.[0]?.productName ?? ''}
+                        placeholder="Ledger / Party Name"
+                        onChange={(e) => {
+                          updateMessageStatus(msg.id, {
+                            actionStatus: 'PENDING',
+                            actionNote: undefined,
+                            plan: {
+                              ...plan,
+                              voucherDraft: { ...draft, counterpartyName: e.target.value }
                             }
-                          }
-                        });
-                      }}
-                      className="flex-1 max-w-[190px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
-                    />
-                  ) : (
-                    <span className="font-semibold text-[#0f2942]">
-                      {plan.voucherDraft.counterpartyName || plan.voucherDraft.partyName || plan.voucherDraft.items?.[0]?.productName || 'General'}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <span className="font-semibold shrink-0">Amount ({currencySymbol}):</span>
-                  {!isDone && !isCancelled ? (
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={
-                        Number(plan.voucherDraft.amount) ||
-                        (Array.isArray(plan.voucherDraft.items)
-                          ? plan.voucherDraft.items.reduce((s, it) => s + (Number(it.quantity) || 1) * (Number(it.rate) || 0), 0)
-                          : 0)
-                      }
-                      onChange={(e) => {
-                        const val = Math.max(0, Number(e.target.value) || 0);
-                        updateMessageStatus(msg.id, {
-                          actionStatus: 'PENDING',
-                          actionNote: undefined,
-                          plan: {
-                            ...plan,
-                            voucherDraft: {
-                              ...plan.voucherDraft!,
-                              amount: val
+                          });
+                        }}
+                        className="flex-1 max-w-[190px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                      />
+                    ) : (
+                      <span className="font-semibold text-[#0f2942]">
+                        {draft.counterpartyName || draft.partyName || draft.items?.[0]?.productName || 'General'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="font-semibold shrink-0">Amount ({currencySymbol}):</span>
+                    {!isDone && !isCancelled ? (
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={normalAmt}
+                        onChange={(e) => {
+                          const val = Math.max(0, Number(e.target.value) || 0);
+                          updateMessageStatus(msg.id, {
+                            actionStatus: 'PENDING',
+                            actionNote: undefined,
+                            plan: {
+                              ...plan,
+                              voucherDraft: { ...draft, amount: val }
                             }
-                          }
-                        });
-                      }}
-                      className="w-28 px-2 py-0.5 border border-slate-300 rounded font-mono font-bold text-[#0f2942] bg-white text-xs text-right"
-                    />
-                  ) : (
-                    <span className="font-mono font-bold text-[#0f2942]">
-                      {formatCurrencyUtil(
-                        Number(plan.voucherDraft.amount) ||
-                          (Array.isArray(plan.voucherDraft.items)
-                            ? plan.voucherDraft.items.reduce((s, it) => s + (Number(it.quantity) || 1) * (Number(it.rate) || 0), 0)
-                            : 0),
-                        currencySymbol
+                          });
+                        }}
+                        className="w-28 px-2 py-0.5 border border-slate-300 rounded font-mono font-bold text-[#0f2942] bg-white text-xs text-right"
+                      />
+                    ) : (
+                      <span className="font-mono font-bold text-[#0f2942]">
+                        {formatCurrencyUtil(normalAmt, currencySymbol)}
+                      </span>
+                    )}
+                  </div>
+
+                  {(ccAllocs.length > 0 || (!isDone && !isCancelled)) && (
+                    <div className="pt-1 border-t border-slate-200/80 space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-500">
+                        <span>Cost Centers {ccAllocs.length > 0 ? `(${ccAllocs.length})` : '(Optional)'}</span>
+                        {!isDone && !isCancelled && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const allocated = ccAllocs.reduce((s, a) => s + (Number(a.amount) || 0), 0);
+                              const rem = Math.max(0, Number((normalAmt - allocated).toFixed(2)));
+                              patchNormalCc([...ccAllocs, { costCenterName: '', amount: rem }]);
+                            }}
+                            className="text-[#0f2942] hover:underline flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <Plus size={11} /> Allocate
+                          </button>
+                        )}
+                      </div>
+                      {ccAllocs.map((alloc, aIdx) =>
+                        !isDone && !isCancelled ? (
+                          <div key={aIdx} className="flex items-center gap-1">
+                            <input
+                              type="text"
+                              list="ai-assistant-costcenters-list"
+                              value={alloc.costCenterName}
+                              placeholder="Cost Center (e.g. Marketing)"
+                              onChange={(e) => {
+                                patchNormalCc(ccAllocs.map((r, i) => (i === aIdx ? { ...r, costCenterName: e.target.value } : r)));
+                              }}
+                              className="flex-1 min-w-0 px-1.5 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-[11px]"
+                            />
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={alloc.amount}
+                              onChange={(e) => {
+                                const val = Math.max(0, Number(e.target.value) || 0);
+                                patchNormalCc(ccAllocs.map((r, i) => (i === aIdx ? { ...r, amount: val } : r)));
+                              }}
+                              className="w-20 px-1.5 py-0.5 border border-slate-300 rounded font-mono text-right bg-white text-[11px]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => patchNormalCc(ccAllocs.filter((_, i) => i !== aIdx))}
+                              className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                              title="Remove allocation"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        ) : (
+                          <div key={aIdx} className="flex justify-between font-mono text-[10px] text-slate-700">
+                            <span>{alloc.costCenterName}</span>
+                            <span>{formatCurrencyUtil(Number(alloc.amount) || 0, currencySymbol)}</span>
+                          </div>
+                        )
                       )}
-                    </span>
+                    </div>
                   )}
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </>
         )}
 
@@ -1355,17 +2273,138 @@ export default function AiAssistantWidget() {
           </>
         )}
 
-        {plan.actionType === 'CREATE_GODOWN' && plan.godownDraft && (
-          <>
-            <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
-              <Package size={13} /> New Godown: {plan.godownDraft.godownName}
+        {plan.actionType === 'CREATE_GODOWN' && (() => {
+          const gDraft = plan.godownDraft || { godownName: '', alias: '', parentGodown: 'Primary', address: '' };
+          const patchGodown = (patch: Partial<typeof gDraft>) => {
+            updateMessageStatus(msg.id, {
+              actionStatus: 'PENDING',
+              actionNote: undefined,
+              plan: {
+                ...plan,
+                godownDraft: { ...gDraft, ...patch }
+              }
+            });
+          };
+
+          return (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
+                <Package size={13} /> New Godown
+              </div>
+              {!isDone && !isCancelled ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Name:</span>
+                    <input
+                      type="text"
+                      value={gDraft.godownName ?? ''}
+                      placeholder="e.g. Surat Warehouse"
+                      onChange={(e) => patchGodown({ godownName: e.target.value })}
+                      className="flex-1 max-w-[195px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Under:</span>
+                    <select
+                      value={gDraft.parentGodown || 'Primary'}
+                      onChange={(e) => patchGodown({ parentGodown: e.target.value })}
+                      className="flex-1 max-w-[195px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                    >
+                      <option value="Primary">Primary</option>
+                      {godowns.map(g => (
+                        <option key={g.id || g.name} value={g.name}>
+                          {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Alias:</span>
+                    <input
+                      type="text"
+                      value={gDraft.alias ?? ''}
+                      placeholder="Optional short code"
+                      onChange={(e) => patchGodown({ alias: e.target.value })}
+                      className="flex-1 max-w-[195px] px-2 py-0.5 border border-slate-300 rounded font-medium text-slate-700 bg-white text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Address:</span>
+                    <input
+                      type="text"
+                      value={gDraft.address ?? ''}
+                      placeholder="Optional address"
+                      onChange={(e) => patchGodown({ address: e.target.value })}
+                      className="flex-1 max-w-[195px] px-2 py-0.5 border border-slate-300 rounded font-medium text-slate-700 bg-white text-xs"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-600">
+                  <div className="font-bold text-[#0f2942]">{gDraft.godownName}</div>
+                  <div>
+                    Parent: <span className="font-semibold text-slate-800">{gDraft.parentGodown || 'Primary'}</span>
+                    {gDraft.alias && <> · Alias: {gDraft.alias}</>}
+                    {gDraft.address && <> · Address: {gDraft.address}</>}
+                  </div>
+                </div>
+              )}
             </div>
-            <div className="text-[11px] text-slate-600">
-              Parent: <span className="font-semibold text-slate-800">{plan.godownDraft.parentGodown || 'Primary'}</span>
-              {plan.godownDraft.address && <> · Address: {plan.godownDraft.address}</>}
+          );
+        })()}
+
+        {plan.actionType === 'CREATE_COST_CENTER' && (() => {
+          const ccDraft = plan.costCenterDraft || { costCenterName: '', categoryName: '' };
+          const patchCc = (patch: Partial<typeof ccDraft>) => {
+            updateMessageStatus(msg.id, {
+              actionStatus: 'PENDING',
+              actionNote: undefined,
+              plan: {
+                ...plan,
+                costCenterDraft: { ...ccDraft, ...patch }
+              }
+            });
+          };
+
+          return (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
+                <Package size={13} /> New Cost Center
+              </div>
+              {!isDone && !isCancelled ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Name:</span>
+                    <input
+                      type="text"
+                      value={ccDraft.costCenterName ?? ''}
+                      placeholder="e.g. Marketing Dept / Site A"
+                      onChange={(e) => patchCc({ costCenterName: e.target.value })}
+                      className="flex-1 max-w-[195px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Category:</span>
+                    <input
+                      type="text"
+                      value={ccDraft.categoryName ?? ''}
+                      placeholder="Optional (e.g. Departments)"
+                      onChange={(e) => patchCc({ categoryName: e.target.value })}
+                      className="flex-1 max-w-[195px] px-2 py-0.5 border border-slate-300 rounded font-medium text-slate-700 bg-white text-xs"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-600">
+                  <div className="font-bold text-[#0f2942]">{ccDraft.costCenterName}</div>
+                  {ccDraft.categoryName && (
+                    <div>Category: <span className="font-semibold text-slate-800">{ccDraft.categoryName}</span></div>
+                  )}
+                </div>
+              )}
             </div>
-          </>
-        )}
+          );
+        })()}
 
         {plan.actionType === 'DELETE_VOUCHER' && plan.deleteTarget && (
           <>
@@ -1574,6 +2613,17 @@ export default function AiAssistantWidget() {
           <datalist id="ai-assistant-ledgers-list">
             {ledgers.map(l => (
               <option key={l.id || l.name} value={l.name} />
+            ))}
+          </datalist>
+          <datalist id="ai-assistant-godowns-list">
+            <option value="Main Location" />
+            {godowns.map(g => (
+              <option key={g.id || g.name} value={g.name} />
+            ))}
+          </datalist>
+          <datalist id="ai-assistant-costcenters-list">
+            {costCenters.map(cc => (
+              <option key={cc.id || cc.name} value={cc.name} />
             ))}
           </datalist>
         </div>

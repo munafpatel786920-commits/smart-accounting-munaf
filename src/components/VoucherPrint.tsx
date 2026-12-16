@@ -18,6 +18,13 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
 
   const ledger = ledgers.find(l => l.id === voucher.ledgerId);
   const salesPurchaseLedger = ledgers.find(l => l.id === voucher.salesPurchaseLedgerId);
+  const itemSpLedgerNames = Array.from(
+    new Set(
+      (voucher.items || [])
+        .map(it => (it.ledgerId ? ledgers.find(l => l.id === it.ledgerId)?.name : ''))
+        .filter((n): n is string => Boolean(n))
+    )
+  );
   const debitLedger = ledgers.find(l => l.id === voucher.debitLedgerId);
   const creditLedger = ledgers.find(l => l.id === voucher.creditLedgerId);
 
@@ -43,6 +50,38 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
       (l.bankAccountNumber || l.bankName || l.bankIfscCode)
     );
   }, [ledgers]);
+
+  const printGstSlabs = React.useMemo(() => {
+    if (voucher.mode !== 'Invoice' || voucher.withTax === false || (voucher.taxType && voucher.taxType !== 'GST')) return [];
+    const items = voucher.items || [];
+    if (items.length === 0) return [];
+    const map = new Map<number, { rate: number; taxable: number; cgst: number; sgst: number; igst: number }>();
+    items.forEach(it => {
+      const prod = products.find(p => p.id === it.productId);
+      const r = it.gstRate !== undefined ? Number(it.gstRate) : (voucher.isMultiGst && prod?.gstRate !== undefined ? Number(prod.gstRate) : (Number(voucher.gstRate) || 0));
+      const amt = Number(it.amount) || 0;
+      const itemTax = (amt * r) / 100;
+      const cgst = it.cgst !== undefined ? Number(it.cgst) : (!voucher.isInterState ? Number((itemTax / 2).toFixed(2)) : 0);
+      const sgst = it.sgst !== undefined ? Number(it.sgst) : (!voucher.isInterState ? Number((itemTax / 2).toFixed(2)) : 0);
+      const igst = it.igst !== undefined ? Number(it.igst) : (voucher.isInterState ? Number(itemTax.toFixed(2)) : 0);
+      const cur = map.get(r) || { rate: r, taxable: 0, cgst: 0, sgst: 0, igst: 0 };
+      cur.taxable += amt;
+      cur.cgst += cgst;
+      cur.sgst += sgst;
+      cur.igst += igst;
+      map.set(r, cur);
+    });
+    return Array.from(map.values()).sort((a, b) => a.rate - b.rate);
+  }, [voucher, products]);
+
+  const showPrintGstCol = Boolean(
+    voucher.mode === 'Invoice' &&
+    !isStockJournal &&
+    !isPhysicalStock &&
+    voucher.withTax !== false &&
+    (!voucher.taxType || voucher.taxType === 'GST') &&
+    (voucher.isMultiGst || printGstSlabs.length > 1 || voucher.items?.some(i => i.gstRate !== undefined))
+  );
 
   if (voucher.isPos) {
     const totalQty = voucher.items?.reduce((s, i) => s + (Number(i.quantity) || 0), 0) || 0;
@@ -126,19 +165,26 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
           </div>
           {voucher.withTax !== false && !['Payment', 'Receipt', 'Contra'].includes(voucher.type) && (
             <>
-              {voucher.igst !== undefined && voucher.igst > 0 ? (
+              {printGstSlabs.length > 1 ? (
+                printGstSlabs.map(slab => (
+                  <div key={slab.rate} className="flex justify-between">
+                    <span>{voucher.isInterState ? `IGST (${slab.rate}%):` : `CGST+SGST (${slab.rate}%):`}</span>
+                    <span>{formatCurrency(voucher.isInterState ? slab.igst : slab.cgst + slab.sgst)}</span>
+                  </div>
+                ))
+              ) : voucher.igst !== undefined && voucher.igst > 0 ? (
                 <div className="flex justify-between">
-                  <span>IGST ({voucher.gstRate}%):</span>
+                  <span>IGST ({printGstSlabs[0]?.rate ?? voucher.gstRate}%):</span>
                   <span>{formatCurrency(voucher.igst)}</span>
                 </div>
               ) : (
                 <>
                   <div className="flex justify-between">
-                    <span>CGST ({(voucher.gstRate || 18)/2}%):</span>
+                    <span>CGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18)/2}%):</span>
                     <span>{formatCurrency(voucher.cgst || 0)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>SGST ({(voucher.gstRate || 18)/2}%):</span>
+                    <span>SGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18)/2}%):</span>
                     <span>{formatCurrency(voucher.sgst || 0)}</span>
                   </div>
                 </>
@@ -279,8 +325,13 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
               {activeParty?.address && (
                 <p className="text-xs text-gray-600 max-w-sm">{activeParty.address}</p>
               )}
-              {salesPurchaseLedger && (
-                <p><span className="font-bold">{voucher.type?.includes('Sales') ? 'Sales A/c' : 'Purchase A/c'}:</span> {salesPurchaseLedger.name}</p>
+              {(itemSpLedgerNames.length > 0 || salesPurchaseLedger) && (
+                <p>
+                  <span className="font-bold">
+                    {['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(voucher.type) ? 'Sales A/c' : 'Purchase A/c'}:
+                  </span>{' '}
+                  {itemSpLedgerNames.length > 0 ? itemSpLedgerNames.join(', ') : salesPurchaseLedger?.name}
+                </p>
               )}
             </>
           )}
@@ -342,7 +393,10 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                 )}
                 <th className="border-r border-[#000000] p-2 text-right w-24">Rate</th>
                 {!isStockJournal && !isPhysicalStock && (
-                  <th className="border-r border-[#000000] p-2 text-right w-24">Discount</th>
+                  <th className="border-r border-[#000000] p-2 text-right w-20">Discount</th>
+                )}
+                {showPrintGstCol && (
+                  <th className="border-r border-[#000000] p-2 text-right w-16">GST %</th>
                 )}
                 <th className="p-2 text-right w-24">{isPhysicalStock ? 'Value' : 'Amount'}</th>
               </tr>
@@ -366,6 +420,11 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                       )}
                       {!isStockJournal && !isPhysicalStock && item.godownId && (
                         <div className="text-[10px] text-gray-500 italic mt-0.5 ml-2">Godown: {resolveGodownName(item.godownId)}</div>
+                      )}
+                      {!isStockJournal && !isPhysicalStock && itemSpLedgerNames.length > 1 && item.ledgerId && (
+                        <div className="text-[10px] text-gray-500 mt-0.5 ml-2">
+                          A/c: {ledgers.find(l => l.id === item.ledgerId)?.name}
+                        </div>
                       )}
                     </td>
                     {isStockJournal ? (
@@ -397,6 +456,9 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                     <td className="border-r border-[#000000] p-2 text-right">{formatCurrency(item.rate || 0)}</td>
                     {!isStockJournal && !isPhysicalStock && (
                       <td className="border-r border-[#000000] p-2 text-right">{item.discount !== undefined && item.discount > 0 ? `${item.discount}%` : '-'}</td>
+                    )}
+                    {showPrintGstCol && (
+                      <td className="border-r border-[#000000] p-2 text-right font-mono">{item.gstRate !== undefined ? item.gstRate : (product?.gstRate ?? voucher.gstRate ?? 0)}%</td>
                     )}
                     <td className="p-2 text-right">{formatCurrency(item.amount)}</td>
                   </tr>
@@ -453,6 +515,7 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                   )}
                   <td className="border-r border-[#000000] p-2"></td>
                   {!isStockJournal && !isPhysicalStock && <td className="border-r border-[#000000] p-2"></td>}
+                  {showPrintGstCol && <td className="border-r border-[#000000] p-2"></td>}
                   <td className="p-2"></td>
                 </tr>
               ))}
@@ -520,19 +583,41 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
                 <>
                   {(!voucher.taxType || voucher.taxType === 'GST') && (
                     <>
-                      {voucher.igst && voucher.igst > 0 ? (
+                      {printGstSlabs.length > 1 ? (
+                        printGstSlabs.map(slab => (
+                          <React.Fragment key={slab.rate}>
+                            {voucher.isInterState || (voucher.igst && voucher.igst > 0) ? (
+                              <div className="flex justify-between">
+                                <span>IGST ({slab.rate}% on {formatCurrency(slab.taxable)}):</span>
+                                <span>{formatCurrency(slab.igst)}</span>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex justify-between">
+                                  <span>CGST ({slab.rate / 2}% on {formatCurrency(slab.taxable)}):</span>
+                                  <span>{formatCurrency(slab.cgst)}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span>SGST ({slab.rate / 2}% on {formatCurrency(slab.taxable)}):</span>
+                                  <span>{formatCurrency(slab.sgst)}</span>
+                                </div>
+                              </>
+                            )}
+                          </React.Fragment>
+                        ))
+                      ) : voucher.igst && voucher.igst > 0 ? (
                         <div className="flex justify-between">
-                          <span>IGST ({voucher.gstRate}%):</span>
+                          <span>IGST ({printGstSlabs[0]?.rate ?? voucher.gstRate}%):</span>
                           <span>{formatCurrency(voucher.igst)}</span>
                         </div>
                       ) : (
                         <>
                           <div className="flex justify-between">
-                            <span>CGST ({(voucher.gstRate || 18)/2}%):</span>
+                            <span>CGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18)/2}%):</span>
                             <span>{formatCurrency(voucher.cgst)}</span>
                           </div>
                           <div className="flex justify-between">
-                            <span>SGST ({(voucher.gstRate || 18)/2}%):</span>
+                            <span>SGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18)/2}%):</span>
                             <span>{formatCurrency(voucher.sgst)}</span>
                           </div>
                         </>

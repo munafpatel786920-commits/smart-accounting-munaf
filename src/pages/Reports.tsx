@@ -774,15 +774,47 @@ export default function Reports() {
             else if (v.type === 'Receipt') ledgerChange += v.totalAmount;
           }
 
-          const isMatchedSalesPurchaseLedger = v.salesPurchaseLedgerId 
-            ? (v.salesPurchaseLedgerId === ledgerId)
-            : (['Sales', 'Debit Note'].includes(v.type)
-                ? (ledger.group === 'Sales Accounts' || ledger.name.toLowerCase() === 'sales a/c')
-                : (ledger.group === 'Purchase Accounts' || ledger.name.toLowerCase() === 'purchase a/c'));
+          const isSpVoucherType = ['Sales', 'Debit Note', 'Purchase', 'Credit Note'].includes(v.type);
+          const hasItemSpecificLedgers =
+            isSpVoucherType && Array.isArray(v.items) && v.items.some(item => !!item.ledgerId);
 
-          if (isMatchedSalesPurchaseLedger) {
-            if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= amountToUse;
-            else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange += amountToUse;
+          const isMatchedSalesPurchaseLedger = v.salesPurchaseLedgerId
+            ? v.salesPurchaseLedgerId === ledgerId
+            : ['Sales', 'Debit Note'].includes(v.type)
+              ? ledger.group === 'Sales Accounts' || ledger.name.toLowerCase() === 'sales a/c'
+              : ledger.group === 'Purchase Accounts' || ledger.name.toLowerCase() === 'purchase a/c';
+
+          if (hasItemSpecificLedgers && v.items) {
+            let itemSumForLedger = 0;
+            let totalItemsAmt = 0;
+            v.items.forEach(item => {
+              const itemAmt = Number(item.amount) || 0;
+              totalItemsAmt += itemAmt;
+              const matches = item.ledgerId ? item.ledgerId === ledgerId : isMatchedSalesPurchaseLedger;
+              if (matches) itemSumForLedger += itemAmt;
+            });
+            if (isMatchedSalesPurchaseLedger) {
+              const diff = Number((amountToUse - totalItemsAmt).toFixed(2));
+              if (Math.abs(diff) > 0.001) itemSumForLedger += diff;
+            }
+            if (itemSumForLedger !== 0) {
+              if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= itemSumForLedger;
+              else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange += itemSumForLedger;
+            }
+          } else {
+            if (isMatchedSalesPurchaseLedger) {
+              if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= amountToUse;
+              else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange += amountToUse;
+            }
+
+            if (!isMatchedSalesPurchaseLedger && v.items && Array.isArray(v.items)) {
+              v.items.forEach(item => {
+                if (item.ledgerId === ledgerId) {
+                  if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= Number(item.amount) || 0;
+                  else ledgerChange += Number(item.amount) || 0;
+                }
+              });
+            }
           }
 
           if (v.additionalCharges && Array.isArray(v.additionalCharges)) {
@@ -791,15 +823,6 @@ export default function Reports() {
                 const chargeAmt = Number(charge.amount) || 0;
                 if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= chargeAmt;
                 else ledgerChange += chargeAmt;
-              }
-            });
-          }
-
-          if (!isMatchedSalesPurchaseLedger && v.items && Array.isArray(v.items)) {
-            v.items.forEach(item => {
-              if (item.ledgerId === ledgerId) {
-                if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= (Number(item.amount) || 0);
-                else ledgerChange += (Number(item.amount) || 0);
               }
             });
           }
@@ -924,15 +947,47 @@ export default function Reports() {
         else if (v.type === 'Receipt') ledgerChange += v.totalAmount;
       }
 
-      const isMatchedSalesPurchaseLedger = v.salesPurchaseLedgerId 
-        ? (v.salesPurchaseLedgerId === ledgerId)
-        : (['Sales', 'Debit Note'].includes(v.type)
-            ? (ledger.group === 'Sales Accounts' || ledger.name.toLowerCase() === 'sales a/c')
-            : (ledger.group === 'Purchase Accounts' || ledger.name.toLowerCase() === 'purchase a/c'));
+      const isSpVoucherType = ['Sales', 'Debit Note', 'Purchase', 'Credit Note'].includes(v.type);
+      const hasItemSpecificLedgers =
+        isSpVoucherType && Array.isArray(v.items) && v.items.some(item => !!item.ledgerId);
 
-      if (isMatchedSalesPurchaseLedger) {
-        if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= amountToUse;
-        else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange += amountToUse;
+      const isMatchedSalesPurchaseLedger = v.salesPurchaseLedgerId
+        ? v.salesPurchaseLedgerId === ledgerId
+        : ['Sales', 'Debit Note'].includes(v.type)
+          ? ledger.group === 'Sales Accounts' || ledger.name.toLowerCase() === 'sales a/c'
+          : ledger.group === 'Purchase Accounts' || ledger.name.toLowerCase() === 'purchase a/c';
+
+      if (hasItemSpecificLedgers && v.items) {
+        let itemSumForLedger = 0;
+        let totalItemsAmt = 0;
+        v.items.forEach(item => {
+          const itemAmt = Number(item.amount) || 0;
+          totalItemsAmt += itemAmt;
+          const matches = item.ledgerId ? item.ledgerId === ledgerId : isMatchedSalesPurchaseLedger;
+          if (matches) itemSumForLedger += itemAmt;
+        });
+        if (isMatchedSalesPurchaseLedger) {
+          const diff = Number((amountToUse - totalItemsAmt).toFixed(2));
+          if (Math.abs(diff) > 0.001) itemSumForLedger += diff;
+        }
+        if (itemSumForLedger !== 0) {
+          if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= itemSumForLedger;
+          else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange += itemSumForLedger;
+        }
+      } else {
+        if (isMatchedSalesPurchaseLedger) {
+          if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= amountToUse;
+          else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange += amountToUse;
+        }
+
+        if (!isMatchedSalesPurchaseLedger && v.items && Array.isArray(v.items)) {
+          v.items.forEach(item => {
+            if (item.ledgerId === ledgerId) {
+              if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= Number(item.amount) || 0;
+              else ledgerChange += Number(item.amount) || 0;
+            }
+          });
+        }
       }
 
       if (v.additionalCharges && Array.isArray(v.additionalCharges)) {
@@ -941,15 +996,6 @@ export default function Reports() {
             const chargeAmt = Number(charge.amount) || 0;
             if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= chargeAmt;
             else ledgerChange += chargeAmt;
-          }
-        });
-      }
-
-      if (!isMatchedSalesPurchaseLedger && v.items && Array.isArray(v.items)) {
-        v.items.forEach(item => {
-          if (item.ledgerId === ledgerId) {
-            if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= (Number(item.amount) || 0);
-            else ledgerChange += (Number(item.amount) || 0);
           }
         });
       }
@@ -1097,16 +1143,24 @@ export default function Reports() {
 
         if (v.mode === 'Invoice' && v.items && v.items.length > 0) {
           const itemSum = v.items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+          const weightedTaxSum = v.items.reduce((s, it) => {
+            const p = products.find(pr => pr.id === it.productId);
+            const r = it.gstRate !== undefined ? Number(it.gstRate) : (p?.gstRate !== undefined ? Number(p.gstRate) : headerRate);
+            return s + (Number(it.amount) || 0) * r;
+          }, 0);
           v.items.forEach(it => {
             const prod = products.find(p => p.id === it.productId);
             const hsnCode = (prod?.hsnCode || '').trim() || 'UNSPECIFIED';
             const uqc = prod?.unit || 'Nos';
-            const gstRate = prod?.gstRate !== undefined ? Number(prod.gstRate) : headerRate;
+            const gstRate = it.gstRate !== undefined ? Number(it.gstRate) : (prod?.gstRate !== undefined ? Number(prod.gstRate) : headerRate);
             const itemTaxable = Number(it.amount) || 0;
-            const weight = itemSum > 0 ? itemTaxable / itemSum : 1 / v.items!.length;
-            const cgst = headerCgst * weight;
-            const sgst = headerSgst * weight;
-            const igst = headerIgst * weight;
+            const hasExplicitItemTax = it.cgst !== undefined || it.sgst !== undefined || it.igst !== undefined;
+            const weight = weightedTaxSum > 0
+              ? (itemTaxable * gstRate) / weightedTaxSum
+              : (itemSum > 0 ? itemTaxable / itemSum : 1 / v.items!.length);
+            const cgst = v.withTax === false ? 0 : (hasExplicitItemTax ? (Number(it.cgst) || 0) : headerCgst * weight);
+            const sgst = v.withTax === false ? 0 : (hasExplicitItemTax ? (Number(it.sgst) || 0) : headerSgst * weight);
+            const igst = v.withTax === false ? 0 : (hasExplicitItemTax ? (Number(it.igst) || 0) : headerIgst * weight);
             const totalTax = cgst + sgst + igst;
             const key = `${hsnCode}__${uqc}__${gstRate}`;
 
@@ -1397,6 +1451,7 @@ export default function Reports() {
         .sort((a, b) => a.date.localeCompare(b.date))
         .map(v => {
           const ledgerChange = getVoucherLedgerChange(v, selectedLedgerId);
+          if (Math.abs(ledgerChange) < 0.001) return null;
           const debit = ledgerChange > 0 ? ledgerChange : 0;
           const credit = ledgerChange < 0 ? -ledgerChange : 0;
           balance += (debit - credit);
@@ -1407,7 +1462,8 @@ export default function Reports() {
             [t('credit')]: credit,
             [t('balance')]: formatBalance(balance)
           };
-        });
+        })
+        .filter(Boolean) as any[];
       filename = `Ledger_${ledger?.name || 'Report'}.xlsx`;
     } else if (reportType === 'TRIAL_BALANCE') {
       data = reportLedgers.map(l => {
@@ -1802,6 +1858,7 @@ export default function Reports() {
         .sort((a, b) => a.date.localeCompare(b.date))
         .map(v => {
           const ledgerChange = getVoucherLedgerChange(v, selectedLedgerId);
+          if (Math.abs(ledgerChange) < 0.001) return null;
           const debit = ledgerChange > 0 ? ledgerChange : 0;
           const credit = ledgerChange < 0 ? -ledgerChange : 0;
           balance += (debit - credit);
@@ -1812,7 +1869,8 @@ export default function Reports() {
             credit > 0 ? formatCurrency(credit) : '-',
             formatBalance(balance)
           ];
-        });
+        })
+        .filter(Boolean) as any[];
     } else if (reportType === 'TRIAL_BALANCE') {
       head = [[t('ledger_name'), t('group'), t('debit'), t('credit')]];
       body = reportLedgers.map(l => {
@@ -5559,6 +5617,7 @@ export default function Reports() {
                         </tr>
                         {ledgerVouchers.map((v, index) => {
                           const ledgerChange = getVoucherLedgerChange(v, selectedLedgerId);
+                          if (Math.abs(ledgerChange) < 0.001) return null;
                           const debit = ledgerChange > 0 ? ledgerChange : 0;
                           const credit = ledgerChange < 0 ? -ledgerChange : 0;
                           

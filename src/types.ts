@@ -170,6 +170,10 @@ export interface VoucherItem {
   billedQuantity?: number; // Tally Prime separate Billed quantity
   rate?: number;
   discount?: number; // Discount percentage or flat discount amount
+  gstRate?: number;
+  cgst?: number;
+  sgst?: number;
+  igst?: number;
   amount: number;
   type?: 'Dr' | 'Cr'; // For Double Entry mode
   costCenterAllocations?: CostCenterAllocation[];
@@ -206,6 +210,7 @@ export interface Voucher {
   status?: 'Regular' | 'Optional' | 'Post-Dated' | 'Memorandum' | 'Cancelled';
   items?: VoucherItem[];
   isInterState?: boolean;
+  isMultiGst?: boolean;
   useSeparateQtyColumns?: boolean;
   isPos?: boolean;
   posPaymentMode?: 'Cash' | 'Card' | 'Multi-Mode';

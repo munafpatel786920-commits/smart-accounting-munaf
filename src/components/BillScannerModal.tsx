@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { addDoc, collection } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { Godown, Ledger, Product, Voucher } from '../types';
-import { syncLocalProductStocks, updateBalances } from '../lib/voucherUtils';
+import { buildRateLedgerName, findRateMatchedLedger, syncLocalProductStocks, updateBalances } from '../lib/voucherUtils';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { parsePurchaseBill, ParsedPurchaseBillResponse, prepareFileForAiUpload } from '../services/geminiService';
 import { formatCurrency as formatCurrencyUtil } from '../lib/utils';
@@ -473,11 +473,20 @@ export default function BillScannerModal({
           supplierExtra
         );
 
-        const resolvedPurchaseLedgerId = await createLedgerIfNeeded(
-          purchaseLedgerId,
-          'Purchase A/c',
-          'Purchase Accounts'
+        const distinctRatesPre = new Set(
+          selectedItems.map(r => (taxType !== 'NO_TAX' ? Number(r.gstRate) || 0 : 0))
         );
+        const useRateWisePurchase = taxType !== 'NO_TAX' && distinctRatesPre.size > 1;
+        const ratePurchaseCache = new Map<number, string>();
+        const localLedgerPool = [...ledgers];
+
+        const resolvedPurchaseLedgerId = useRateWisePurchase
+          ? ''
+          : await createLedgerIfNeeded(
+              purchaseLedgerId,
+              'Purchase A/c',
+              'Purchase Accounts'
+            );
 
         // 2. Resolve or Auto-create Stock Items
         const productNameMap = new Map<string, Product>();
@@ -527,15 +536,50 @@ export default function BillScannerModal({
             if (existing) productName = existing.name;
           }
 
+          const rowTaxable = Number(row.taxableAmount) || 0;
+          const rowGstRate = Number(row.gstRate) || 0;
+          const rowTax = taxType !== 'NO_TAX' ? Number(((rowTaxable * rowGstRate) / 100).toFixed(2)) : 0;
+
+          let rowPurchaseLedgerId: string | undefined;
+          if (useRateWisePurchase) {
+            if (ratePurchaseCache.has(rowGstRate)) {
+              rowPurchaseLedgerId = ratePurchaseCache.get(rowGstRate);
+            } else {
+              const matchedRateL = findRateMatchedLedger(localLedgerPool, false, rowGstRate, companyId);
+              if (matchedRateL?.id) {
+                rowPurchaseLedgerId = matchedRateL.id;
+                ratePurchaseCache.set(rowGstRate, rowPurchaseLedgerId);
+              } else {
+                const newLedgerTitle = buildRateLedgerName(false, rowGstRate);
+                const newId = await createLedgerIfNeeded('', newLedgerTitle, 'Purchase Accounts');
+                rowPurchaseLedgerId = newId;
+                ratePurchaseCache.set(rowGstRate, newId);
+                localLedgerPool.push({
+                  id: newId,
+                  name: newLedgerTitle,
+                  group: 'Purchase Accounts',
+                  openingBalance: 0,
+                  currentBalance: 0,
+                  companyId
+                } as Ledger);
+              }
+            }
+          }
+
           resolvedVoucherItems.push({
             productId,
             productName,
+            ...(rowPurchaseLedgerId ? { ledgerId: rowPurchaseLedgerId } : {}),
             quantity: Number(row.quantity) || 1,
             actualQuantity: Number(row.quantity) || 1,
             billedQuantity: Number(row.quantity) || 1,
             rate: Number(row.rate) || 0,
             discount: Number(row.discountPercent) || 0,
-            amount: Number(row.taxableAmount) || 0,
+            gstRate: taxType !== 'NO_TAX' ? rowGstRate : 0,
+            cgst: taxType === 'INTRA_STATE' ? Number((rowTax / 2).toFixed(2)) : 0,
+            sgst: taxType === 'INTRA_STATE' ? Number((rowTax / 2).toFixed(2)) : 0,
+            igst: taxType === 'INTER_STATE' ? rowTax : 0,
+            amount: rowTaxable,
             ...(enableGodowns && selectedGodownId ? { godownId: selectedGodownId } : {})
           });
         }
@@ -545,6 +589,8 @@ export default function BillScannerModal({
         const sgst = taxType === 'INTRA_STATE' ? Number(sgstAmount) || 0 : 0;
         const igst = taxType === 'INTER_STATE' ? Number(igstAmount) || 0 : 0;
         const taxableWithRoundOff = Number((taxableSubtotal + (Number(roundOff) || 0)).toFixed(2));
+        const distinctScannerRates = new Set(resolvedVoucherItems.map(it => it.gstRate));
+        const finalHeaderPurchaseId = (useRateWisePurchase && resolvedVoucherItems[0]?.ledgerId) || resolvedPurchaseLedgerId;
 
         const purchasePayload: Omit<Voucher, 'id'> = cleanUndefined({
           type: 'Purchase',
@@ -553,7 +599,7 @@ export default function BillScannerModal({
           voucherNumber: purchaseVoucherNumber,
           ...(invoiceNumber.trim() ? { orderNumber: invoiceNumber.trim() } : {}),
           ledgerId: supplierLedgerId,
-          salesPurchaseLedgerId: resolvedPurchaseLedgerId,
+          salesPurchaseLedgerId: finalHeaderPurchaseId,
           amount: taxableWithRoundOff,
           gstRate: effectiveGstRate,
           withTax: taxType !== 'NO_TAX' && totalTaxAmount > 0,
@@ -561,6 +607,7 @@ export default function BillScannerModal({
           sgst,
           igst,
           isInterState: taxType === 'INTER_STATE',
+          isMultiGst: taxType !== 'NO_TAX' && distinctScannerRates.size > 1,
           totalAmount: grandTotal,
           narration: finalNarration,
           status: 'Regular',

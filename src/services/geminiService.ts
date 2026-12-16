@@ -1,4 +1,4 @@
-async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: number = 60000): Promise<T> {
+async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: number = 90000): Promise<T> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -266,23 +266,42 @@ export interface AssistantVoucherItemDraft {
   unit?: string;
   gstRate?: number;
   discountPercent?: number;
+  sourceGodown?: string;
+  destinationGodown?: string;
+}
+
+export interface AssistantCostCenterAllocationDraft {
+  costCenterName: string;
+  categoryName?: string;
+  amount: number;
 }
 
 export interface AssistantVoucherDraft {
   voucherType: string;
   date?: string;
+  orderNumber?: string;
   partyName?: string;
   partyGroup?: string;
   accountName?: string;
   counterpartyName?: string;
   counterpartyGroup?: string;
+  sourceGodown?: string;
+  destinationGodown?: string;
   amount?: number;
   withTax?: boolean;
   isInterState?: boolean;
   gstRate?: number;
+  useRateWiseLedgers?: boolean;
   narration?: string;
   items?: AssistantVoucherItemDraft[];
-  journalLines?: { ledgerName: string; side: 'Dr' | 'Cr'; amount: number; group?: string }[];
+  costCenterAllocations?: AssistantCostCenterAllocationDraft[];
+  journalLines?: {
+    ledgerName: string;
+    side: 'Dr' | 'Cr';
+    amount: number;
+    group?: string;
+    costCenterAllocations?: AssistantCostCenterAllocationDraft[];
+  }[];
 }
 
 export interface AssistantLedgerDraft {
@@ -338,9 +357,14 @@ export interface AssistantGodownDraft {
   address?: string;
 }
 
+export interface AssistantCostCenterDraft {
+  costCenterName: string;
+  categoryName?: string;
+}
+
 export interface AssistantActionPlan {
   transcript?: string;
-  actionType: 'ANSWER' | 'NAVIGATE' | 'OPEN_SCANNER' | 'CREATE_VOUCHER' | 'CREATE_LEDGER' | 'CREATE_PRODUCT' | 'CREATE_GODOWN' | 'DELETE_VOUCHER';
+  actionType: 'ANSWER' | 'NAVIGATE' | 'OPEN_SCANNER' | 'CREATE_VOUCHER' | 'CREATE_LEDGER' | 'CREATE_PRODUCT' | 'CREATE_GODOWN' | 'CREATE_COST_CENTER' | 'DELETE_VOUCHER';
   reply: string;
   navigationTarget?: {
     route: string;
@@ -353,6 +377,7 @@ export interface AssistantActionPlan {
   ledgerDraft?: AssistantLedgerDraft | null;
   productDraft?: AssistantProductDraft | null;
   godownDraft?: AssistantGodownDraft | null;
+  costCenterDraft?: AssistantCostCenterDraft | null;
   deleteTarget?: {
     voucherId: string;
     voucherNumber?: string;
@@ -377,6 +402,8 @@ export async function askAccountingAssistant(payload: {
     totals?: Record<string, number>;
     ledgers: { name: string; group: string; balance: number; balanceLabel: string }[];
     products: { name: string; stockQty: number; unit: string; purchasePrice: number; salesPrice: number; gstRate: number }[];
+    godowns?: { name: string; alias?: string; parentGodown?: string; address?: string }[];
+    costCenters?: { name: string; categoryName?: string }[];
     recentVouchers: { id: string; voucherNumber: string; type: string; date: string; partyName: string; totalAmount: number }[];
   };
 }): Promise<AssistantActionPlan> {

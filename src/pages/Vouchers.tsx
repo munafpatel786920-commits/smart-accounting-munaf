@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { collection, addDoc, doc, updateDoc, increment, deleteDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { updateBalances, calculateLedgerBalances, calculateGodownStock, calculateProductStocks, syncLocalProductStocks, getAffectedProductIdsFromVoucher, cleanupOrphanedStockItemsAndGroups } from '../lib/voucherUtils';
+import { updateBalances, calculateLedgerBalances, calculateGodownStock, calculateProductStocks, syncLocalProductStocks, getAffectedProductIdsFromVoucher, cleanupOrphanedStockItemsAndGroups, findRateMatchedLedger, buildRateLedgerName } from '../lib/voucherUtils';
 import { Voucher, Ledger, Product, VoucherTemplate, Godown, CostCenter, CostCategory, UnitMaster } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory, getCountryCurrency, getCountryTaxInfo } from '../constants';
@@ -141,6 +141,8 @@ export default function Vouchers() {
     } else {
       const newQty = 1;
       const rate = product.salesPrice || 0;
+      const itemGst = product.gstRate !== undefined ? Number(product.gstRate) : (Number(formData.gstRate) || defaultTaxRate);
+      const matchedSp = findRateMatchedLedger(ledgers, true, itemGst, activeCompany?.id);
       currentItems.push({
         productId: product.id,
         productName: product.name,
@@ -149,6 +151,8 @@ export default function Vouchers() {
         billedQuantity: newQty,
         rate,
         discount: 0,
+        gstRate: itemGst,
+        ...(matchedSp?.id ? { ledgerId: matchedSp.id } : {}),
         amount: Number((newQty * rate).toFixed(2))
       });
     }
@@ -181,6 +185,8 @@ export default function Vouchers() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [pendingEditVoucherId, setPendingEditVoucherId] = useState<string | null>(null);
   const [returnToPath, setReturnToPath] = useState<string | null>(null);
+  const [useRateWiseLedgers, setUseRateWiseLedgers] = useState(false);
+  const prevMultiSlabRef = useRef(false);
   const editingOriginalRef = useRef<Voucher | null>(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [voucherToDelete, setVoucherToDelete] = useState<Voucher | null>(null);
@@ -520,6 +526,15 @@ export default function Vouchers() {
         if (formData.type !== 'Physical Stock') {
           seq.push(`item-discount-${idx}`);
         }
+        if (
+          showGst &&
+          formData.withTax &&
+          (formData.taxType === 'GST' || !formData.taxType) &&
+          !NON_TAX_VOUCHER_TYPES.includes(formData.type as string) &&
+          !['Stock Journal', 'Physical Stock', 'Manufacturing Journal'].includes(formData.type as string)
+        ) {
+          seq.push(`item-gst-${idx}`);
+        }
       }
       seq.push(`item-amount-${idx}`);
     });
@@ -563,17 +578,47 @@ export default function Vouchers() {
     let tdsAmount = 0;
     let exciseAmount = 0;
     let serviceTaxAmount = 0;
+    let isMultiGst = false;
 
-    const rate = Number(formData.gstRate) === 0 ? 0 : (formData.gstRate !== undefined ? Number(formData.gstRate) : defaultTaxRate);
+    const rate = Number(formData.gstRate) === 0 ? 0 : (formData.gstRate !== undefined && (formData.gstRate as any) !== '' ? Number(formData.gstRate) : defaultTaxRate);
     const taxType = formData.taxType || defaultTaxType;
 
     if (activeCompany?.enableGst !== false && formData.withTax && formData.mode !== 'Double Entry' && !NON_TAX_VOUCHER_TYPES.includes(formData.type as string)) {
-      if (taxType === 'GST') {
+      const isItemGstEligible =
+        taxType === 'GST' &&
+        formData.mode === 'Invoice' &&
+        !['Stock Journal', 'Physical Stock', 'Manufacturing Journal'].includes(formData.type as string);
+
+      if (isItemGstEligible) {
+        const items = formData.items || [];
+        const activeRates = new Set<number>();
+        items.forEach((item: any) => {
+          const itemAmt = Number(item.amount) || 0;
+          const itemRate =
+            item.gstRate !== undefined && item.gstRate !== '' && item.gstRate !== null
+              ? Number(item.gstRate)
+              : rate;
+          if (item.productId || itemAmt > 0) {
+            activeRates.add(itemRate);
+          }
+          const itemTax = (itemAmt * itemRate) / 100;
+          if (formData.isInterState) {
+            igst += itemTax;
+          } else {
+            cgst += itemTax / 2;
+            sgst += itemTax / 2;
+          }
+        });
+        cgst = Number(cgst.toFixed(2));
+        sgst = Number(sgst.toFixed(2));
+        igst = Number(igst.toFixed(2));
+        isMultiGst = activeRates.size > 1;
+      } else if (taxType === 'GST') {
         if (formData.isInterState) {
-          igst = (subtotal * rate) / 100;
+          igst = Number(((subtotal * rate) / 100).toFixed(2));
         } else {
-          cgst = (subtotal * (rate / 2)) / 100;
-          sgst = (subtotal * (rate / 2)) / 100;
+          cgst = Number(((subtotal * (rate / 2)) / 100).toFixed(2));
+          sgst = Number(((subtotal * (rate / 2)) / 100).toFixed(2));
         }
       } else if (taxType === 'VAT' || taxType === 'Sales Tax' || taxType === 'Tax') {
         vatAmount = (subtotal * rate) / 100;
@@ -586,7 +631,7 @@ export default function Vouchers() {
       }
     }
 
-    const totalAmount = subtotal + cgst + sgst + igst + vatAmount - tdsAmount + exciseAmount + serviceTaxAmount;
+    const totalAmount = Number((subtotal + cgst + sgst + igst + vatAmount - tdsAmount + exciseAmount + serviceTaxAmount).toFixed(2));
 
     setFormData(prev => {
       if (
@@ -599,7 +644,8 @@ export default function Vouchers() {
         prev.exciseAmount === exciseAmount &&
         prev.serviceTaxAmount === serviceTaxAmount &&
         prev.amount === subtotal &&
-        prev.taxType === taxType
+        prev.taxType === taxType &&
+        Boolean(prev.isMultiGst) === isMultiGst
       ) {
         return prev;
       }
@@ -614,10 +660,11 @@ export default function Vouchers() {
         exciseAmount,
         serviceTaxAmount,
         totalAmount,
-        taxType
+        taxType,
+        isMultiGst
       };
     });
-  }, [formData.items, formData.withTax, formData.isInterState, formData.gstRate, formData.mode, formData.taxType, formData.type]);
+  }, [formData.items, formData.withTax, formData.isInterState, formData.gstRate, formData.mode, formData.taxType, formData.type, activeCompany?.enableGst, defaultTaxRate, defaultTaxType]);
 
   // Auto-generate voucher number when type changes
   useEffect(() => {
@@ -665,6 +712,12 @@ export default function Vouchers() {
       voucher.useSeparateQtyColumns ||
       voucher.items?.some((i: any) => i.batchNumber || i.manufacturingDate || i.expiryDate || i.godownId)
     ));
+    const hasPerItemSpLedger = Boolean(
+      ['Sales', 'Purchase', 'Credit Note', 'Debit Note'].includes(voucher.type) &&
+      voucher.items?.some((i: any) => !!i.ledgerId)
+    );
+    setUseRateWiseLedgers(hasPerItemSpLedger);
+    prevMultiSlabRef.current = Boolean(voucher.isMultiGst);
     setViewMode('entry');
   }, [vouchers, products, godowns, activeCompany?.enableGodowns]);
 
@@ -886,6 +939,8 @@ export default function Vouchers() {
       return g === 'purchase accounts' || g === 'purchase account' || g === 'purchase' || g === 'purchases' || n.includes('purchase');
     });
 
+    setUseRateWiseLedgers(false);
+    prevMultiSlabRef.current = false;
     setFormData(prev => ({
       ...prev,
       type: 'Purchase',
@@ -904,6 +959,8 @@ export default function Vouchers() {
       return g === 'sales accounts' || g === 'sales account' || g === 'sales' || n.includes('sales');
     });
 
+    setUseRateWiseLedgers(false);
+    prevMultiSlabRef.current = false;
     setFormData(prev => ({
       ...prev,
       type: 'Sales',
@@ -1780,24 +1837,123 @@ export default function Vouchers() {
 
     try {
       const shouldSkip = isBillFulfillingNote(formData);
-      const normalizedItems = (formData.items || []).map((item: any) => ({
-        ...item,
-        ...(item.quantity !== undefined ? { quantity: Number(item.quantity) || 0 } : {}),
-        ...(item.actualQuantity !== undefined ? { actualQuantity: Number(item.actualQuantity) || 0 } : {}),
-        ...(item.billedQuantity !== undefined ? { billedQuantity: Number(item.billedQuantity) || 0 } : {}),
-        ...(item.rate !== undefined ? { rate: Number(item.rate) || 0 } : {}),
-        ...(item.discount !== undefined ? { discount: Number(item.discount) || 0 } : {}),
-        amount: Number(item.amount) || 0
-      }));
+      const headerRateVal = Number(formData.gstRate) || 0;
+      const isInvoiceGstVoucher =
+        Boolean(formData.withTax) &&
+        (formData.taxType === 'GST' || !formData.taxType) &&
+        formData.mode === 'Invoice' &&
+        !NON_TAX_VOUCHER_TYPES.includes(formData.type as string) &&
+        !['Stock Journal', 'Physical Stock', 'Manufacturing Journal'].includes(formData.type as string);
+
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
+      let normalizedItems = (formData.items || []).map((item: any) => {
+        const itemAmt = Number(item.amount) || 0;
+        const itemGstRate =
+          item.gstRate !== undefined && item.gstRate !== '' && item.gstRate !== null
+            ? Number(item.gstRate)
+            : headerRateVal;
+        const itemTax = isInvoiceGstVoucher ? Number(((itemAmt * itemGstRate) / 100).toFixed(2)) : 0;
+        const itemCgst = isInvoiceGstVoucher && !formData.isInterState ? Number((itemTax / 2).toFixed(2)) : 0;
+        const itemSgst = isInvoiceGstVoucher && !formData.isInterState ? Number((itemTax / 2).toFixed(2)) : 0;
+        const itemIgst = isInvoiceGstVoucher && formData.isInterState ? itemTax : 0;
+        return {
+          ...item,
+          ...(item.quantity !== undefined ? { quantity: Number(item.quantity) || 0 } : {}),
+          ...(item.actualQuantity !== undefined ? { actualQuantity: Number(item.actualQuantity) || 0 } : {}),
+          ...(item.billedQuantity !== undefined ? { billedQuantity: Number(item.billedQuantity) || 0 } : {}),
+          ...(item.rate !== undefined ? { rate: Number(item.rate) || 0 } : {}),
+          ...(item.discount !== undefined ? { discount: Number(item.discount) || 0 } : {}),
+          ...(isInvoiceGstVoucher ? { gstRate: itemGstRate, cgst: itemCgst, sgst: itemSgst, igst: itemIgst } : {}),
+          amount: itemAmt
+        };
+      });
+      const distinctRates = new Set(normalizedItems.map((i: any) => i.gstRate).filter((r: any) => r !== undefined));
+
+      // Resolve or auto-create rate-wise Sales/Purchase ledgers (e.g. "Sales 18%", "Sales 12%")
+      const isSpRateType = ['Sales', 'Purchase', 'Credit Note', 'Debit Note'].includes(formData.type as string);
+      const shouldResolveRateWiseLedgers =
+        isInvoiceGstVoucher &&
+        isSpRateType &&
+        (useRateWiseLedgers || distinctRates.size > 1 || normalizedItems.some((i: any) => !!i.ledgerId));
+
+      let resolvedHeaderSpLedgerId = formData.salesPurchaseLedgerId || '';
+      if (shouldResolveRateWiseLedgers) {
+        const isSalesSideSp = ['Sales', 'Credit Note'].includes(formData.type as string);
+        const targetGroup = isSalesSideSp ? 'Sales Accounts' : 'Purchase Accounts';
+        const rateCache = new Map<number, string>();
+        const newlyCreatedRateLedgers: Ledger[] = [];
+        const localLedgerPool = [...ledgers];
+
+        const updatedRateItems = [];
+        for (const it of normalizedItems) {
+          const itemRate = Number(it.gstRate) || 0;
+          const existingExplicitId = it.ledgerId && !String(it.ledgerId).startsWith('__AUTO_RATE__')
+            ? String(it.ledgerId)
+            : '';
+
+          let finalLedgerId = existingExplicitId;
+          if (!finalLedgerId) {
+            if (rateCache.has(itemRate)) {
+              finalLedgerId = rateCache.get(itemRate)!;
+            } else {
+              const matched = findRateMatchedLedger(localLedgerPool, isSalesSideSp, itemRate, activeCompany.id);
+              if (matched?.id) {
+                finalLedgerId = matched.id;
+                rateCache.set(itemRate, finalLedgerId);
+              } else {
+                const newLedgerName = buildRateLedgerName(isSalesSideSp, itemRate);
+                const newLedgerPayload: any = {
+                  name: newLedgerName,
+                  group: targetGroup,
+                  openingBalance: 0,
+                  balanceType: isSalesSideSp ? 'Cr' : 'Dr',
+                  currentBalance: 0,
+                  companyId: activeCompany.id,
+                  createdBy: activeUid,
+                  createdAt: new Date().toISOString()
+                };
+                const createdRes = useLocalStore
+                  ? await dataService.addDocument('ledgers', newLedgerPayload)
+                  : await addDoc(collection(db, 'ledgers'), newLedgerPayload);
+                finalLedgerId = createdRes.id;
+                const createdLedgerObj = { ...newLedgerPayload, id: finalLedgerId } as Ledger;
+                rateCache.set(itemRate, finalLedgerId);
+                localLedgerPool.push(createdLedgerObj);
+                newlyCreatedRateLedgers.push(createdLedgerObj);
+              }
+            }
+          }
+          updatedRateItems.push({ ...it, ledgerId: finalLedgerId });
+        }
+        normalizedItems = updatedRateItems;
+        if (newlyCreatedRateLedgers.length > 0) {
+          setLedgers(prev => {
+            const seen = new Set(prev.map(l => l.id));
+            const additions = newlyCreatedRateLedgers.filter(l => !seen.has(l.id));
+            return additions.length > 0 ? [...prev, ...additions] : prev;
+          });
+        }
+        if (normalizedItems[0]?.ledgerId) {
+          resolvedHeaderSpLedgerId = normalizedItems[0].ledgerId;
+        }
+      } else if (isSpRateType && formData.mode === 'Invoice') {
+        normalizedItems = normalizedItems.map((it: any) => {
+          const { ledgerId: _dropLedger, ...rest } = it;
+          return rest;
+        });
+      }
+
       const normalizedCharges = (formData.additionalCharges || []).map((c: any) => ({
         ...c,
         amount: Number(c.amount) || 0
       }));
       const voucherData: any = {
         ...formData,
+        ...(isSpRateType && formData.mode === 'Invoice' ? { salesPurchaseLedgerId: resolvedHeaderSpLedgerId } : {}),
         items: normalizedItems,
         additionalCharges: normalizedCharges,
-        gstRate: Number(formData.gstRate) || 0,
+        gstRate: headerRateVal,
+        isMultiGst: isInvoiceGstVoucher && distinctRates.size > 1,
         skipStockUpdate: shouldSkip,
         createdBy: activeUid,
         companyId: activeCompany.id,
@@ -1887,7 +2043,6 @@ export default function Vouchers() {
       delete cleanVoucherData.id;
 
       let savedId = '';
-      const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (isEditing && editingId) {
         if (useLocalStore) {
           await dataService.updateDocument('vouchers', editingId, cleanVoucherData);
@@ -1950,6 +2105,8 @@ export default function Vouchers() {
       }
       
       // Reset form but keep type and mode
+      setUseRateWiseLedgers(false);
+      prevMultiSlabRef.current = false;
       setFormData(prev => ({
         type: prev.type,
         mode: prev.mode,
@@ -2280,7 +2437,7 @@ export default function Vouchers() {
       } else if (formData.type === 'Physical Stock') {
         newItem = { productId: '', productName: '', quantity: 0, systemQuantity: 0, rate: 0, amount: 0, godownId: '' };
       } else {
-        newItem = { productId: '', productName: '', quantity: 1, rate: 0, amount: 0 };
+        newItem = { productId: '', productName: '', quantity: 1, rate: 0, gstRate: Number(formData.gstRate) || defaultTaxRate, amount: 0 };
       }
     } else if (formData.mode === 'Double Entry') {
       const lastItem = formData.items?.[formData.items.length - 1];
@@ -2338,11 +2495,19 @@ export default function Vouchers() {
       return stocksMap[product.id!] !== undefined ? stocksMap[product.id!] : (Number(product.stockQuantity) || 0);
     };
 
+    const isSpRateType = ['Sales', 'Purchase', 'Credit Note', 'Debit Note'].includes(formData.type as string);
+    const isSalesSideType = ['Sales', 'Credit Note'].includes(formData.type as string);
+
     if (field === 'productId') {
       const product = products.find(p => p.id === value);
       if (product) {
         item.productName = product.name;
         item.rate = (formData.type === 'Sales' || formData.type === 'Credit Note') ? product.salesPrice : product.purchasePrice;
+        item.gstRate = product.gstRate !== undefined ? Number(product.gstRate) : (Number(formData.gstRate) || defaultTaxRate);
+        if (isSpRateType && formData.mode === 'Invoice') {
+          const matchedSp = findRateMatchedLedger(ledgers, isSalesSideType, Number(item.gstRate) || 0, activeCompany?.id);
+          item.ledgerId = matchedSp?.id || '';
+        }
         if (formData.type === 'Physical Stock') {
           const bookQty = computeBookStock(product, item.godownId);
           item.systemQuantity = bookQty;
@@ -2361,6 +2526,13 @@ export default function Vouchers() {
           item.discount = disc;
           item.amount = Number((qty * (item.rate || 0) * (1 - disc / 100)).toFixed(2));
         }
+      }
+    } else if (field === 'gstRate') {
+      (item as any).gstRate = value === '' ? '' : Math.max(0, Number(value));
+      if (isSpRateType && formData.mode === 'Invoice') {
+        const numericRate = value === '' ? (Number(formData.gstRate) || 0) : Math.max(0, Number(value));
+        const matchedSp = findRateMatchedLedger(ledgers, isSalesSideType, numericRate, activeCompany?.id);
+        item.ledgerId = matchedSp?.id || '';
       }
     } else if (field === 'godownId' && formData.type === 'Physical Stock') {
       const product = products.find(p => p.id === item.productId);
@@ -2574,6 +2746,50 @@ export default function Vouchers() {
   const effectiveShowDiscount = showDiscount && !isPhysicalStock;
   const effectiveShowGodown = showGodown && (showExtraColumns || formData.type === 'Stock Journal' || formData.type === 'Manufacturing Journal' || isPhysicalStock);
   const effectiveShowBatch = showBatch && showExtraColumns;
+  const showItemGstCol = Boolean(
+    showGst &&
+    formData.mode === 'Invoice' &&
+    formData.withTax &&
+    (formData.taxType === 'GST' || !formData.taxType) &&
+    !NON_TAX_VOUCHER_TYPES.includes(formData.type as string) &&
+    !['Stock Journal', 'Physical Stock', 'Manufacturing Journal'].includes(formData.type as string)
+  );
+
+  const gstSlabBreakdown = useMemo(() => {
+    if (!showItemGstCol) return [];
+    const map = new Map<number, { rate: number; taxable: number; cgst: number; sgst: number; igst: number }>();
+    const fallbackRate = Number(formData.gstRate) === 0 ? 0 : (formData.gstRate !== undefined && (formData.gstRate as any) !== '' ? Number(formData.gstRate) : defaultTaxRate);
+    (formData.items || []).forEach((item: any) => {
+      const amt = Number(item.amount) || 0;
+      const r = item.gstRate !== undefined && item.gstRate !== '' && item.gstRate !== null ? Number(item.gstRate) : fallbackRate;
+      if (!item.productId && amt <= 0) return;
+      const tax = (amt * r) / 100;
+      const cur = map.get(r) || { rate: r, taxable: 0, cgst: 0, sgst: 0, igst: 0 };
+      cur.taxable += amt;
+      if (formData.isInterState) cur.igst += tax;
+      else {
+        cur.cgst += tax / 2;
+        cur.sgst += tax / 2;
+      }
+      map.set(r, cur);
+    });
+    return Array.from(map.values()).sort((a, b) => a.rate - b.rate);
+  }, [showItemGstCol, formData.items, formData.gstRate, formData.isInterState, defaultTaxRate]);
+
+  useEffect(() => {
+    const isMulti = gstSlabBreakdown.length > 1;
+    if (isMulti && !prevMultiSlabRef.current) {
+      setUseRateWiseLedgers(true);
+    }
+    prevMultiSlabRef.current = isMulti;
+  }, [gstSlabBreakdown.length]);
+
+  const isRateWiseSpEligible = Boolean(
+    showItemGstCol &&
+    ['Sales', 'Purchase', 'Credit Note', 'Debit Note'].includes(formData.type as string)
+  );
+  const isSalesSideSpType = ['Sales', 'Credit Note'].includes(formData.type as string);
+  const showItemSpLedgerCol = Boolean(isRateWiseSpEligible && useRateWiseLedgers);
 
   const invoiceTotalCols = 1 + // Item Name
     (effectiveShowGodown ? 1 : 0) + // Godown
@@ -2582,6 +2798,8 @@ export default function Vouchers() {
     (isPhysicalStock ? 3 : (effectiveShowSeparateQty ? 2 : 1)) + // Physical Stock (Book, Physical, Variance) or Qty columns
     1 + // Rate
     (effectiveShowDiscount ? 1 : 0) + // Disc %
+    (showItemGstCol ? 1 : 0) + // GST %
+    (showItemSpLedgerCol ? 1 : 0) + // Item-wise Sales/Purchase A/c
     1; // Amount
 
   // Contextual plain-English guidance for easy voucher entry
@@ -3424,17 +3642,24 @@ export default function Vouchers() {
                       </div>
                       
                       {formData.withTax !== false && (
-                        <div className="flex justify-between text-[11px] text-slate-400 font-normal">
-                          {formData.isInterState ? (
-                            <>
-                              <span>IGST ({formData.gstRate}%):</span>
+                        <div className="space-y-1 text-[11px] text-slate-400 font-normal">
+                          {gstSlabBreakdown.length > 1 ? (
+                            gstSlabBreakdown.map(slab => (
+                              <div key={slab.rate} className="flex justify-between">
+                                <span>{formData.isInterState ? `IGST (${slab.rate}%):` : `CGST+SGST (${slab.rate}%):`}</span>
+                                <span>{formatCurrency(formData.isInterState ? slab.igst : slab.cgst + slab.sgst)}</span>
+                              </div>
+                            ))
+                          ) : formData.isInterState ? (
+                            <div className="flex justify-between">
+                              <span>IGST ({gstSlabBreakdown[0]?.rate ?? formData.gstRate}%):</span>
                               <span>{formatCurrency(formData.igst || 0)}</span>
-                            </>
+                            </div>
                           ) : (
-                            <>
-                              <span>CGST/SGST ({(formData.gstRate || 18)/2}% each):</span>
+                            <div className="flex justify-between">
+                              <span>CGST/SGST ({((gstSlabBreakdown[0]?.rate ?? formData.gstRate) || 18) / 2}% each):</span>
                               <span>{formatCurrency((formData.cgst || 0) + (formData.sgst || 0))}</span>
-                            </>
+                            </div>
                           )}
                         </div>
                       )}
@@ -3791,15 +4016,28 @@ export default function Vouchers() {
                       {/* Sales / Purchase Ledger Field (for Invoice Mode) */}
                       {formData.mode === 'Invoice' && (formData.type === 'Sales' || formData.type === 'Purchase' || formData.type === 'Credit Note' || formData.type === 'Debit Note' || formData.type === 'Sales Order' || formData.type === 'Purchase Order' || formData.type === 'Delivery Note' || formData.type === 'Receipt Note' || formData.type === 'Rejection In' || formData.type === 'Rejection Out') && (
                         <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-2">
                             <label className="text-xs font-bold text-slate-700">
                               2. {['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type) ? 'Sales Account' : 'Purchase Account'}
                             </label>
-                            {formData.salesPurchaseLedgerId && (
+                            {showItemSpLedgerCol ? (
+                              <span className="text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded truncate max-w-[220px]">
+                                Rate-wise: {Array.from(new Set(
+                                  (formData.items || [])
+                                    .filter((i: any) => i.productId || (Number(i.amount) || 0) > 0)
+                                    .map((i: any) => {
+                                      const exp = i.ledgerId ? ledgers.find(l => l.id === i.ledgerId)?.name : '';
+                                      if (exp) return exp;
+                                      const r = i.gstRate !== undefined && i.gstRate !== '' ? Number(i.gstRate) : (Number(formData.gstRate) || defaultTaxRate);
+                                      return findRateMatchedLedger(ledgers, isSalesSideSpType, r, activeCompany?.id)?.name || buildRateLedgerName(isSalesSideSpType, r);
+                                    })
+                                )).join(', ') || 'Per-item A/c'}
+                              </span>
+                            ) : formData.salesPurchaseLedgerId ? (
                               <span className="text-[11px] font-mono font-bold text-slate-600 tabular-nums">
                                 Bal: {formatBalance(ledgerBalances[formData.salesPurchaseLedgerId] || 0)}
                               </span>
-                            )}
+                            ) : null}
                           </div>
                           <div className="flex items-center gap-1.5">
                             <div className="flex-1 min-w-0">
@@ -4237,6 +4475,14 @@ export default function Vouchers() {
                             {effectiveShowDiscount && (
                               <th className="text-right py-2.5 px-3 font-semibold min-w-[80px] border-l border-slate-700 text-amber-300">Disc %</th>
                             )}
+                            {showItemGstCol && (
+                              <th className="text-right py-2.5 px-3 font-semibold min-w-[85px] border-l border-slate-700 text-amber-300">GST %</th>
+                            )}
+                            {showItemSpLedgerCol && (
+                              <th className="text-left py-2.5 px-3 font-semibold min-w-[140px] border-l border-slate-700 text-amber-300">
+                                {isSalesSideSpType ? 'Sales A/c' : 'Purchase A/c'}
+                              </th>
+                            )}
                             <th className="text-right py-2.5 px-3 font-semibold min-w-[120px] border-l border-slate-700 text-amber-300">{isPhysicalStock ? 'Stock Value' : 'Amount'}</th>
                           </>
                         ) : (
@@ -4612,6 +4858,49 @@ export default function Vouchers() {
                                   />
                                 </td>
                               )}
+                              {showItemGstCol && (
+                                <td className="py-1.5 px-2.5 border-l border-slate-200">
+                                  <input
+                                    type="number"
+                                    inputMode="decimal"
+                                    list="voucher-gst-slabs"
+                                    data-tally-field={`item-gst-${index}`}
+                                    value={item.gstRate !== undefined && String(item.gstRate) !== '' ? item.gstRate : (formData.gstRate ?? defaultTaxRate)}
+                                    onChange={(e) => updateItem(index, 'gstRate', e.target.value === '' ? '' : Number(e.target.value))}
+                                    onFocus={(e) => e.target.select()}
+                                    placeholder="18"
+                                    className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md text-right px-2 py-1.5 outline-none font-mono font-semibold tabular-nums"
+                                    min="0"
+                                    max="100"
+                                    step="any"
+                                  />
+                                </td>
+                              )}
+                              {showItemSpLedgerCol && (() => {
+                                const rowRate = item.gstRate !== undefined && String(item.gstRate) !== ''
+                                  ? Number(item.gstRate)
+                                  : (Number(formData.gstRate) || defaultTaxRate);
+                                const matchedRateLedger = findRateMatchedLedger(ledgers, isSalesSideSpType, rowRate, activeCompany?.id);
+                                const spList = isSalesSideSpType ? matchingSalesLedgers : matchingPurchaseLedgers;
+                                return (
+                                  <td className="py-1.5 px-2 border-l border-slate-200">
+                                    <select
+                                      value={item.ledgerId || ''}
+                                      onChange={(e) => updateItem(index, 'ledgerId', e.target.value)}
+                                      className="w-full border border-slate-200 bg-white focus:border-blue-600 focus:ring-1 focus:ring-blue-500/20 rounded-md px-2 py-1.5 text-[11px] font-semibold text-slate-800 outline-none cursor-pointer"
+                                    >
+                                      <option value="">
+                                        {matchedRateLedger
+                                          ? matchedRateLedger.name
+                                          : `${buildRateLedgerName(isSalesSideSpType, rowRate)} (Auto)`}
+                                      </option>
+                                      {spList.map(l => (
+                                        <option key={l.id} value={l.id}>{l.name}</option>
+                                      ))}
+                                    </select>
+                                  </td>
+                                );
+                              })()}
                             </>
                           )}
                           <td className="py-1.5 px-2.5 border-l border-slate-200 text-right">
@@ -4680,44 +4969,93 @@ export default function Vouchers() {
                           {!NON_TAX_VOUCHER_TYPES.includes(formData.type as string) && (
                             <>
                               {formData.withTax && (formData.taxType === 'GST' || !formData.taxType) && !formData.isInterState && (
-                                <>
-                                  <tr className="border-t border-slate-100 text-xs bg-white">
-                                    <td className="py-1.5 px-4 text-left text-slate-600">
-                                      CGST ({(Number(formData.gstRate) || 18) / 2}%)
-                                    </td>
-                                    {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
-                                      <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
-                                    )}
-                                    <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
-                                      {formatCurrency(formData.cgst || 0)}
-                                    </td>
-                                  </tr>
-                                  <tr className="border-t border-slate-100 text-xs bg-white">
-                                    <td className="py-1.5 px-4 text-left text-slate-600">
-                                      SGST ({(Number(formData.gstRate) || 18) / 2}%)
-                                    </td>
-                                    {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
-                                      <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
-                                    )}
-                                    <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
-                                      {formatCurrency(formData.sgst || 0)}
-                                    </td>
-                                  </tr>
-                                </>
+                                gstSlabBreakdown.length > 1 ? (
+                                  <>
+                                    {gstSlabBreakdown.map(slab => (
+                                      <React.Fragment key={slab.rate}>
+                                        <tr className="border-t border-slate-100 text-xs bg-white">
+                                          <td className="py-1.5 px-4 text-left text-slate-600">
+                                            CGST ({slab.rate / 2}% on {formatCurrency(slab.taxable)})
+                                          </td>
+                                          {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                            <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                          )}
+                                          <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                            {formatCurrency(slab.cgst)}
+                                          </td>
+                                        </tr>
+                                        <tr className="border-t border-slate-100 text-xs bg-white">
+                                          <td className="py-1.5 px-4 text-left text-slate-600">
+                                            SGST ({slab.rate / 2}% on {formatCurrency(slab.taxable)})
+                                          </td>
+                                          {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                            <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                          )}
+                                          <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                            {formatCurrency(slab.sgst)}
+                                          </td>
+                                        </tr>
+                                      </React.Fragment>
+                                    ))}
+                                  </>
+                                ) : (
+                                  <>
+                                    <tr className="border-t border-slate-100 text-xs bg-white">
+                                      <td className="py-1.5 px-4 text-left text-slate-600">
+                                        CGST ({((gstSlabBreakdown[0]?.rate ?? Number(formData.gstRate)) || 18) / 2}%)
+                                      </td>
+                                      {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                        <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                      )}
+                                      <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                        {formatCurrency(formData.cgst || 0)}
+                                      </td>
+                                    </tr>
+                                    <tr className="border-t border-slate-100 text-xs bg-white">
+                                      <td className="py-1.5 px-4 text-left text-slate-600">
+                                        SGST ({((gstSlabBreakdown[0]?.rate ?? Number(formData.gstRate)) || 18) / 2}%)
+                                      </td>
+                                      {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                        <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                      )}
+                                      <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                        {formatCurrency(formData.sgst || 0)}
+                                      </td>
+                                    </tr>
+                                  </>
+                                )
                               )}
 
                               {formData.withTax && (formData.taxType === 'GST' || !formData.taxType) && formData.isInterState && (
-                                <tr className="border-t border-slate-100 text-xs bg-white">
-                                  <td className="py-1.5 px-4 text-left text-slate-600">
-                                    IGST ({formData.gstRate || 18}%)
-                                  </td>
-                                  {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
-                                    <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
-                                  )}
-                                  <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
-                                    {formatCurrency(formData.igst || 0)}
-                                  </td>
-                                </tr>
+                                gstSlabBreakdown.length > 1 ? (
+                                  <>
+                                    {gstSlabBreakdown.map(slab => (
+                                      <tr key={slab.rate} className="border-t border-slate-100 text-xs bg-white">
+                                        <td className="py-1.5 px-4 text-left text-slate-600">
+                                          IGST ({slab.rate}% on {formatCurrency(slab.taxable)})
+                                        </td>
+                                        {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                          <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                        )}
+                                        <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                          {formatCurrency(slab.igst)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </>
+                                ) : (
+                                  <tr className="border-t border-slate-100 text-xs bg-white">
+                                    <td className="py-1.5 px-4 text-left text-slate-600">
+                                      IGST ({gstSlabBreakdown[0]?.rate ?? (formData.gstRate || 18)}%)
+                                    </td>
+                                    {formData.mode === 'Invoice' && invoiceTotalCols > 2 && (
+                                      <td className="border-l border-slate-200" colSpan={invoiceTotalCols - 2}></td>
+                                    )}
+                                    <td className="py-1.5 px-4 border-l border-slate-200 text-right font-mono tabular-nums text-slate-700">
+                                      {formatCurrency(formData.igst || 0)}
+                                    </td>
+                                  </tr>
+                                )
                               )}
 
                               {formData.withTax && (formData.taxType === 'VAT' || formData.taxType === 'Sales Tax' || formData.taxType === 'Tax') && (
@@ -5038,14 +5376,32 @@ export default function Vouchers() {
 
                       {formData.withTax && (
                         <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                          {gstSlabBreakdown.length > 1 && (
+                            <div className="flex items-center justify-between text-[11px] font-bold text-[#0f2942] bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1">
+                              <span>Multi-GST Slabs Active</span>
+                              <span className="font-mono">{gstSlabBreakdown.map(s => `${s.rate}%`).join(' + ')}</span>
+                            </div>
+                          )}
                           <div className="flex flex-wrap items-center gap-1.5">
                             {[0, 5, 12, 18, 28].map((pct) => (
                               <button
                                 key={pct}
                                 type="button"
-                                onClick={() => setFormData({ ...formData, gstRate: pct })}
+                                onClick={() => {
+                                  const applyToItems = showItemGstCol;
+                                  setFormData(prev => ({
+                                    ...prev,
+                                    gstRate: pct,
+                                    ...(applyToItems
+                                      ? {
+                                          items: (prev.items || []).map((it: any) => ({ ...it, gstRate: pct }))
+                                        }
+                                      : {})
+                                  }));
+                                }}
+                                title={showItemGstCol ? `Apply ${pct}% GST to all items` : `Set ${pct}% GST`}
                                 className={`px-2.5 py-1 rounded-md text-xs font-mono font-bold transition-all border cursor-pointer ${
-                                  (formData.gstRate ?? 18) === pct
+                                  gstSlabBreakdown.length <= 1 && ((gstSlabBreakdown[0]?.rate ?? formData.gstRate ?? 18) === pct)
                                     ? 'bg-[#0f2942] text-amber-300 border-[#0f2942]'
                                     : 'bg-white text-slate-700 border-slate-200 hover:border-blue-400'
                                 }`}
@@ -5060,7 +5416,19 @@ export default function Vouchers() {
                                 min="0"
                                 max="100"
                                 value={formData.gstRate === undefined || (formData.gstRate as any) === '' ? '' : formData.gstRate}
-                                onChange={(e) => setFormData({ ...formData, gstRate: (e.target.value === '' ? '' : Number(e.target.value)) as any })}
+                                onChange={(e) => {
+                                  const nextRate = e.target.value === '' ? '' : Number(e.target.value);
+                                  const applyToItems = showItemGstCol && nextRate !== '';
+                                  setFormData(prev => ({
+                                    ...prev,
+                                    gstRate: nextRate as any,
+                                    ...(applyToItems
+                                      ? {
+                                          items: (prev.items || []).map((it: any) => ({ ...it, gstRate: Number(nextRate) }))
+                                        }
+                                      : {})
+                                  }));
+                                }}
                                 onFocus={(e) => e.target.select()}
                                 placeholder="0"
                                 className="w-10 text-xs font-mono font-bold text-right outline-none bg-transparent"
@@ -5068,6 +5436,13 @@ export default function Vouchers() {
                               <span className="text-xs text-slate-400 ml-0.5">%</span>
                             </div>
                           </div>
+                          <datalist id="voucher-gst-slabs">
+                            <option value="0" />
+                            <option value="5" />
+                            <option value="12" />
+                            <option value="18" />
+                            <option value="28" />
+                          </datalist>
 
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <select
@@ -5096,6 +5471,20 @@ export default function Vouchers() {
                               </label>
                             )}
                           </div>
+
+                          {isRateWiseSpEligible && (
+                            <label className="flex items-center gap-2 pt-1.5 border-t border-slate-200/80 cursor-pointer text-[11px] font-semibold text-[#0f2942]">
+                              <input
+                                type="checkbox"
+                                checked={useRateWiseLedgers}
+                                onChange={(e) => setUseRateWiseLedgers(e.target.checked)}
+                                className="w-3.5 h-3.5 rounded border-slate-300 accent-[#0f2942] focus:ring-0 cursor-pointer"
+                              />
+                              <span>
+                                Separate {isSalesSideSpType ? 'Sales' : 'Purchase'} Ledger per GST% (e.g. {isSalesSideSpType ? 'Sales' : 'Purchase'} 18%, 12%)
+                              </span>
+                            </label>
+                          )}
                         </div>
                       )}
 
