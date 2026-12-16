@@ -990,15 +990,22 @@ STRICT INSTRUCTIONS:
    - "OPEN_SCANNER": User wants to open a document scanner:
      "scannerType": "BILL_SCANNER" (Purchase Bill / Expense Receipt scan), "BANK_SCANNER" (Bank Statement scan), "INVENTORY_SCANNER" (Price List / Stock Sheet scan), or "PARTY_SCANNER" (GST Certificate / Visiting Card scan for Customer or Supplier ledger).
    - "CREATE_VOUCHER": User wants to create a Sales, Purchase, Payment, Receipt, Contra, Journal, Credit Note, or Debit Note entry.
-     - For Sales / Purchase / Credit Note / Debit Note (Invoice mode): ALWAYS fill "voucherType", "date" (YYYY-MM-DD), "partyName", "partyGroup" ("Sundry Debtors" for Sales/Credit Note, "Sundry Creditors" for Purchase/Debit Note), "withTax" (boolean — true if GST/tax mentioned or standard taxable invoice, false if cash/no-tax specified), "gstRate", "items" ([{ productName, quantity, rate, unit, gstRate, discountPercent }]), "amount", "narration". If user gives an amount for Sales/Purchase without specific items, put 1 service/goods item with rate=amount and qty=1 AND set "amount"=amount.
+     - For Sales / Purchase / Credit Note / Debit Note (Invoice mode):
+       ALWAYS fill ALL of these fields: "voucherType" ("Sales" | "Purchase" | "Credit Note" | "Debit Note"), "date" (YYYY-MM-DD), "partyName" (exact customer/supplier name, matching EXISTING LEDGERS if similar), "partyGroup" ("Sundry Debtors" for Sales/Credit Note, "Sundry Creditors" for Purchase/Debit Note), "withTax" (boolean — true if GST/tax mentioned or applicable, false if without tax/cash/no-gst specified), "gstRate" (number e.g. 5, 12, 18, 28, or 0), "isInterState" (boolean, true if IGST mentioned), "items" (NON-EMPTY array of line items), "amount" (taxable subtotal or total), and "narration".
+       CRITICAL RULE FOR STOCK ITEMS: You MUST populate "items" with EVERY product/service mentioned by the user! Each item MUST have: { productName (ALWAYS match the exact name from EXISTING STOCK ITEMS if the user says a short/partial name, e.g. user says "Cement" and stock has "Cement Bag" -> use "Cement Bag"), quantity (number, default 1), rate (unit price BEFORE tax; if item has no rate mentioned, use purchasePrice/salesPrice from EXISTING STOCK ITEMS or derive from total), unit (e.g. "Bag", "Pcs", "Kg"), gstRate (item GST% or voucher gstRate), discountPercent (0 if none) }. NEVER omit "items" for Sales/Purchase! Only if the user gave ONLY a lump-sum amount with zero product name (e.g. "Sales 5000 Ramesh ko"), create 1 item with productName matching their description/narration (not generic "Sales Item" unless truly unspecified), quantity=1, rate=amount.
      - For Payment / Receipt / Contra (Normal mode): ALWAYS fill ALL of these fields: "voucherType" ("Payment" | "Receipt" | "Contra"), "date" (YYYY-MM-DD, default todayDate), positive numeric "amount" (> 0), "accountName" ("Cash" or matching Bank ledger name), "counterpartyName" (exact expense/income/party name), "counterpartyGroup" ("Indirect Expenses", "Direct Expenses", "Indirect Incomes", "Sundry Creditors", "Sundry Debtors", "Cash-in-Hand", or "Bank Accounts"), and "narration", and leave "items" empty.
        CRITICAL RULE FOR LEDGER NAMING: NEVER substitute "Miscellaneous Expenses" / "Misc Exp" when the user mentions a specific expense, income, or party name! For example, "salary payment kiya 5000" MUST set counterpartyName="Salary", counterpartyGroup="Indirect Expenses", accountName="Cash", amount=5000, voucherType="Payment" — EVEN IF "Salary" is not in EXISTING LEDGERS yet (the app auto-creates it). Same for "Rent", "Electricity Bill", "Fuel & Conveyance", "Tea & Refreshment", "Wages", "Commission", or a party name like "Ramesh Traders". Only use "Miscellaneous Expenses" if the user gives no purpose/party at all.
        If the user did not specify any amount for Payment/Receipt/Contra, use actionType="ANSWER" to politely ask for the amount instead of setting amount=0. Note: In Contra, if withdrawing cash from bank, accountName="Cash" and counterpartyName=<Bank Name>; if depositing cash into bank, accountName=<Bank Name> and counterpartyName="Cash".
      - For Journal: fill "voucherType": "Journal", "date", "journalLines" ([{ ledgerName, side: "Dr" | "Cr", amount, group }]), "narration".
    - "CREATE_LEDGER": User wants to add a new party, bank, cash, or expense/income ledger. Fill "ledgerDraft": { ledgerName, ledgerGroup, openingBalance, balanceType ("Dr"|"Cr"), gstNumber, phone, state }.
    - "CREATE_PRODUCT": User wants to add a new stock item. Fill "productDraft": { productName, stockGroup, unit, hsnCode, openingStock, purchasePrice, salesPrice, gstRate }.
+   - "CREATE_GODOWN": User wants to add a new godown / warehouse / location. Fill "godownDraft": { godownName, alias, parentGodown, address }.
    - "DELETE_VOUCHER": User explicitly instructs to delete/remove a specific existing voucher. Match it from RECENT VOUCHERS and fill "deleteTarget": { voucherId, voucherNumber, voucherType, partyName, date, totalAmount }. If no matching voucher is found, return actionType="ANSWER" explaining cleanly which recent vouchers exist.
-3. Never invent fake database figures when answering "ANSWER" queries. If something is ambiguous (like deleting without specifying which voucher), use "ANSWER" to clarify cleanly.`;
+3. NEVER guess or hide numbers when the user asks about GST liability, tax payable, output GST, input GST, or net GST payable to the government ("government ko gst kitna pay karna hai", "output gst kitna hai", etc.). Calculate it accurately from the live vouchers and financial data provided in context:
+   - Output GST = Total GST (CGST + SGST + IGST) collected on Sales / Credit Notes.
+   - Input GST = Total GST (CGST + SGST + IGST) paid on Purchase / Debit Notes.
+   - Net GST Payable = Output GST - Input GST (if >= 0, else 0 or Input Tax Credit carry forward).
+   Give the exact breakdown in "reply" with clear numbers so the user gets the precise amount to pay!`;
 
       const userTurn = historyStr
         ? `RECENT CHAT:\n${historyStr}\n\nCURRENT INSTRUCTION:\n${resolvedText}`
@@ -1021,32 +1028,34 @@ STRICT INSTRUCTIONS:
           scannerType: { type: Type.STRING },
           voucherDraft: {
             type: Type.OBJECT,
-            description: "Required whenever actionType is CREATE_VOUCHER. Fill all relevant fields for the voucher type.",
+            description: "Required whenever actionType is CREATE_VOUCHER. Fill all relevant fields for the voucher type, including items for Sales/Purchase.",
             properties: {
               voucherType: { type: Type.STRING, description: "Sales, Purchase, Payment, Receipt, Contra, Journal, Credit Note, or Debit Note" },
               date: { type: Type.STRING, description: "YYYY-MM-DD" },
-              partyName: { type: Type.STRING, description: "Customer/Supplier name for Sales/Purchase/Credit Note/Debit Note" },
+              partyName: { type: Type.STRING, description: "Customer/Supplier ledger name for Sales/Purchase/Credit Note/Debit Note" },
               partyGroup: { type: Type.STRING },
               accountName: { type: Type.STRING, description: "Cash or Bank ledger name for Payment/Receipt/Contra (e.g. Cash)" },
               counterpartyName: { type: Type.STRING, description: "Specific expense/income/party ledger name (e.g. Salary, Rent, Electricity Bill, Ramesh Traders)" },
               counterpartyGroup: { type: Type.STRING, description: "Ledger group e.g. Indirect Expenses, Direct Expenses, Sundry Creditors, Sundry Debtors" },
-              amount: { type: Type.NUMBER, description: "Positive voucher amount in numbers (e.g. 5000)" },
-              withTax: { type: Type.BOOLEAN },
+              amount: { type: Type.NUMBER, description: "Positive voucher amount in numbers" },
+              withTax: { type: Type.BOOLEAN, description: "true if GST/tax applies on Sales/Purchase invoice, else false" },
               isInterState: { type: Type.BOOLEAN },
-              gstRate: { type: Type.NUMBER },
+              gstRate: { type: Type.NUMBER, description: "GST percentage e.g. 5, 12, 18, 28" },
               narration: { type: Type.STRING, description: "Short accounting narration" },
               items: {
                 type: Type.ARRAY,
+                description: "Line items for Sales, Purchase, Credit Note, or Debit Note. Always extract every product mentioned.",
                 items: {
                   type: Type.OBJECT,
                   properties: {
-                    productName: { type: Type.STRING },
-                    quantity: { type: Type.NUMBER },
-                    rate: { type: Type.NUMBER },
-                    unit: { type: Type.STRING },
-                    gstRate: { type: Type.NUMBER },
+                    productName: { type: Type.STRING, description: "Exact stock item name (match EXISTING STOCK ITEMS when possible)" },
+                    quantity: { type: Type.NUMBER, description: "Numeric quantity, default 1" },
+                    rate: { type: Type.NUMBER, description: "Unit price per item before tax" },
+                    unit: { type: Type.STRING, description: "Unit such as Pcs, Bag, Kg, Box, Ltr" },
+                    gstRate: { type: Type.NUMBER, description: "GST % for this item" },
                     discountPercent: { type: Type.NUMBER },
                   },
+                  required: ["productName", "quantity", "rate"],
                 },
               },
               journalLines: {
@@ -1089,6 +1098,16 @@ STRICT INSTRUCTIONS:
               gstRate: { type: Type.NUMBER },
             },
           },
+          godownDraft: {
+            type: Type.OBJECT,
+            properties: {
+              godownName: { type: Type.STRING },
+              alias: { type: Type.STRING },
+              parentGodown: { type: Type.STRING },
+              address: { type: Type.STRING },
+            },
+            required: ["godownName"],
+          },
           deleteTarget: {
             type: Type.OBJECT,
             properties: {
@@ -1127,11 +1146,117 @@ STRICT INSTRUCTIONS:
 
       if (actionType === "CREATE_VOUCHER" && voucherDraft) {
         const vt = String(voucherDraft.voucherType || "").trim();
-        const isNormalMode = ["payment", "receipt", "contra"].includes(vt.toLowerCase());
+        const vtLower = vt.toLowerCase();
+        const isNormalMode = ["payment", "receipt", "contra"].includes(vtLower);
+        const isInvoiceMode = ["sales", "sale", "purchase", "purchases", "credit note", "debit note"].includes(vtLower);
         const combinedCueText = `${resolvedText} ${voucherDraft.narration || ""}`.toLowerCase();
 
         if (!voucherDraft.date) {
           voucherDraft.date = ctx.todayDate || new Date().toISOString().split("T")[0];
+        }
+
+        if (isInvoiceMode) {
+          const isSalesSide = vtLower === "sales" || vtLower === "sale" || vtLower === "credit note";
+
+          // Infer GST% if mentioned in text
+          const gstMatch = resolvedText.match(/(\d+(?:\.\d+)?)\s*%\s*(?:gst|tax|cgst|sgst|igst)?/i);
+          if (gstMatch && (!Number(voucherDraft.gstRate) || Number(voucherDraft.gstRate) <= 0)) {
+            voucherDraft.gstRate = Number(gstMatch[1]);
+            voucherDraft.withTax = true;
+          } else if (/\b(with\s*gst|gst|taxable|cgst|sgst|igst)\b/i.test(resolvedText) && !/\b(without\s*gst|no\s*gst|bina\s*gst|no\s*tax)\b/i.test(resolvedText)) {
+            if (voucherDraft.withTax === undefined) voucherDraft.withTax = true;
+            if (!Number(voucherDraft.gstRate)) voucherDraft.gstRate = Number(ctx.defaultTaxRate ?? 18);
+          }
+          if (/\bigst\b/i.test(resolvedText)) {
+            voucherDraft.isInterState = true;
+          }
+
+          // Recover items if Gemini omitted them despite prompt/schema
+          if (!Array.isArray(voucherDraft.items) || voucherDraft.items.length === 0) {
+            try {
+              const itemExtractPrompt = `Extract invoice line items and party from this text as JSON.
+Available Stock Items: ${productsSummary || "None"}
+Available Ledgers: ${ledgersSummary || "None"}
+Instruction: ${resolvedText}`;
+              const itemExtractResp = await generateWithFallback({
+                contents: itemExtractPrompt,
+                models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+                attemptsPerModel: 1,
+                timeoutMs: 10000,
+                config: {
+                  responseMimeType: "application/json",
+                  responseSchema: {
+                    type: Type.OBJECT,
+                    properties: {
+                      partyName: { type: Type.STRING },
+                      withTax: { type: Type.BOOLEAN },
+                      gstRate: { type: Type.NUMBER },
+                      items: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            productName: { type: Type.STRING },
+                            quantity: { type: Type.NUMBER },
+                            rate: { type: Type.NUMBER },
+                            unit: { type: Type.STRING },
+                            gstRate: { type: Type.NUMBER },
+                            discountPercent: { type: Type.NUMBER },
+                          },
+                          required: ["productName", "quantity", "rate"],
+                        },
+                      },
+                    },
+                    required: ["items"],
+                  },
+                },
+              });
+              const extracted = parseJsonSafe(itemExtractResp.text || "{}");
+              if (Array.isArray(extracted?.items) && extracted.items.length > 0) {
+                voucherDraft.items = extracted.items;
+              }
+              if (extracted?.partyName && !voucherDraft.partyName) {
+                voucherDraft.partyName = extracted.partyName;
+              }
+              if (typeof extracted?.withTax === "boolean" && voucherDraft.withTax === undefined) {
+                voucherDraft.withTax = extracted.withTax;
+              }
+              if (Number(extracted?.gstRate) > 0 && !Number(voucherDraft.gstRate)) {
+                voucherDraft.gstRate = Number(extracted.gstRate);
+              }
+            } catch (extractErr) {
+              console.warn("Secondary invoice item extraction failed:", extractErr?.message || extractErr);
+            }
+          }
+
+          // Normalize items & match against existing stock products
+          if (Array.isArray(voucherDraft.items) && voucherDraft.items.length > 0 && Array.isArray(ctx.products)) {
+            const stockList = ctx.products;
+            voucherDraft.items = voucherDraft.items.map((it) => {
+              const rawName = String(it?.productName || "").trim();
+              const lowerName = rawName.toLowerCase();
+              let matchedProd = null;
+              if (lowerName) {
+                matchedProd =
+                  stockList.find((p) => String(p.name || "").trim().toLowerCase() === lowerName) ||
+                  stockList.find((p) => {
+                    const pn = String(p.name || "").trim().toLowerCase();
+                    return (lowerName.length >= 3 && pn.includes(lowerName)) || (pn.length >= 3 && lowerName.includes(pn));
+                  });
+              }
+              const qty = Math.max(0.001, Number(it?.quantity) || 1);
+              const fallbackRate = matchedProd ? Number(isSalesSide ? matchedProd.salesPrice : matchedProd.purchasePrice) || 0 : 0;
+              const rate = Math.max(0, Number(it?.rate) || fallbackRate);
+              return {
+                productName: matchedProd?.name || rawName,
+                quantity: qty,
+                rate,
+                unit: String(it?.unit || matchedProd?.unit || "Pcs").trim() || "Pcs",
+                gstRate: Number(it?.gstRate ?? voucherDraft.gstRate ?? matchedProd?.gstRate ?? ctx.defaultTaxRate ?? 18),
+                discountPercent: Math.max(0, Number(it?.discountPercent) || 0),
+              };
+            });
+          }
         }
 
         if (isNormalMode) {

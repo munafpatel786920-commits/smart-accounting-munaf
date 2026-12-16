@@ -331,9 +331,16 @@ export async function parsePartyCard(payload: {
   return postGeminiJson<ParsedPartyCardResponse>("/api/gemini/parse-party-card", payload, 60000);
 }
 
+export interface AssistantGodownDraft {
+  godownName: string;
+  alias?: string;
+  parentGodown?: string;
+  address?: string;
+}
+
 export interface AssistantActionPlan {
   transcript?: string;
-  actionType: 'ANSWER' | 'NAVIGATE' | 'OPEN_SCANNER' | 'CREATE_VOUCHER' | 'CREATE_LEDGER' | 'CREATE_PRODUCT' | 'DELETE_VOUCHER';
+  actionType: 'ANSWER' | 'NAVIGATE' | 'OPEN_SCANNER' | 'CREATE_VOUCHER' | 'CREATE_LEDGER' | 'CREATE_PRODUCT' | 'CREATE_GODOWN' | 'DELETE_VOUCHER';
   reply: string;
   navigationTarget?: {
     route: string;
@@ -345,6 +352,7 @@ export interface AssistantActionPlan {
   voucherDraft?: AssistantVoucherDraft | null;
   ledgerDraft?: AssistantLedgerDraft | null;
   productDraft?: AssistantProductDraft | null;
+  godownDraft?: AssistantGodownDraft | null;
   deleteTarget?: {
     voucherId: string;
     voucherNumber?: string;

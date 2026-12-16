@@ -32,7 +32,8 @@ import {
   Receipt,
   BookOpen,
   Package,
-  Bot
+  Bot,
+  Plus
 } from 'lucide-react';
 
 interface ChatMessage {
@@ -539,6 +540,34 @@ export default function AiAssistantWidget() {
         return;
       }
 
+      if (plan.actionType === 'CREATE_GODOWN' && plan.godownDraft) {
+        const d = plan.godownDraft;
+        const cleanName = (d.godownName || '').trim();
+        if (!cleanName) throw new Error('Godown name is missing.');
+        const existing = godowns.find(g => (g.name || '').trim().toLowerCase() === cleanName.toLowerCase());
+        if (existing) throw new Error(`Godown "${existing.name}" already exists.`);
+
+        const payload = cleanUndefined({
+          name: cleanName,
+          alias: (d.alias || '').trim(),
+          parentGodown: (d.parentGodown || '').trim() || 'Primary',
+          address: (d.address || '').trim(),
+          allowStorage: true,
+          companyId,
+          createdBy: uid,
+          createdAt: nowIso
+        });
+        if (useLocalStore) await dataService.addDocument('godowns', payload);
+        else await addDoc(collection(db, 'godowns'), payload);
+
+        updateMessageStatus(msgId, {
+          actionStatus: 'DONE',
+          actionNote: `Godown "${cleanName}" created.`
+        });
+        toast.success(`Godown "${cleanName}" created!`);
+        return;
+      }
+
       if (plan.actionType === 'DELETE_VOUCHER' && plan.deleteTarget?.voucherId) {
         const target = vouchers.find(v => v.id === plan.deleteTarget?.voucherId);
         if (!target || !target.id) throw new Error('Voucher no longer exists.');
@@ -615,20 +644,53 @@ export default function AiAssistantWidget() {
             isSalesSide ? 'Sales Accounts' : 'Purchase Accounts'
           );
 
+          const findMatchingProduct = (rawName: string): Product | undefined => {
+            const clean = (rawName || '').trim().toLowerCase();
+            if (!clean) return undefined;
+            // 1. Exact or alias match
+            const exact = products.find(
+              p => p.name.trim().toLowerCase() === clean || p.alias?.trim().toLowerCase() === clean
+            );
+            if (exact) return exact;
+            // 2. Partial containment match (prefer longest matching product name)
+            if (clean.length >= 3) {
+              const contained = products
+                .filter(p => {
+                  const pn = p.name.trim().toLowerCase();
+                  return pn.includes(clean) || (pn.length >= 3 && clean.includes(pn));
+                })
+                .sort((a, b) => b.name.length - a.name.length)[0];
+              if (contained) return contained;
+            }
+            // 3. Token overlap match (e.g. "Samsung TV" matches "Samsung LED TV 32")
+            const tokens = clean.split(/\s+/).filter(t => t.length >= 2);
+            if (tokens.length > 0) {
+              const tokenMatch = products.find(p => {
+                const pn = p.name.trim().toLowerCase();
+                return tokens.every(tok => pn.includes(tok));
+              });
+              if (tokenMatch) return tokenMatch;
+            }
+            return undefined;
+          };
+
           const rawItems =
             Array.isArray(d.items) && d.items.length > 0
-              ? d.items.map((it, idx, arr) => ({
+              ? d.items.map((it, _idx, arr) => ({
                   ...it,
                   rate:
                     Number(it.rate) > 0
                       ? Number(it.rate)
-                      : arr.length === 1 && Number(d.amount) > 0
+                      : arr.length === 1 && Number(d.amount) > 0 && !d.withTax
                         ? Number(d.amount) / Math.max(1, Number(it.quantity) || 1)
                         : Number(it.rate) || 0
                 }))
               : [
                   {
-                    productName: d.narration || `${vType} Item`,
+                    productName:
+                      (d.narration && !/^(sales|purchase|credit note|debit note)\s*(entry|bill|voucher)?$/i.test(d.narration.trim())
+                        ? d.narration.trim()
+                        : '') || `${vType} Item`,
                     quantity: 1,
                     rate: Number(d.amount) || 0,
                     unit: 'Pcs',
@@ -641,7 +703,7 @@ export default function AiAssistantWidget() {
 
           for (const it of rawItems) {
             const itemName = (it.productName || 'Item').trim();
-            let prod = products.find(p => p.name.trim().toLowerCase() === itemName.toLowerCase());
+            const prod = findMatchingProduct(itemName);
             let prodId = prod?.id || '';
 
             if (!prodId) {
@@ -917,6 +979,7 @@ export default function AiAssistantWidget() {
       plan.actionType !== 'CREATE_VOUCHER' &&
       plan.actionType !== 'CREATE_LEDGER' &&
       plan.actionType !== 'CREATE_PRODUCT' &&
+      plan.actionType !== 'CREATE_GODOWN' &&
       plan.actionType !== 'DELETE_VOUCHER'
     ) {
       return null;
@@ -946,29 +1009,213 @@ export default function AiAssistantWidget() {
                 {plan.voucherDraft.date || getLocalToday()}
               </span>
             </div>
-            {plan.voucherDraft.items && plan.voucherDraft.items.length > 0 && ['sales', 'purchase', 'credit note', 'debit note'].includes(String(plan.voucherDraft.voucherType || '').toLowerCase()) ? (
-              <div className="space-y-1 text-[11px]">
-                <div>
-                  <span className="font-semibold">Party:</span>{' '}
-                  {plan.voucherDraft.partyName || 'Cash'}
+            {['sales', 'sale', 'purchase', 'purchases', 'credit note', 'debit note'].includes(String(plan.voucherDraft.voucherType || '').toLowerCase()) ? (() => {
+              const draft = plan.voucherDraft!;
+              const isSalesCard = ['sales', 'sale', 'credit note'].includes(String(draft.voucherType || '').toLowerCase());
+              const displayItems =
+                Array.isArray(draft.items) && draft.items.length > 0
+                  ? draft.items
+                  : [{ productName: '', quantity: 1, rate: Number(draft.amount) || 0, unit: 'Pcs', gstRate: Number(draft.gstRate) || defaultTaxRate }];
+              const itemsSubTotal = displayItems.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.rate) || 0), 0);
+              const gstPct = draft.withTax ? (Number(draft.gstRate) || defaultTaxRate) : 0;
+              const estTotal = itemsSubTotal + (itemsSubTotal * gstPct) / 100;
+
+              const patchInvoiceItems = (nextItems: typeof displayItems) => {
+                updateMessageStatus(msg.id, {
+                  actionStatus: 'PENDING',
+                  actionNote: undefined,
+                  plan: {
+                    ...plan,
+                    voucherDraft: {
+                      ...draft,
+                      items: nextItems
+                    }
+                  }
+                });
+              };
+
+              return (
+                <div className="space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Party:</span>
+                    {!isDone && !isCancelled ? (
+                      <input
+                        type="text"
+                        list="ai-assistant-ledgers-list"
+                        value={draft.partyName ?? ''}
+                        placeholder={isSalesCard ? 'Customer / Party Name' : 'Supplier / Party Name'}
+                        onChange={(e) => {
+                          updateMessageStatus(msg.id, {
+                            actionStatus: 'PENDING',
+                            actionNote: undefined,
+                            plan: {
+                              ...plan,
+                              voucherDraft: { ...draft, partyName: e.target.value }
+                            }
+                          });
+                        }}
+                        className="flex-1 max-w-[205px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                      />
+                    ) : (
+                      <span className="font-semibold text-[#0f2942]">{draft.partyName || 'Cash'}</span>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-500">
+                      <span>Stock Items ({displayItems.length})</span>
+                      {!isDone && !isCancelled && (
+                        <button
+                          type="button"
+                          onClick={() => patchInvoiceItems([...displayItems, { productName: '', quantity: 1, rate: 0, unit: 'Pcs', gstRate: gstPct || defaultTaxRate }])}
+                          className="text-[#0f2942] hover:underline flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <Plus size={11} /> Add Item
+                        </button>
+                      )}
+                    </div>
+
+                    {displayItems.map((it, idx) =>
+                      !isDone && !isCancelled ? (
+                        <div key={idx} className="bg-white border border-slate-200 rounded-lg p-1.5 space-y-1">
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="text"
+                              list="ai-assistant-products-list"
+                              value={it.productName}
+                              placeholder="Select / type Stock Item..."
+                              onChange={(e) => {
+                                const typed = e.target.value;
+                                const matchedProd = products.find(p => p.name.trim().toLowerCase() === typed.trim().toLowerCase());
+                                const next = displayItems.map((row, rIdx) =>
+                                  rIdx === idx
+                                    ? {
+                                        ...row,
+                                        productName: typed,
+                                        ...(matchedProd
+                                          ? {
+                                              rate: Number(row.rate) > 0 ? row.rate : (isSalesCard ? matchedProd.salesPrice : matchedProd.purchasePrice) || 0,
+                                              unit: matchedProd.unit || row.unit || 'Pcs',
+                                              gstRate: matchedProd.gstRate ?? row.gstRate
+                                            }
+                                          : {})
+                                      }
+                                    : row
+                                );
+                                patchInvoiceItems(next);
+                              }}
+                              className="flex-1 min-w-0 px-1.5 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] text-[11px]"
+                            />
+                            {displayItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => patchInvoiceItems(displayItems.filter((_, rIdx) => rIdx !== idx))}
+                                className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                title="Remove item"
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                            <label className="text-[10px] text-slate-500">Qty</label>
+                            <input
+                              type="number"
+                              min="0.01"
+                              step="any"
+                              value={it.quantity}
+                              onChange={(e) => {
+                                const q = Math.max(0, Number(e.target.value) || 0);
+                                patchInvoiceItems(displayItems.map((row, rIdx) => (rIdx === idx ? { ...row, quantity: q } : row)));
+                              }}
+                              className="w-16 px-1.5 py-0.5 border border-slate-300 rounded text-right bg-slate-50"
+                            />
+                            <label className="text-[10px] text-slate-500">Rate</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={it.rate}
+                              onChange={(e) => {
+                                const r = Math.max(0, Number(e.target.value) || 0);
+                                patchInvoiceItems(displayItems.map((row, rIdx) => (rIdx === idx ? { ...row, rate: r } : row)));
+                              }}
+                              className="w-20 px-1.5 py-0.5 border border-slate-300 rounded text-right bg-slate-50"
+                            />
+                            <span className="ml-auto font-bold text-[#0f2942]">
+                              {formatCurrencyUtil((Number(it.quantity) || 0) * (Number(it.rate) || 0), currencySymbol)}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div key={idx} className="flex justify-between font-mono text-slate-700">
+                          <span>
+                            {it.productName} ({it.quantity} × {formatCurrencyUtil(it.rate, currencySymbol)})
+                          </span>
+                          <span className="font-bold">
+                            {formatCurrencyUtil(it.quantity * it.rate, currencySymbol)}
+                          </span>
+                        </div>
+                      )
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
+                    {!isDone && !isCancelled ? (
+                      <label className="flex items-center gap-1.5 cursor-pointer text-[11px] font-semibold text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(draft.withTax)}
+                          onChange={(e) => {
+                            updateMessageStatus(msg.id, {
+                              actionStatus: 'PENDING',
+                              actionNote: undefined,
+                              plan: {
+                                ...plan,
+                                voucherDraft: {
+                                  ...draft,
+                                  withTax: e.target.checked,
+                                  gstRate: draft.gstRate || defaultTaxRate
+                                }
+                              }
+                            });
+                          }}
+                          className="accent-[#0f2942] cursor-pointer"
+                        />
+                        <span>GST</span>
+                        {draft.withTax && (
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            value={draft.gstRate ?? defaultTaxRate}
+                            onChange={(e) => {
+                              updateMessageStatus(msg.id, {
+                                actionStatus: 'PENDING',
+                                actionNote: undefined,
+                                plan: {
+                                  ...plan,
+                                  voucherDraft: { ...draft, gstRate: Math.max(0, Number(e.target.value) || 0) }
+                                }
+                              });
+                            }}
+                            className="w-12 px-1 py-0.5 border border-slate-300 rounded font-mono text-right bg-white text-[11px]"
+                          />
+                        )}
+                        {draft.withTax && <span>%</span>}
+                      </label>
+                    ) : (
+                      <span className="text-[10px] text-emerald-700 font-semibold">
+                        {draft.withTax ? `+ GST ${draft.gstRate ?? defaultTaxRate}%` : 'No GST'}
+                      </span>
+                    )}
+                    <span className="font-mono font-extrabold text-[#0f2942]">
+                      Total: {formatCurrencyUtil(estTotal, currencySymbol)}
+                    </span>
+                  </div>
                 </div>
-                {plan.voucherDraft.items.map((it, idx) => (
-                  <div key={idx} className="flex justify-between font-mono text-slate-700">
-                    <span>
-                      {it.productName} ({it.quantity} × {formatCurrencyUtil(it.rate, currencySymbol)})
-                    </span>
-                    <span className="font-bold">
-                      {formatCurrencyUtil(it.quantity * it.rate, currencySymbol)}
-                    </span>
-                  </div>
-                ))}
-                {plan.voucherDraft.withTax && (
-                  <div className="text-[10px] text-emerald-700 font-semibold">
-                    + GST {plan.voucherDraft.gstRate ?? defaultTaxRate}%
-                  </div>
-                )}
-              </div>
-            ) : plan.voucherDraft.journalLines && plan.voucherDraft.journalLines.length > 0 ? (
+              );
+            })() : plan.voucherDraft.journalLines && plan.voucherDraft.journalLines.length > 0 ? (
               <div className="space-y-1 text-[11px] font-mono">
                 {plan.voucherDraft.journalLines.map((jl, idx) => (
                   <div key={idx} className="flex justify-between">
@@ -1104,6 +1351,18 @@ export default function AiAssistantWidget() {
               <div className="font-mono">
                 Buy: {formatCurrencyUtil(Number(plan.productDraft.purchasePrice) || 0, currencySymbol)} · Sell: {formatCurrencyUtil(Number(plan.productDraft.salesPrice) || 0, currencySymbol)}
               </div>
+            </div>
+          </>
+        )}
+
+        {plan.actionType === 'CREATE_GODOWN' && plan.godownDraft && (
+          <>
+            <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
+              <Package size={13} /> New Godown: {plan.godownDraft.godownName}
+            </div>
+            <div className="text-[11px] text-slate-600">
+              Parent: <span className="font-semibold text-slate-800">{plan.godownDraft.parentGodown || 'Primary'}</span>
+              {plan.godownDraft.address && <> · Address: {plan.godownDraft.address}</>}
             </div>
           </>
         )}
@@ -1307,6 +1566,16 @@ export default function AiAssistantWidget() {
               <Send size={16} />
             </button>
           </form>
+          <datalist id="ai-assistant-products-list">
+            {products.map(p => (
+              <option key={p.id || p.name} value={p.name} />
+            ))}
+          </datalist>
+          <datalist id="ai-assistant-ledgers-list">
+            {ledgers.map(l => (
+              <option key={l.id || l.name} value={l.name} />
+            ))}
+          </datalist>
         </div>
       )}
     </>
