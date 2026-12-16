@@ -13,6 +13,7 @@ import { jsPDF } from 'jspdf';
 import { toPng } from 'html-to-image';
 import * as XLSX from 'xlsx';
 import VoucherPrint from '../components/VoucherPrint';
+import { triggerScopedPrint } from '../lib/printUtils';
 import ShortcutBar from '../components/ShortcutBar';
 import EasyPicker, { EasyPickerOption } from '../components/EasyPicker';
 import BankStatementScannerModal from '../components/BankStatementScannerModal';
@@ -180,6 +181,7 @@ export default function Vouchers() {
   };
   const [printingVoucher, setPrintingVoucher] = useState<Voucher | null>(null);
   const [showPrintPreview, setShowPrintPreview] = useState(false);
+  const [printCopyLabel, setPrintCopyLabel] = useState<'ORIGINAL FOR RECIPIENT' | 'DUPLICATE FOR TRANSPORTER' | 'TRIPLICATE FOR SUPPLIER'>('ORIGINAL FOR RECIPIENT');
   const [isEditing, setIsEditing] = useState(false);
   const [costCenterModal, setCostCenterModal] = useState<{ index: number } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -2627,25 +2629,14 @@ export default function Vouchers() {
   };
 
   const handlePrint = () => {
-    console.log('Voucher Print initiated');
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      toast.error('Popup blocked. Please allow popups to print.');
+    if (!printingVoucher) {
+      toast.error('No voucher selected for printing.');
       return;
     }
-    
-    printWindow.document.write('<html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;background:#f3f4f6;"><div style="text-align:center;"><div style="border:4px solid #f3f3f3;border-top:4px solid #3498db;border-radius:50%;width:40px;height:40px;animation:spin 2s linear infinite;margin:0 auto 20px;"></div><div style="font-size:18px;color:#1f2937;font-weight:600;">Preparing Voucher for Printing...</div><style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style></div></body></html>');
-
-    try {
-      generateVoucherPDF('print', printWindow);
-    } catch (error) {
-      console.error('Print failed:', error);
-      printWindow.close();
-      toast.error('Print failed. Please try downloading the PDF instead.');
-    }
+    triggerScopedPrint('voucher');
   };
 
-  const handleDownloadPDF = () => generateVoucherPDF('download');
+  const handleDownloadPDF = () => generateVoucherPDF();
 
   const handleExportExcel = () => {
     try {
@@ -2670,54 +2661,62 @@ export default function Vouchers() {
     }
   };
 
-  const generateVoucherPDF = async (action: 'download' | 'print', printWindow?: Window | null) => {
+  const generateVoucherPDF = async () => {
     if (!printingVoucher) {
-      console.error('No voucher selected for printing');
-      if (printWindow) printWindow.close();
+      toast.error('No voucher selected for PDF export.');
       return;
     }
 
     const element = document.getElementById('voucher-print-area');
     if (!element) {
-      console.error('Voucher print area not found');
       toast.error('Error: Could not find the voucher content to generate PDF.');
-      if (printWindow) printWindow.close();
       return;
     }
 
     try {
-      // Use html-to-image instead of html2canvas to handle modern CSS (oklch, color-mix, etc.)
       const dataUrl = await toPng(element, {
-        quality: 0.95,
-        pixelRatio: 2,
+        quality: 0.98,
+        pixelRatio: 2.5,
         backgroundColor: '#ffffff'
       });
 
       const pdf = new jsPDF({
-        orientation: 'p',
+        orientation: printingVoucher.isPos ? 'p' : 'p',
         unit: 'mm',
         format: 'a4'
       });
-      
+
+      const margin = printingVoucher.isPos ? 10 : 8;
+      const pageWidth = pdf.internal.pageSize.getWidth();
+      const pageHeight = pdf.internal.pageSize.getHeight();
+      const usableWidth = pageWidth - margin * 2;
+      const usableHeight = pageHeight - margin * 2;
+
       const imgProps = pdf.getImageProperties(dataUrl);
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = (imgProps.height * pdfWidth) / imgProps.width;
-      
-      pdf.addImage(dataUrl, 'PNG', 0, 0, pdfWidth, pdfHeight);
-      
-      if (action === 'print' && printWindow) {
-        const pdfBlob = pdf.output('blob');
-        const blobUrl = URL.createObjectURL(pdfBlob);
-        printWindow.location.href = blobUrl;
-        toast.success('Print preview ready');
+      const renderedHeight = (imgProps.height * usableWidth) / imgProps.width;
+
+      if (renderedHeight <= usableHeight) {
+        pdf.addImage(dataUrl, 'PNG', margin, margin, usableWidth, renderedHeight);
       } else {
-        pdf.save(`${printingVoucher.type}_${printingVoucher.voucherNumber}.pdf`);
-        toast.success('PDF downloaded successfully');
+        // Multi-page vertical pagination for tall invoices
+        let heightLeft = renderedHeight;
+        let position = margin;
+        pdf.addImage(dataUrl, 'PNG', margin, position, usableWidth, renderedHeight);
+        heightLeft -= usableHeight;
+
+        while (heightLeft > 0.5) {
+          position = margin - (renderedHeight - heightLeft);
+          pdf.addPage();
+          pdf.addImage(dataUrl, 'PNG', margin, position, usableWidth, renderedHeight);
+          heightLeft -= usableHeight;
+        }
       }
+
+      pdf.save(`${printingVoucher.type.replace(/\s+/g, '_')}_${printingVoucher.voucherNumber}.pdf`);
+      toast.success('PDF downloaded successfully');
     } catch (error) {
       console.error('PDF generation failed:', error);
-      if (printWindow) printWindow.close();
-      toast.error('Failed to generate PDF. Please try again.');
+      toast.error('Failed to generate PDF. Please try Print instead.');
     }
   };
 
@@ -6285,14 +6284,26 @@ export default function Vouchers() {
       )}
 
       {showPrintPreview && printingVoucher && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto print:p-0 print:bg-white print:block print:overflow-visible print:static">
-          <div className="bg-white w-full max-w-4xl rounded-xl shadow-2xl border border-slate-200 overflow-hidden print:shadow-none print:border-none print:rounded-none">
-            <div className="px-5 py-3.5 border-b border-slate-700 flex items-center justify-between bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white print:hidden">
+        <div className="voucher-print-modal-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="voucher-print-modal-card bg-white w-full max-w-4xl rounded-xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-700 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white no-print">
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-amber-300 flex items-center space-x-2">
                 <Printer size={16} />
                 <span>{t('print_preview')}</span>
               </h2>
-              <div className="flex items-center space-x-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {printingVoucher.mode === 'Invoice' && !printingVoucher.isPos && (
+                  <select
+                    value={printCopyLabel}
+                    onChange={(e) => setPrintCopyLabel(e.target.value as any)}
+                    className="bg-white/10 text-white border border-white/25 rounded-lg px-2.5 py-1.5 text-[11px] font-bold outline-none cursor-pointer"
+                    title="Select Invoice Copy Type"
+                  >
+                    <option value="ORIGINAL FOR RECIPIENT" className="text-slate-900">Original for Recipient</option>
+                    <option value="DUPLICATE FOR TRANSPORTER" className="text-slate-900">Duplicate for Transporter</option>
+                    <option value="TRIPLICATE FOR SUPPLIER" className="text-slate-900">Triplicate for Supplier</option>
+                  </select>
+                )}
                 <button
                   onClick={handleDownloadPDF}
                   className="bg-emerald-600 text-white px-4 py-1.5 rounded-lg text-xs font-bold hover:bg-emerald-700 flex items-center space-x-1.5 shadow-sm cursor-pointer"
@@ -6316,14 +6327,16 @@ export default function Vouchers() {
                 </button>
               </div>
             </div>
-            <div className="p-8 bg-[#e8eef5] print:p-0 print:bg-[#ffffff] overflow-y-auto max-h-[80vh] print:max-h-none">
+            <div className="voucher-print-modal-scroll p-6 sm:p-8 bg-[#e8eef5] overflow-y-auto max-h-[82vh]">
               <div id="voucher-print-area" style={{ backgroundColor: '#ffffff' }}>
                 <VoucherPrint 
                   voucher={printingVoucher} 
                   ledgers={ledgers} 
                   products={products} 
                   godowns={godowns}
+                  costCenters={costCenters}
                   company={activeCompany}
+                  copyLabel={printingVoucher.mode === 'Invoice' ? printCopyLabel : undefined}
                 />
               </div>
             </div>

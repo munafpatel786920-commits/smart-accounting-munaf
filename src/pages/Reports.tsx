@@ -34,6 +34,15 @@ import { dataService, isDemoMode, isElectronEnvironment } from '../services/data
 import ProductSummaryModal from '../components/ProductSummaryModal';
 import VoucherPrint from '../components/VoucherPrint';
 import BankStatementScannerModal from '../components/BankStatementScannerModal';
+import WhatsAppStatementModal from '../components/WhatsAppStatementModal';
+import {
+  drawPdfLetterhead,
+  applyPdfPageFooters,
+  formatPdfCurrency,
+  formatPdfBalance,
+  triggerScopedPrint,
+  getCompanySafeCurrencySymbol,
+} from '../lib/printUtils';
 
 const getLocalDateString = () => {
   const tzoffset = (new Date()).getTimezoneOffset() * 60000;
@@ -148,6 +157,8 @@ export default function Reports() {
   const [showInterestCalc, setShowInterestCalc] = useState(false);
   const [interestRate, setInterestRate] = useState(12);
   const [interestGraceDays, setInterestGraceDays] = useState(0);
+  const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+  const [whatsAppTargetLedger, setWhatsAppTargetLedger] = useState<Ledger | null>(null);
   const [dateRange, setDateRange] = useState({
     from: searchParams.get('from') || getLocalDateString(),
     to: searchParams.get('to') || getLocalDateString()
@@ -1754,53 +1765,108 @@ export default function Reports() {
     XLSX.writeFile(wb, filename);
   };
 
-  const generatePDF = (action: 'download' | 'print' = 'download', printWindow?: Window | null) => {
-    const doc = new jsPDF();
-    const tEn = (key: string) => i18n.t(key, { lng: 'en' });
-    
-    if (activeCompany) {
-      doc.setFontSize(18);
-      doc.text(activeCompany.name, 14, 15);
-      doc.setFontSize(10);
-      doc.text(`${activeCompany.state}, ${activeCompany.country} | FY: ${activeCompany.financialYear}`, 14, 22);
-      
-      const title = reportType === 'RATIO_ANALYSIS' ? "Financial Ratio Analysis" :
-                    reportType === 'BUDGET_VARIANCE' ? `Budget Variance - ${activeBudget?.name || ''}` :
-                    reportType === 'SCENARIO_REPORT' ? `Scenario Projection - ${activeScenario?.name || ''}` :
-                    reportType === 'GST' && gstSubTab === 'HSN_SUMMARY' ? `HSN/SAC Summary (${hsnSupplyScope})` :
-                    reportType === 'POS_REGISTER' ? "POS Register" : tEn(reportType === 'STOCK' ? "stock_summary_report" : 
-                    reportType === 'GODOWN_SUMMARY' ? "godown_summary" :
-                    reportType === 'DAYBOOK' ? "day_book_report" :
-                    reportType === 'LEDGER' ? "ledger_report" :
-                    reportType === 'TRIAL_BALANCE' ? "trial_balance" :
-                    reportType === 'CASH_FLOW' ? "cash_flow_statement" :
-                    reportType === 'PL' ? "profit_loss_account" :
-                    reportType === 'BS' ? "balance_sheet" :
-                    reportType === 'GST' ? "gst_report" :
-                    reportType === 'OUTSTANDING' ? "outstanding_report" : "accounting_report");
-      doc.setFontSize(14);
-      doc.text(title, 14, 32);
-      doc.setFontSize(10);
-      doc.text(`${tEn('period')}: ${dateRange.from} ${tEn('to')} ${dateRange.to}`, 14, 38);
-    } else {
-      const title = reportType === 'POS_REGISTER' ? "POS Register" : tEn(reportType === 'STOCK' ? "stock_summary_report" : 
-                      reportType === 'GODOWN_SUMMARY' ? "godown_summary" :
-                      reportType === 'DAYBOOK' ? "day_book_report" :
-                      reportType === 'LEDGER' ? "ledger_report" :
-                      reportType === 'TRIAL_BALANCE' ? "trial_balance" :
-                      reportType === 'CASH_FLOW' ? "cash_flow_statement" :
-                      reportType === 'PL' ? "profit_loss_account" :
-                      reportType === 'BS' ? "balance_sheet" :
-                      reportType === 'GST' ? "gst_report" :
-                      reportType === 'OUTSTANDING' ? "outstanding_report" : "accounting_report");
-      doc.text(`${activeCompany?.name || 'Smart Accounting'} - ${title}`, 14, 15);
+  const getActiveReportPrintMeta = () => {
+    const selectedLedgerObj = ledgers.find(l => l.id === selectedLedgerId);
+    let title = 'Accounting Report';
+    let subtitle = activeCompany?.financialYear ? `FY: ${activeCompany.financialYear}` : '';
+
+    switch (reportType) {
+      case 'DAYBOOK':
+        title = 'Day Book Register';
+        break;
+      case 'LEDGER':
+        title = selectedLedgerObj ? `Ledger Statement: ${selectedLedgerObj.name}` : 'Ledger Account Statement';
+        if (selectedLedgerObj?.group) subtitle = `Group: ${selectedLedgerObj.group}`;
+        break;
+      case 'PL':
+        title = 'Trading & Profit and Loss Account';
+        break;
+      case 'BS':
+        title = 'Balance Sheet';
+        break;
+      case 'TRIAL_BALANCE':
+        title = 'Trial Balance';
+        break;
+      case 'STOCK':
+        title = 'Stock Summary Statement';
+        if (selectedStockGroup !== 'ALL') subtitle = `Stock Group: ${selectedStockGroup}`;
+        break;
+      case 'GODOWN_SUMMARY':
+        title = 'Godown-wise Stock Summary';
+        break;
+      case 'GST':
+        title = gstSubTab === 'HSN_SUMMARY' ? `HSN / SAC Summary (${hsnSupplyScope})` : 'GST Summary & Tax Register';
+        break;
+      case 'OUTSTANDING':
+        title = outstandingType === 'RECEIVABLES' ? 'Bills Receivable (Sundry Debtors)' : 'Bills Payable (Sundry Creditors)';
+        break;
+      case 'CASH_FLOW':
+        title = 'Cash Flow Statement';
+        break;
+      case 'BRS':
+        title = 'Bank Reconciliation Statement (BRS)';
+        break;
+      case 'POS_REGISTER':
+        title = 'POS Sales Register';
+        break;
+      case 'COST_CENTER':
+        title = 'Cost Centre Breakup Statement';
+        break;
+      case 'BUDGET_VARIANCE':
+        title = `Budget Variance Statement${activeBudget?.name ? `: ${activeBudget.name}` : ''}`;
+        break;
+      case 'SCENARIO_REPORT':
+        title = `Scenario Projection${activeScenario?.name ? `: ${activeScenario.name}` : ''}`;
+        break;
+      case 'RATIO_ANALYSIS':
+        title = 'Financial Ratio Analysis';
+        break;
     }
-    
+
+    return {
+      title,
+      subtitle,
+      periodText: `Period: ${dateRange.from} to ${dateRange.to}`,
+    };
+  };
+
+  const generatePDF = (action: 'download' | 'print' = 'download') => {
+    const tEn = (key: string) => i18n.t(key, { lng: 'en' });
+    const pdfCurr = getCompanySafeCurrencySymbol(activeCompany);
+    const fmtC = (amt: number) => formatPdfCurrency(amt, pdfCurr);
+    const fmtB = (amt: number) => formatPdfBalance(amt, pdfCurr);
+
+    const isWideReport =
+      reportType === 'STOCK' ||
+      reportType === 'POS_REGISTER' ||
+      reportType === 'BUDGET_VARIANCE' ||
+      reportType === 'RATIO_ANALYSIS' ||
+      reportType === 'GST';
+
+    const doc = new jsPDF({
+      orientation: isWideReport ? 'l' : 'p',
+      unit: 'mm',
+      format: 'a4',
+    });
+
+    const meta = getActiveReportPrintMeta();
+    const startY = drawPdfLetterhead(doc, {
+      company: activeCompany,
+      reportTitle: meta.title,
+      subtitle: meta.subtitle,
+      periodText: meta.periodText,
+      orientation: isWideReport ? 'l' : 'p',
+    });
+
     let head: string[][] = [];
     let body: any[][] = [];
+    let rightAlignCols: number[] = [];
+    let centerAlignCols: number[] = [];
 
     if (reportType === 'STOCK') {
       head = [[tEn('product'), 'Stock Group', tEn('hsn_code'), tEn('opening'), tEn('inwards'), tEn('outwards'), tEn('closing'), tEn('value')]];
+      rightAlignCols = [3, 4, 5, 6, 7];
+      centerAlignCols = [2];
       body = [...filteredStockProducts]
         .sort((a, b) => resolveProductStockGroup(a).localeCompare(resolveProductStockGroup(b)) || a.name.localeCompare(b.name))
         .map(p => {
@@ -1814,11 +1880,12 @@ export default function Reports() {
             inwards.toString(),
             outwards.toString(),
             `${closingQty} ${p.unit}`,
-            formatCurrency(closingQty * p.purchasePrice)
+            fmtC(closingQty * p.purchasePrice)
           ];
         });
     } else if (reportType === 'GODOWN_SUMMARY') {
-      head = [['Godown', 'Item Name', 'Available Stock', 'Value']];
+      head = [['Godown', 'Item Name', 'Available Stock', 'Stock Value']];
+      rightAlignCols = [2, 3];
       body = [];
       canonicalGodownList.filter(g => selectedGodownId === 'all' || normalizeGodownKey(selectedGodownId, godowns) === g.id).forEach(g => {
         const godownProducts = products.filter(p => {
@@ -1826,105 +1893,190 @@ export default function Reports() {
           return stock !== 0;
         });
         if (godownProducts.length > 0) {
-          body.push([{ content: g.name, colSpan: 4, styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } }]);
+          body.push([{ content: g.name, colSpan: 4, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } }]);
           godownProducts.forEach(p => {
             const stock = calculateGodownStock(p.id!, g.id, vouchers, p.openingStock || 0, godowns);
             body.push([
               '',
               p.name,
               `${stock} ${p.unit}`,
-              formatCurrency(stock * p.purchasePrice)
+              fmtC(stock * p.purchasePrice)
             ]);
           });
         }
       });
     } else if (reportType === 'DAYBOOK') {
-      head = [[tEn('date'), tEn('type'), tEn('voucher_number'), tEn('particulars'), tEn('amount')]];
-      body = vouchers
+      head = [[tEn('date'), tEn('type'), tEn('voucher_number'), tEn('particulars'), 'Taxable', 'Tax', tEn('amount')]];
+      rightAlignCols = [4, 5, 6];
+      const dayRows = vouchers
         .filter(v => v.date >= dateRange.from && v.date <= dateRange.to)
-        .map(v => [
-          v.date,
-          v.type,
-          v.voucherNumber,
-          ledgers.find(l => l.id === v.ledgerId)?.name || tEn('unknown'),
-          formatCurrency(v.totalAmount)
-        ]);
+        .sort((a, b) => a.date.localeCompare(b.date));
+      body = dayRows.map(v => [
+        v.date,
+        v.type,
+        v.voucherNumber,
+        ledgers.find(l => l.id === v.ledgerId)?.name || tEn('unknown'),
+        fmtC(v.amount || 0),
+        fmtC((v.cgst || 0) + (v.sgst || 0) + (v.igst || 0)),
+        fmtC(v.totalAmount || 0)
+      ]);
+      const dayGrandTotal = dayRows.filter(v => v.status !== 'Cancelled').reduce((s, v) => s + (Number(v.totalAmount) || 0), 0);
+      body.push([
+        { content: `Total (${dayRows.length} Vouchers)`, colSpan: 6, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+        { content: fmtC(dayGrandTotal), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66], halign: 'right' } }
+      ]);
     } else if (reportType === 'LEDGER') {
       const ledger = ledgers.find(l => l.id === selectedLedgerId);
-      let balance = ledger?.openingBalance || 0;
-      head = [[tEn('date'), tEn('voucher'), tEn('debit'), tEn('credit'), tEn('balance')]];
-       body = vouchers
-        .filter(v => (v.ledgerId === selectedLedgerId || v.salesPurchaseLedgerId === selectedLedgerId || v.debitLedgerId === selectedLedgerId || v.creditLedgerId === selectedLedgerId || v.items?.some(i => i.ledgerId === selectedLedgerId)) && v.date >= dateRange.from && v.date <= dateRange.to)
+      const priorVouchers = vouchers.filter(v =>
+        (v.ledgerId === selectedLedgerId || v.salesPurchaseLedgerId === selectedLedgerId || v.debitLedgerId === selectedLedgerId || v.creditLedgerId === selectedLedgerId || v.items?.some(i => i.ledgerId === selectedLedgerId)) &&
+        v.date < dateRange.from &&
+        !isNonPostingVoucher(v)
+      );
+      let openingBal = ledger?.openingBalance || 0;
+      const cat = ledger ? getGroupCategory(ledger.group) : 'Assets';
+      if (cat === 'Liabilities' || cat === 'Income') openingBal = -openingBal;
+      priorVouchers.forEach(v => {
+        openingBal += getVoucherLedgerChange(v, selectedLedgerId);
+      });
+
+      let balance = openingBal;
+      let totalDr = 0;
+      let totalCr = 0;
+      head = [[tEn('date'), 'Particulars / Voucher', tEn('debit'), tEn('credit'), tEn('balance')]];
+      rightAlignCols = [2, 3, 4];
+
+      const txRows = vouchers
+        .filter(v => (v.ledgerId === selectedLedgerId || v.salesPurchaseLedgerId === selectedLedgerId || v.debitLedgerId === selectedLedgerId || v.creditLedgerId === selectedLedgerId || v.items?.some(i => i.ledgerId === selectedLedgerId)) && v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v))
         .sort((a, b) => a.date.localeCompare(b.date))
         .map(v => {
           const ledgerChange = getVoucherLedgerChange(v, selectedLedgerId);
           if (Math.abs(ledgerChange) < 0.001) return null;
           const debit = ledgerChange > 0 ? ledgerChange : 0;
           const credit = ledgerChange < 0 ? -ledgerChange : 0;
+          totalDr += debit;
+          totalCr += credit;
           balance += (debit - credit);
           return [
             v.date,
             `${v.type} #${v.voucherNumber}`,
-            debit > 0 ? formatCurrency(debit) : '-',
-            credit > 0 ? formatCurrency(credit) : '-',
-            formatBalance(balance)
+            debit > 0 ? fmtC(debit) : '-',
+            credit > 0 ? fmtC(credit) : '-',
+            fmtB(balance)
           ];
         })
         .filter(Boolean) as any[];
+
+      body = [
+        [
+          dateRange.from,
+          { content: 'Opening Balance', styles: { fontStyle: 'bold', textColor: [15, 41, 66] } },
+          openingBal > 0 ? fmtC(openingBal) : '-',
+          openingBal < 0 ? fmtC(Math.abs(openingBal)) : '-',
+          { content: fmtB(openingBal), styles: { fontStyle: 'bold' } }
+        ],
+        ...txRows,
+        [
+          { content: 'Current Period Totals', colSpan: 2, styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          { content: fmtC(totalDr), styles: { fontStyle: 'bold', halign: 'right', fillColor: [248, 250, 252] } },
+          { content: fmtC(totalCr), styles: { fontStyle: 'bold', halign: 'right', fillColor: [248, 250, 252] } },
+          { content: fmtB(balance), styles: { fontStyle: 'bold', halign: 'right', fillColor: [238, 243, 248], textColor: [15, 41, 66] } }
+        ]
+      ];
     } else if (reportType === 'TRIAL_BALANCE') {
-      head = [[t('ledger_name'), t('group'), t('debit'), t('credit')]];
+      head = [[tEn('ledger_name') || 'Ledger Name', tEn('group') || 'Account Group', tEn('debit'), tEn('credit')]];
+      rightAlignCols = [2, 3];
+      let tbDr = 0;
+      let tbCr = 0;
       body = reportLedgers.map(l => {
         const balance = getLedgerBalanceAsOf(l.id!, dateRange.to);
-        if (balance === 0) return null;
+        if (Math.abs(balance) < 0.005) return null;
+        if (balance > 0) tbDr += balance;
+        else tbCr += Math.abs(balance);
         return [
           l.name,
           l.group,
-          balance > 0 ? formatCurrency(balance) : '-',
-          balance < 0 ? formatCurrency(Math.abs(balance)) : '-'
+          balance > 0 ? fmtC(balance) : '-',
+          balance < 0 ? fmtC(Math.abs(balance)) : '-'
         ];
       }).filter(Boolean) as any;
+      body.push([
+        { content: 'Grand Total', colSpan: 2, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+        { content: fmtC(tbDr), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66], halign: 'right' } },
+        { content: fmtC(tbCr), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66], halign: 'right' } }
+      ]);
     } else if (reportType === 'CASH_FLOW') {
-      head = [[t('date'), t('voucher'), t('particulars'), t('inflow'), t('outflow')]];
+      head = [['Date', 'Voucher', 'Particulars', 'Inflow (Dr)', 'Outflow (Cr)']];
+      rightAlignCols = [3, 4];
       const inflows = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && (v.type === 'Receipt' || v.type === 'Sales'));
       const outflows = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && (v.type === 'Payment' || v.type === 'Purchase'));
-      
+      const sumIn = inflows.reduce((s, v) => s + (v.totalAmount || 0), 0);
+      const sumOut = outflows.reduce((s, v) => s + (v.totalAmount || 0), 0);
       body = [
-        ...inflows.map(v => [v.date, `${v.type} #${v.voucherNumber}`, ledgers.find(l => l.id === v.ledgerId)?.name || '', formatCurrency(v.totalAmount), '-']),
-        ...outflows.map(v => [v.date, `${v.type} #${v.voucherNumber}`, ledgers.find(l => l.id === v.ledgerId)?.name || '', '-', formatCurrency(v.totalAmount)])
+        ...inflows.map(v => [v.date, `${v.type} #${v.voucherNumber}`, ledgers.find(l => l.id === v.ledgerId)?.name || '', fmtC(v.totalAmount), '-']),
+        ...outflows.map(v => [v.date, `${v.type} #${v.voucherNumber}`, ledgers.find(l => l.id === v.ledgerId)?.name || '', '-', fmtC(v.totalAmount)]),
+        [
+          { content: 'Total Cash Movement', colSpan: 3, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+          { content: fmtC(sumIn), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          { content: fmtC(sumOut), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } }
+        ]
       ];
     } else if (reportType === 'PL') {
-      head = [[t('particulars'), t('amount')]];
-      
-      const totalTradingDr = financialData.openingStockValue + financialData.purchaseTotal + financialData.directExpTotal + financialData.grossProfit;
-      const totalTradingCr = financialData.salesTotal + financialData.directIncTotal + financialData.closingStockValue;
-      
-      const totalPlDr = financialData.indirectExpTotal + (financialData.netProfit > 0 ? financialData.netProfit : 0);
-      const totalPlCr = financialData.indirectIncTotal + financialData.grossProfit + (financialData.netProfit < 0 ? Math.abs(financialData.netProfit) : 0);
+      head = [['Debit (Expenses & Purchases)', 'Amount', 'Credit (Income & Sales)', 'Amount']];
+      rightAlignCols = [1, 3];
+
+      const totalTradingDr = financialData.openingStockValue + financialData.purchaseTotal + financialData.directExpTotal + (financialData.grossProfit > 0 ? financialData.grossProfit : 0);
+      const totalTradingCr = financialData.salesTotal + financialData.directIncTotal + financialData.closingStockValue + (financialData.grossProfit < 0 ? Math.abs(financialData.grossProfit) : 0);
+
+      const totalPlDr = financialData.indirectExpTotal + (financialData.grossProfit < 0 ? Math.abs(financialData.grossProfit) : 0) + (financialData.netProfit > 0 ? financialData.netProfit : 0);
+      const totalPlCr = financialData.indirectIncTotal + (financialData.grossProfit > 0 ? financialData.grossProfit : 0) + (financialData.netProfit < 0 ? Math.abs(financialData.netProfit) : 0);
 
       body = [
-        [t('opening_stock'), formatCurrency(financialData.openingStockValue)],
-        [t('purchase_accounts'), formatCurrency(financialData.purchaseTotal)],
-        [t('direct_expenses'), formatCurrency(financialData.directExpTotal)],
-        [t('gross_profit'), formatCurrency(financialData.grossProfit)],
-        [t('total_trading_dr'), formatCurrency(totalTradingDr)],
-        ['---', '---'],
-        [t('sales_accounts'), formatCurrency(financialData.salesTotal)],
-        [t('direct_incomes'), formatCurrency(financialData.directIncTotal)],
-        [t('closing_stock'), formatCurrency(financialData.closingStockValue)],
-        [t('total_trading_cr'), formatCurrency(totalTradingCr)],
-        ['---', '---'],
-        [t('indirect_expenses'), formatCurrency(financialData.indirectExpTotal)],
-        [t('net_profit'), financialData.netProfit > 0 ? formatCurrency(financialData.netProfit) : '-'],
-        [t('total_pl_dr'), formatCurrency(totalPlDr)],
-        ['---', '---'],
-        [t('indirect_incomes'), formatCurrency(financialData.indirectIncTotal)],
-        [t('gross_profit_bf'), formatCurrency(financialData.grossProfit)],
-        [t('net_loss'), financialData.netProfit < 0 ? formatCurrency(Math.abs(financialData.netProfit)) : '-'],
-        [t('total_pl_cr'), formatCurrency(totalPlCr)]
+        [{ content: 'TRADING ACCOUNT', colSpan: 4, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } }],
+        ['Opening Stock', fmtC(financialData.openingStockValue), 'Sales Accounts', fmtC(financialData.salesTotal)],
+        ['Purchase Accounts', fmtC(financialData.purchaseTotal), 'Direct Incomes', fmtC(financialData.directIncTotal)],
+        ['Direct Expenses', fmtC(financialData.directExpTotal), 'Closing Stock', fmtC(financialData.closingStockValue)],
+        [
+          financialData.grossProfit >= 0 ? 'Gross Profit c/o' : '',
+          financialData.grossProfit >= 0 ? fmtC(financialData.grossProfit) : '',
+          financialData.grossProfit < 0 ? 'Gross Loss c/o' : '',
+          financialData.grossProfit < 0 ? fmtC(Math.abs(financialData.grossProfit)) : ''
+        ],
+        [
+          { content: 'Total Trading Dr', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          { content: fmtC(totalTradingDr), styles: { fontStyle: 'bold', fillColor: [248, 250, 252], halign: 'right' } },
+          { content: 'Total Trading Cr', styles: { fontStyle: 'bold', fillColor: [248, 250, 252] } },
+          { content: fmtC(totalTradingCr), styles: { fontStyle: 'bold', fillColor: [248, 250, 252], halign: 'right' } }
+        ],
+        [{ content: 'PROFIT & LOSS ACCOUNT', colSpan: 4, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } }],
+        [
+          financialData.grossProfit < 0 ? 'Gross Loss b/f' : 'Indirect Expenses',
+          financialData.grossProfit < 0 ? fmtC(Math.abs(financialData.grossProfit)) : fmtC(financialData.indirectExpTotal),
+          financialData.grossProfit >= 0 ? 'Gross Profit b/f' : 'Indirect Incomes',
+          financialData.grossProfit >= 0 ? fmtC(financialData.grossProfit) : fmtC(financialData.indirectIncTotal)
+        ],
+        [
+          financialData.grossProfit < 0 ? 'Indirect Expenses' : '',
+          financialData.grossProfit < 0 ? fmtC(financialData.indirectExpTotal) : '',
+          financialData.grossProfit >= 0 ? 'Indirect Incomes' : '',
+          financialData.grossProfit >= 0 ? fmtC(financialData.indirectIncTotal) : ''
+        ],
+        [
+          financialData.netProfit >= 0 ? 'Net Profit' : '',
+          financialData.netProfit >= 0 ? fmtC(financialData.netProfit) : '',
+          financialData.netProfit < 0 ? 'Net Loss' : '',
+          financialData.netProfit < 0 ? fmtC(Math.abs(financialData.netProfit)) : ''
+        ],
+        [
+          { content: 'Total P&L Dr', styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+          { content: fmtC(totalPlDr), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66], halign: 'right' } },
+          { content: 'Total P&L Cr', styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+          { content: fmtC(totalPlCr), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66], halign: 'right' } }
+        ]
       ];
     } else if (reportType === 'BS') {
       head = [[t('liabilities'), t('liabilities_amount'), t('assets'), t('assets_amount')]];
-      
+      rightAlignCols = [1, 3];
+
       const capitalGroups = ['Capital Account', 'Reserves & Surplus'];
       const loanLiabGroups = ['Loans (Liability)', 'Secured Loans', 'Unsecured Loans', 'Bank OCC A/c', 'Bank OD A/c'];
       const currentLiabGroups = ['Current Liabilities', 'Provisions', 'Sundry Creditors', 'Suspense Account', 'Branch / Divisions'];
@@ -1973,7 +2125,7 @@ export default function Reports() {
       const gstOnSales = vouchers
         .filter(v => v.date <= dateRange.to && ['Sales', 'Debit Note'].includes(v.type))
         .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0), 0);
-      
+
       const gstOnPurchases = vouchers
         .filter(v => v.date <= dateRange.to && ['Purchase', 'Credit Note'].includes(v.type))
         .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0), 0);
@@ -1982,59 +2134,68 @@ export default function Reports() {
       const stockValue = financialData.closingStockValue;
       const netProfit = financialData.netProfit;
 
-      const totalLiabilitiesRaw = capitalBal + loansBal + currentLiabBal + 
-        (gstTotal > 0 ? gstTotal : 0) + 
-        (diffOpening > 0 ? diffOpening : 0) + 
+      const totalLiabilitiesRaw = capitalBal + loansBal + currentLiabBal +
+        (gstTotal > 0 ? gstTotal : 0) +
+        (diffOpening > 0 ? diffOpening : 0) +
         (netProfit > 0 ? netProfit : 0);
 
-      const totalAssetsRaw = fixedAssetsBal + investmentsBal + currentAssetsBal + stockValue + 
-        (gstTotal < 0 ? Math.abs(gstTotal) : 0) + 
-        (diffOpening < 0 ? Math.abs(diffOpening) : 0) + 
+      const totalAssetsRaw = fixedAssetsBal + investmentsBal + currentAssetsBal + stockValue +
+        (gstTotal < 0 ? Math.abs(gstTotal) : 0) +
+        (diffOpening < 0 ? Math.abs(diffOpening) : 0) +
         (netProfit < 0 ? Math.abs(netProfit) : 0);
 
       const diffInBooks = totalLiabilitiesRaw - totalAssetsRaw;
       const grandTotal = Math.max(totalLiabilitiesRaw, totalAssetsRaw);
 
       body = [
-        [t('capital_account'), formatCurrency(Math.abs(capitalBal)), t('fixed_assets'), formatCurrency(fixedAssetsBal)],
-        [t('loans_liability'), formatCurrency(Math.abs(loansBal)), t('investments'), formatCurrency(investmentsBal)],
-        [t('current_liabilities'), formatCurrency(Math.abs(currentLiabBal + gstTotal + diffOpening)), t('current_assets'), formatCurrency(currentAssetsBal)],
-        [t('profit_loss_account'), netProfit > 0 ? formatCurrency(netProfit) : '-', t('closing_stock'), formatCurrency(stockValue)],
-        [diffInBooks < -0.01 ? 'Capital A/c' : '', diffInBooks < -0.01 ? formatCurrency(Math.abs(diffInBooks)) : '', netProfit < 0 ? t('profit_loss_account_loss') : (diffInBooks > 0.01 ? 'Capital A/c' : ''), netProfit < 0 ? formatCurrency(Math.abs(netProfit)) : (diffInBooks > 0.01 ? formatCurrency(Math.abs(diffInBooks)) : '')],
-        [t('total'), formatCurrency(grandTotal), t('total'), formatCurrency(grandTotal)]
+        [t('capital_account'), fmtC(Math.abs(capitalBal)), t('fixed_assets'), fmtC(fixedAssetsBal)],
+        [t('loans_liability'), fmtC(Math.abs(loansBal)), t('investments'), fmtC(investmentsBal)],
+        [t('current_liabilities'), fmtC(Math.abs(currentLiabBal + gstTotal + diffOpening)), t('current_assets'), fmtC(currentAssetsBal)],
+        [t('profit_loss_account'), netProfit > 0 ? fmtC(netProfit) : '-', t('closing_stock'), fmtC(stockValue)],
+        [diffInBooks < -0.01 ? 'Diff. in Opening Balances' : '', diffInBooks < -0.01 ? fmtC(Math.abs(diffInBooks)) : '', netProfit < 0 ? t('profit_loss_account_loss') : (diffInBooks > 0.01 ? 'Diff. in Opening Balances' : ''), netProfit < 0 ? fmtC(Math.abs(netProfit)) : (diffInBooks > 0.01 ? fmtC(Math.abs(diffInBooks)) : '')],
+        [
+          { content: t('total'), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+          { content: fmtC(grandTotal), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66], halign: 'right' } },
+          { content: t('total'), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+          { content: fmtC(grandTotal), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66], halign: 'right' } }
+        ]
       ];
     } else if (reportType === 'GST') {
       if (gstSubTab === 'HSN_SUMMARY') {
         head = [['HSN/SAC', 'Description', 'UQC', 'Rate %', 'Qty', 'Taxable', 'CGST', 'SGST', 'IGST', 'Invoice Val']];
+        rightAlignCols = [3, 4, 5, 6, 7, 8, 9];
         body = hsnSummaryRows.map(r => [
           r.hsnCode,
           r.description,
           r.uqc,
           `${r.gstRate}%`,
           r.totalQty,
-          formatCurrency(r.taxableValue),
-          formatCurrency(r.cgst),
-          formatCurrency(r.sgst),
-          formatCurrency(r.igst),
-          formatCurrency(r.invoiceValue)
+          fmtC(r.taxableValue),
+          fmtC(r.cgst),
+          fmtC(r.sgst),
+          fmtC(r.igst),
+          fmtC(r.invoiceValue)
         ]);
       } else {
-        head = [[t('date'), t('voucher'), t('type'), t('taxable_value'), t('cgst'), t('sgst'), t('igst'), t('total')]];
-        body = vouchers
-          .filter(v => !isNonPostingVoucher(v) && v.date >= dateRange.from && v.date <= dateRange.to && v.withTax)
-          .map(v => [
-            v.date,
-            `${v.type} #${v.voucherNumber}`,
-            v.type,
-            formatCurrency(v.amount),
-            formatCurrency(v.cgst),
-            formatCurrency(v.sgst),
-            formatCurrency(v.igst),
-            formatCurrency(v.totalAmount)
-          ]);
+        head = [['Date', 'Voucher', 'Party', 'Type', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Total']];
+        rightAlignCols = [4, 5, 6, 7, 8];
+        const gstRows = vouchers
+          .filter(v => !isNonPostingVoucher(v) && v.date >= dateRange.from && v.date <= dateRange.to && v.withTax);
+        body = gstRows.map(v => [
+          v.date,
+          `${v.type} #${v.voucherNumber}`,
+          ledgers.find(l => l.id === v.ledgerId)?.name || '-',
+          v.type,
+          fmtC(v.amount),
+          fmtC(v.cgst),
+          fmtC(v.sgst),
+          fmtC(v.igst),
+          fmtC(v.totalAmount)
+        ]);
       }
     } else if (reportType === 'OUTSTANDING') {
       head = [[tEn('ledger'), tEn('group'), tEn('pending_amount')]];
+      rightAlignCols = [2];
       const targetGroup = outstandingType === 'RECEIVABLES' ? 'Sundry Debtors' : 'Sundry Creditors';
       body = ledgers
         .filter(l => l.group === targetGroup)
@@ -2044,12 +2205,13 @@ export default function Reports() {
           return [
             l.name,
             l.group,
-            formatBalance(balance)
+            fmtB(balance)
           ];
         })
         .filter(Boolean) as any;
     } else if (reportType === 'COST_CENTER') {
       head = [['Cost Centre', 'Total Debit', 'Total Credit', 'Net Balance']];
+      rightAlignCols = [1, 2, 3];
       body = [];
       const filteredCostCenters = costCenters.filter(cc => {
         if (selectedCostCenterId !== 'all') return cc.id === selectedCostCenterId;
@@ -2084,7 +2246,7 @@ export default function Reports() {
           });
         });
       });
-      
+
       costCategories.forEach(cat => {
         const catCenters = filteredCostCenters.filter(cc => cc.categoryId === cat.id);
         if (catCenters.length > 0) {
@@ -2093,18 +2255,18 @@ export default function Reports() {
           const catBal = catDr - catCr;
 
           body.push([
-            { content: cat.name, styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
-            { content: formatCurrency(catDr), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
-            { content: formatCurrency(catCr), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
-            { content: catBal === 0 ? '-' : formatBalance(catBal), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } }
+            { content: cat.name, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+            { content: fmtC(catDr), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(catCr), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: catBal === 0 ? '-' : fmtB(catBal), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } }
           ]);
           catCenters.forEach(cc => {
             const bal = (costCenterBalances[cc.id]?.dr || 0) - (costCenterBalances[cc.id]?.cr || 0);
             body.push([
               `  ${cc.name}`,
-              formatCurrency(costCenterBalances[cc.id]?.dr || 0),
-              formatCurrency(costCenterBalances[cc.id]?.cr || 0),
-              bal === 0 ? '-' : formatBalance(bal)
+              fmtC(costCenterBalances[cc.id]?.dr || 0),
+              fmtC(costCenterBalances[cc.id]?.cr || 0),
+              bal === 0 ? '-' : fmtB(bal)
             ]);
           });
         }
@@ -2116,23 +2278,24 @@ export default function Reports() {
         const catBal = catDr - catCr;
 
         body.push([
-          { content: 'Primary Cost Category', styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
-          { content: formatCurrency(catDr), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
-          { content: formatCurrency(catCr), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
-          { content: catBal === 0 ? '-' : formatBalance(catBal), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } }
+          { content: 'Primary Cost Category', styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+          { content: fmtC(catDr), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          { content: fmtC(catCr), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          { content: catBal === 0 ? '-' : fmtB(catBal), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } }
         ]);
         filteredCostCenters.filter(cc => !cc.categoryId).forEach(cc => {
           const bal = (costCenterBalances[cc.id]?.dr || 0) - (costCenterBalances[cc.id]?.cr || 0);
           body.push([
             `  ${cc.name}`,
-            formatCurrency(costCenterBalances[cc.id]?.dr || 0),
-            formatCurrency(costCenterBalances[cc.id]?.cr || 0),
-            bal === 0 ? '-' : formatBalance(bal)
+            fmtC(costCenterBalances[cc.id]?.dr || 0),
+            fmtC(costCenterBalances[cc.id]?.cr || 0),
+            bal === 0 ? '-' : fmtB(bal)
           ]);
         });
       }
     } else if (reportType === 'POS_REGISTER') {
       head = [['Date', 'Invoice No', 'Customer Name', 'Payment Mode', 'Sub Total', 'Tax (GST)', 'Total Amount', 'Cash Amt', 'Card Amt']];
+      rightAlignCols = [4, 5, 6, 7, 8];
       const posVouchers = vouchers
         .filter(v => v.type === 'Sales' && v.isPos && v.date >= dateRange.from && v.date <= dateRange.to)
         .sort((a, b) => a.date.localeCompare(b.date));
@@ -2145,15 +2308,14 @@ export default function Reports() {
           v.voucherNumber,
           ledgers.find(l => l.id === v.ledgerId)?.name || 'Walk-in Customer',
           v.posPaymentMode || 'Cash',
-          formatCurrency(v.amount || 0),
-          formatCurrency(taxAmount),
-          formatCurrency(v.totalAmount || 0),
-          formatCurrency(cashAmt),
-          formatCurrency(cardAmt),
+          fmtC(v.amount || 0),
+          fmtC(taxAmount),
+          fmtC(v.totalAmount || 0),
+          fmtC(cashAmt),
+          fmtC(cardAmt),
         ];
       });
-      
-      // Calculate totals for summary bottom row in PDF
+
       const grandSubTotal = posVouchers.reduce((sum, v) => sum + (v.amount || 0), 0);
       const grandTaxTotal = posVouchers.reduce((sum, v) => sum + ((v.cgst || 0) + (v.sgst || 0) + (v.igst || 0)), 0);
       const grandTotalAmount = posVouchers.reduce((sum, v) => sum + (v.totalAmount || 0), 0);
@@ -2165,42 +2327,45 @@ export default function Reports() {
         const amt = v.posPaymentMode === 'Card' ? (v.totalAmount || 0) : (v.posPaymentMode === 'Multi-Mode' ? (v.posCardAmount || 0) : 0);
         return sum + amt;
       }, 0);
-      
+
       body.push([
-        { content: 'Grand Total', styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
+        { content: 'Grand Total', styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
         `(${posVouchers.length} Invoices)`,
         '',
         '',
-        { content: formatCurrency(grandSubTotal), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
-        { content: formatCurrency(grandTaxTotal), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
-        { content: formatCurrency(grandTotalAmount), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
-        { content: formatCurrency(grandCashAmount), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } },
-        { content: formatCurrency(grandCardAmount), styles: { fontStyle: 'bold', fillColor: [238, 243, 238] } }
+        { content: fmtC(grandSubTotal), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+        { content: fmtC(grandTaxTotal), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+        { content: fmtC(grandTotalAmount), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+        { content: fmtC(grandCashAmount), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+        { content: fmtC(grandCardAmount), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } }
       ]);
     } else if (reportType === 'BUDGET_VARIANCE') {
       head = [['Scope', 'Particulars', 'Method', 'Budget', 'Actual', 'Variance', 'Util %', 'Status']];
+      rightAlignCols = [3, 4, 5, 6];
       body = budgetVarianceRows.map(r => [
         r.scope,
         r.targetName,
         r.allocationType,
-        formatCurrency(r.budgetAmount),
-        formatCurrency(r.actualAmount),
-        formatCurrency(r.varianceAmount),
+        fmtC(r.budgetAmount),
+        fmtC(r.actualAmount),
+        fmtC(r.varianceAmount),
         `${r.utilizationPercent.toFixed(1)}%`,
         r.statusLabel
       ]);
     } else if (reportType === 'SCENARIO_REPORT') {
       head = [['Ledger Name', 'Group', 'Category', 'Actual', 'Projected', 'Impact Delta']];
+      rightAlignCols = [3, 4, 5];
       body = (scenarioProjection?.rows || []).map(r => [
         r.ledgerName,
         r.group,
         r.category,
-        formatCurrency(r.actual),
-        formatCurrency(r.projected),
-        formatCurrency(r.delta)
+        fmtC(r.actual),
+        fmtC(r.projected),
+        fmtC(r.delta)
       ]);
     } else if (reportType === 'RATIO_ANALYSIS') {
       head = [['Category', 'Ratio Name', 'Formula', 'Value', 'Benchmark', 'Status']];
+      rightAlignCols = [3];
       body = ratioAnalysisData.rows.map(r => [
         r.category,
         r.name,
@@ -2211,45 +2376,54 @@ export default function Reports() {
       ]);
     } else {
       head = [[tEn('date'), tEn('type'), tEn('voucher_number'), tEn('ledger'), tEn('total')]];
+      rightAlignCols = [4];
       body = vouchers.map(v => [
         v.date,
         v.type,
         v.voucherNumber,
         ledgers.find(l => l.id === v.ledgerId)?.name || tEn('unknown'),
-        formatCurrency(v.totalAmount)
+        fmtC(v.totalAmount)
       ]);
     }
 
-    autoTable(doc, {
-      head: head,
-      body: body,
-      startY: activeCompany ? 45 : 25,
-      theme: 'grid',
-      styles: { fontSize: 8, cellPadding: 2 },
-      headStyles: { fillColor: [63, 81, 181], textColor: 255, fontStyle: 'bold' },
-      alternateRowStyles: { fillColor: [245, 247, 250] },
-      didParseCell: function(data) {
-        if (reportType === 'BS' && data.row.index === body.length - 1) {
-          data.cell.styles.fontStyle = 'bold';
-          data.cell.styles.textColor = [15, 23, 42];
-        }
-        if (reportType === 'PL') {
-          const firstCellRaw = data.row.raw[0];
-          if (typeof firstCellRaw === 'string' && firstCellRaw.startsWith('Total')) {
-            data.cell.styles.fontStyle = 'bold';
-            data.cell.styles.textColor = [15, 23, 42];
-          }
-        }
-      }
+    const columnStyles: Record<number, any> = {};
+    rightAlignCols.forEach(idx => {
+      columnStyles[idx] = { halign: 'right' };
+    });
+    centerAlignCols.forEach(idx => {
+      columnStyles[idx] = { halign: 'center' };
     });
 
-    if (action === 'print' && printWindow) {
-      doc.autoPrint();
-      const pdfBlob = doc.output('blob');
-      const blobUrl = URL.createObjectURL(pdfBlob);
-      printWindow.location.href = blobUrl;
-    } else if (action === 'download') {
+    autoTable(doc, {
+      head,
+      body,
+      startY,
+      margin: { left: 12, right: 12, bottom: 16 },
+      theme: 'grid',
+      styles: {
+        fontSize: 8,
+        cellPadding: 2.2,
+        textColor: [15, 23, 42],
+        lineColor: [203, 213, 225],
+        lineWidth: 0.2,
+      },
+      headStyles: {
+        fillColor: [15, 41, 66],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 8,
+      },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      columnStyles,
+    });
+
+    applyPdfPageFooters(doc, activeCompany?.name);
+
+    if (action === 'download') {
       doc.save(`${reportType}_Report_${dateRange.from}_to_${dateRange.to}.pdf`);
+      toast.success('PDF downloaded successfully');
+    } else {
+      triggerScopedPrint('report');
     }
   };
 
@@ -2289,7 +2463,7 @@ export default function Reports() {
   };
 
   const handlePrint = () => {
-    window.print();
+    triggerScopedPrint('report');
   };
 
   return (
@@ -2515,7 +2689,40 @@ export default function Reports() {
         </button>
       </div>
 
-      <div className="bg-white shadow-xs border border-slate-200 rounded-xl overflow-hidden print:overflow-visible p-5 font-sans text-slate-800">
+      <div className="bg-white shadow-xs border border-slate-200 rounded-xl overflow-hidden print:overflow-visible print:border-0 print:rounded-none print:p-0 p-5 font-sans text-slate-800">
+        {/* Formal Accounting Statement Letterhead (Print-Only) */}
+        {(() => {
+          const meta = getActiveReportPrintMeta();
+          return (
+            <div className="hidden print:block mb-4 border-b-2 border-[#0f2942] pb-2.5">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h1 className="text-lg font-extrabold uppercase tracking-tight text-[#0f2942]">
+                    {activeCompany?.name || 'Smart Accounting'}
+                  </h1>
+                  {(activeCompany?.address || activeCompany?.state || activeCompany?.country) && (
+                    <p className="text-[10px] text-slate-700 mt-0.5">
+                      {[activeCompany?.address, activeCompany?.state, activeCompany?.country].filter(Boolean).join(', ')}
+                    </p>
+                  )}
+                  <p className="text-[10px] text-slate-600 font-mono mt-0.5">
+                    {activeCompany?.gstNumber ? `${activeCompany.taxLabel || 'GSTIN'}: ${activeCompany.gstNumber}` : ''}
+                    {activeCompany?.gstNumber && activeCompany?.phone ? '  |  ' : ''}
+                    {activeCompany?.phone ? `Ph: ${activeCompany.phone}` : ''}
+                    {activeCompany?.financialYear ? `  |  FY: ${activeCompany.financialYear}` : ''}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#0f2942]">
+                    {meta.title}
+                  </h2>
+                  <p className="text-[10px] font-semibold text-slate-700 mt-0.5">{meta.periodText}</p>
+                  {meta.subtitle && <p className="text-[10px] text-slate-600">{meta.subtitle}</p>}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
         <div className="flex flex-wrap items-end gap-3.5 mb-6 p-3.5 bg-slate-50 border border-slate-200 rounded-xl no-print text-xs">
           <div className="space-y-0.5">
             <label className="text-[10px] font-bold text-[#0f2942] uppercase">{t('from')}</label>
@@ -2605,24 +2812,20 @@ export default function Reports() {
                   ))}
                 </select>
               </div>
-              {selectedLedgerId && ledgers.find(l => l.id === selectedLedgerId)?.phone && (
+              {selectedLedgerId && ledgers.find(l => l.id === selectedLedgerId) && (
                 <button
                   onClick={() => {
                     const ledger = ledgers.find(l => l.id === selectedLedgerId);
                     if (ledger) {
-                      const balance = getLedgerBalanceAsOf(ledger.id!, dateRange.to);
-                      const absBalance = Math.abs(balance);
-                      const cleanPhone = ledger.phone!.replace(/\D/g, '');
-                      const message = `Dear ${ledger.name}, this is a reminder regarding your current balance of ${formatCurrency(absBalance)} (${balance > 0 ? 'Dr' : 'Cr'}). Period: ${dateRange.from} to ${dateRange.to}.`;
-                      const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
-                      window.open(url, '_blank');
+                      setWhatsAppTargetLedger(ledger);
+                      setIsWhatsAppModalOpen(true);
                     }
                   }}
                   className="px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg border border-emerald-700 text-[11px] font-bold tracking-wider transition-all flex items-center gap-1.5 h-[30px] cursor-pointer"
-                  title="Send WhatsApp Reminder"
+                  title="Send WhatsApp Statement & PDF"
                 >
                   <MessageCircle size={12} />
-                  <span>Remind</span>
+                  <span>WhatsApp Statement & PDF</span>
                 </button>
               )}
               {selectedLedgerId && (
@@ -4693,15 +4896,9 @@ export default function Reports() {
                         if (balance === 0) return null;
                         const absBalance = Math.abs(balance);
                         
-                        const handleWhatsApp = (ledger: Ledger, amount: number) => {
-                          if (!ledger.phone) {
-                            toast.error(t('phone_not_found'));
-                            return;
-                          }
-                          const cleanPhone = ledger.phone.replace(/\D/g, '');
-                          const message = `Dear ${ledger.name}, this is a reminder regarding your outstanding balance of ${formatCurrency(amount)}. Please ignore if already paid.`;
-                          const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
-                          window.open(url, '_blank');
+                        const handleWhatsAppStatement = (ledger: Ledger) => {
+                          setWhatsAppTargetLedger(ledger);
+                          setIsWhatsAppModalOpen(true);
                         };
 
                         if (!showOutstandingAging) {
@@ -4717,16 +4914,14 @@ export default function Reports() {
                                 </span>
                               </td>
                               <td className="px-4 py-2 text-right">
-                                {l.phone && (
-                                  <button
-                                    onClick={(e) => { e.stopPropagation(); handleWhatsApp(l, absBalance); }}
-                                    className="p-1 px-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded transition-colors flex items-center gap-1 ml-auto inline-flex cursor-pointer"
-                                    title={t('send_whatsapp_reminder')}
-                                  >
-                                    <MessageCircle size={12} />
-                                    <span className="text-[10px] font-bold">{t('remind')}</span>
-                                  </button>
-                                )}
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); handleWhatsAppStatement(l); }}
+                                  className="p-1 px-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded transition-colors flex items-center gap-1 ml-auto inline-flex cursor-pointer"
+                                  title="Send WhatsApp Statement & PDF"
+                                >
+                                  <MessageCircle size={12} />
+                                  <span className="text-[10px] font-bold">WhatsApp Stmt</span>
+                                </button>
                               </td>
                             </tr>
                           );
@@ -4741,16 +4936,14 @@ export default function Reports() {
                               <td className="px-4 py-2 text-rose-700 text-right font-bold">{aging.oldest > 0 ? formatCurrency(aging.oldest) : '-'}</td>
                               <td className="px-4 py-2 font-bold text-[#0f2942] text-right bg-blue-50/40">{formatCurrency(absBalance)}</td>
                               <td className="px-4 py-2 text-right">
-                                {l.phone && (
-                                  <button
-                                    onClick={(e) => { e.stopPropagation(); handleWhatsApp(l, absBalance); }}
-                                    className="p-1 px-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded transition-colors flex items-center gap-1 ml-auto inline-flex cursor-pointer"
-                                    title={t('send_whatsapp_reminder')}
-                                  >
-                                    <MessageCircle size={12} />
-                                    <span className="text-[10px] font-bold">{t('remind')}</span>
-                                  </button>
-                                )}
+                                <button
+                                  onClick={(e) => { e.stopPropagation(); handleWhatsAppStatement(l); }}
+                                  className="p-1 px-2 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded transition-colors flex items-center gap-1 ml-auto inline-flex cursor-pointer"
+                                  title="Send WhatsApp Statement & PDF"
+                                >
+                                  <MessageCircle size={12} />
+                                  <span className="text-[10px] font-bold">WhatsApp Stmt</span>
+                                </button>
                               </td>
                             </tr>
                           );
@@ -4768,7 +4961,7 @@ export default function Reports() {
                   <h3 className="text-lg font-bold text-[#0f2942]">Bank Reconciliation Statement (BRS)</h3>
                   <p className="text-xs text-slate-500">Reconcile book balances against your bank statements for the reporting period.</p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3 no-print">
                   <label className="text-xs font-bold text-[#0f2942] uppercase">Select Bank Ledger:</label>
                   <select
                     value={selectedBankLedgerId}
@@ -4917,7 +5110,7 @@ export default function Reports() {
 
                     {/* Filter and Table Panel */}
                     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-                      <div className="bg-slate-100 px-4 py-2.5 border-b border-slate-200 flex flex-wrap gap-4 items-center justify-between">
+                      <div className="bg-slate-100 px-4 py-2.5 border-b border-slate-200 flex flex-wrap gap-4 items-center justify-between no-print">
                         <div className="flex flex-wrap gap-1.5">
                           <button
                             onClick={() => setBrsFilter('ALL')}
@@ -4962,7 +5155,7 @@ export default function Reports() {
                             <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">Debit (Deposit)</th>
                             <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-right">Credit (Withdrawal)</th>
                             <th className="px-4 py-2.5 border-r border-slate-700 last:border-0 text-center">Bank Clearing Date</th>
-                            <th className="px-4 py-2.5 text-right">Actions</th>
+                            <th className="px-4 py-2.5 text-right no-print">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200/80">
@@ -5001,7 +5194,7 @@ export default function Reports() {
                                       className="px-2 py-1 border border-slate-300 bg-white rounded-lg text-xs outline-none font-medium focus:border-[#0f2942]"
                                     />
                                   </td>
-                                  <td className="px-4 py-2.5 text-right">
+                                  <td className="px-4 py-2.5 text-right no-print">
                                     {!clearingVal ? (
                                       <button
                                         onClick={() => handleUpdateBrsClearedDate(v.id, v.date)}
@@ -5783,7 +5976,7 @@ export default function Reports() {
                     <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('amount')}</th>
                     <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('gst')}</th>
                     <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('total')}</th>
-                    <th className="px-4 py-2.5 text-center">{t('action')}</th>
+                    <th className="px-4 py-2.5 text-center no-print">{t('action')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80">
@@ -5826,7 +6019,7 @@ export default function Reports() {
                           <td className="px-4 py-2 text-slate-900">{isCancelled ? '-' : formatCurrency(v.amount)}</td>
                           <td className="px-4 py-2 text-slate-500">{isCancelled ? '-' : formatCurrency(v.cgst + v.sgst + v.igst)}</td>
                           <td className="px-4 py-2 font-bold text-[#0f2942]">{isCancelled ? formatCurrency(0) : formatCurrency(v.totalAmount)}</td>
-                          <td className="px-4 py-2 text-center">
+                          <td className="px-4 py-2 text-center no-print">
                             <div className="flex items-center justify-center gap-1.5">
                               <button
                                 type="button"
@@ -5863,9 +6056,14 @@ export default function Reports() {
           </div>
           )}
         </div>
+        {/* Formal Accounting Report Footer (Print-Only) */}
+        <div className="hidden print:flex items-center justify-between mt-5 pt-2.5 border-t border-slate-300 text-[9px] text-slate-600">
+          <span>{activeCompany?.name || 'Smart Accounting'} · Statement of Accounts</span>
+          <span>Printed on {new Date().toLocaleDateString('en-IN')}</span>
+        </div>
       </div>
       {isAiModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 no-print">
           <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[82vh] flex flex-col overflow-hidden border border-slate-200">
             <div className="px-5 py-4 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -5923,7 +6121,7 @@ export default function Reports() {
         </div>
       )}
       {isDeleteModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 no-print">
           <div className="bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden max-w-sm w-full">
             <div className="px-5 py-3.5 bg-gradient-to-r from-rose-700 to-rose-800 text-white flex items-center justify-between">
               <h3 className="text-sm font-extrabold uppercase tracking-wider">{t('delete_voucher')}</h3>
@@ -5959,9 +6157,9 @@ export default function Reports() {
         </div>
       )}
       {selectedSummaryVoucher && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden w-full max-w-4xl max-h-[90vh] flex flex-col my-8">
-            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-3.5 flex items-center justify-between flex-shrink-0">
+        <div className="voucher-print-modal-backdrop fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="voucher-print-modal-card bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden w-full max-w-4xl max-h-[90vh] flex flex-col my-8">
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-3.5 flex items-center justify-between flex-shrink-0 no-print">
               <h3 className="font-extrabold text-amber-300 text-sm uppercase tracking-wider flex items-center gap-2">
                 <FileText size={16} />
                 Voucher Summary &amp; Bill: {selectedSummaryVoucher.type} #{selectedSummaryVoucher.voucherNumber}
@@ -5976,7 +6174,7 @@ export default function Reports() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => triggerScopedPrint('voucher')}
                   className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold uppercase tracking-wider rounded-lg flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
                 >
                   <Printer size={13} /> Print
@@ -5991,18 +6189,19 @@ export default function Reports() {
                 </button>
               </div>
             </div>
-            <div className="p-6 overflow-y-auto bg-slate-100 flex-1">
-              <div className="bg-white shadow-xs border border-slate-200 rounded-xl p-2 max-w-3xl mx-auto">
+            <div className="voucher-print-modal-scroll p-6 overflow-y-auto bg-slate-100 flex-1">
+              <div id="voucher-print-area" className="bg-white shadow-xs border border-slate-200 rounded-xl p-2 max-w-3xl mx-auto">
                 <VoucherPrint 
                   voucher={selectedSummaryVoucher}
                   ledgers={ledgers}
                   products={products}
                   godowns={godowns}
+                  costCenters={costCenters}
                   company={activeCompany!}
                 />
               </div>
             </div>
-            <div className="bg-[#0f2942] px-5 py-3 border-t border-slate-700 flex justify-end flex-shrink-0">
+            <div className="bg-[#0f2942] px-5 py-3 border-t border-slate-700 flex justify-end flex-shrink-0 no-print">
               <button
                 type="button"
                 onClick={() => setSelectedSummaryVoucher(null)}
@@ -6041,6 +6240,15 @@ export default function Reports() {
           }}
         />
       )}
+      <WhatsAppStatementModal
+        isOpen={isWhatsAppModalOpen}
+        onClose={() => setIsWhatsAppModalOpen(false)}
+        ledger={whatsAppTargetLedger}
+        vouchers={vouchers}
+        ledgers={ledgers}
+        company={activeCompany}
+        dateRange={dateRange}
+      />
     </div>
   );
 }

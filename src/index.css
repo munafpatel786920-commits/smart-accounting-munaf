@@ -339,19 +339,86 @@ kbd {
 }
 
 @layer base {
-  @media print {
-    body * {
-      visibility: hidden;
-    }
+  @page {
+    size: A4;
+    margin: 10mm 11mm;
+  }
 
-    .printable-payslip, .printable-payslip *,
-    #report-print-area, #report-print-area * {
-      visibility: visible !important;
+  @media print {
+    html, body {
+      background: #ffffff !important;
+      color: #0f172a !important;
+      height: auto !important;
+      overflow: visible !important;
+      margin: 0 !important;
+      padding: 0 !important;
     }
 
     * {
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
+    }
+
+    body * {
+      visibility: hidden;
+    }
+
+    /* Default scoped targets (Reports / Payslip when Ctrl+P used directly) */
+    body:not([data-print-target]) .printable-payslip,
+    body:not([data-print-target]) .printable-payslip *,
+    body:not([data-print-target]) #report-print-area,
+    body:not([data-print-target]) #report-print-area *,
+    body[data-print-target="report"] #report-print-area,
+    body[data-print-target="report"] #report-print-area *,
+    body[data-print-target="payslip"] .printable-payslip,
+    body[data-print-target="payslip"] .printable-payslip * {
+      visibility: visible !important;
+    }
+
+    /* Dedicated Voucher / Tax Invoice print isolation (works inside Vouchers, Reports modal, and Dashboard modal) */
+    body[data-print-target="voucher"] #voucher-print-area,
+    body[data-print-target="voucher"] #voucher-print-area * {
+      visibility: visible !important;
+    }
+
+    body[data-print-target="voucher"] .voucher-print-modal-backdrop {
+      position: static !important;
+      inset: auto !important;
+      background: transparent !important;
+      backdrop-filter: none !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      overflow: visible !important;
+      display: block !important;
+      height: auto !important;
+      max-height: none !important;
+    }
+
+    body[data-print-target="voucher"] .voucher-print-modal-card,
+    body[data-print-target="voucher"] .voucher-print-modal-scroll {
+      position: static !important;
+      max-width: 100% !important;
+      width: 100% !important;
+      max-height: none !important;
+      height: auto !important;
+      overflow: visible !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: none !important;
+      box-shadow: none !important;
+      border-radius: 0 !important;
+      background: #ffffff !important;
+    }
+
+    body[data-print-target="voucher"] #voucher-print-area {
+      position: absolute !important;
+      left: 0 !important;
+      top: 0 !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #ffffff !important;
     }
 
     .printable-payslip {
@@ -362,36 +429,62 @@ kbd {
       width: 100% !important;
       max-width: 100% !important;
       margin: 0 !important;
-      padding: 24px !important;
+      padding: 12px !important;
       border: none !important;
       box-shadow: none !important;
-      background: white !important;
-      color: black !important;
-    }
-
-    .no-print, .no-print * {
-      display: none !important;
-      visibility: hidden !important;
-    }
-
-    body {
-      background: white !important;
+      background: #ffffff !important;
+      color: #000000 !important;
     }
 
     #report-print-area {
-      visibility: visible !important;
       position: absolute !important;
       left: 0 !important;
       top: 0 !important;
       width: 100% !important;
       max-width: 100% !important;
       margin: 0 !important;
-      padding: 20px !important;
+      padding: 0 !important;
       border: none !important;
       box-shadow: none !important;
       background: #ffffff !important;
       color: #0f172a !important;
-      font-size: 11pt !important;
+      font-size: 9.5pt !important;
+      overflow: visible !important;
+    }
+
+    #report-print-area * {
+      overflow: visible !important;
+      box-shadow: none !important;
+    }
+
+    #report-print-area table,
+    #voucher-print-area table {
+      width: 100% !important;
+      border-collapse: collapse !important;
+    }
+
+    #report-print-area thead,
+    #voucher-print-area thead {
+      display: table-header-group;
+    }
+
+    #report-print-area tfoot,
+    #voucher-print-area tfoot {
+      display: table-footer-group;
+    }
+
+    #report-print-area tr,
+    #voucher-print-area tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .no-print,
+    .no-print *,
+    body[data-print-target="voucher"] #report-print-area .no-print,
+    body[data-print-target="voucher"] #report-print-area .no-print * {
+      display: none !important;
+      visibility: hidden !important;
     }
   }
 }

@@ -1,6 +1,7 @@
 import React from 'react';
-import { Voucher, Ledger, Product, Company, Godown } from '../types';
+import { Voucher, Ledger, Product, Company, Godown, CostCenter } from '../types';
 import { formatCurrency as formatCurrencyUtil } from '../lib/utils';
+import { amountToWords } from '../lib/printUtils';
 import { getCountryCurrency, getCountryTaxInfo } from '../constants';
 
 interface VoucherPrintProps {
@@ -8,36 +9,81 @@ interface VoucherPrintProps {
   ledgers: Ledger[];
   products: Product[];
   godowns?: Godown[];
+  costCenters?: CostCenter[];
   company?: Company;
+  copyLabel?: string;
 }
 
-export default function VoucherPrint({ voucher, ledgers, products, godowns = [], company }: VoucherPrintProps) {
-  const currencySymbol = company?.currencySymbol || (company?.country ? getCountryCurrency(company.country).symbol : '₹');
-  const formatCurrency = (amount: number) => formatCurrencyUtil(amount, currencySymbol);
-  const companyTaxLabel = company?.taxLabel || (company?.country ? getCountryTaxInfo(company.country).taxLabel : 'GSTIN');
+export default function VoucherPrint({
+  voucher,
+  ledgers,
+  products,
+  godowns = [],
+  costCenters = [],
+  company,
+  copyLabel,
+}: VoucherPrintProps) {
+  const currencySymbol =
+    company?.currencySymbol ||
+    (company?.country ? getCountryCurrency(company.country).symbol : '₹');
+  const formatCurrency = (amount: number) =>
+    formatCurrencyUtil(Number(amount) || 0, currencySymbol);
+  const companyTaxLabel =
+    company?.taxLabel ||
+    (company?.country ? getCountryTaxInfo(company.country).taxLabel : 'GSTIN');
 
-  const ledger = ledgers.find(l => l.id === voucher.ledgerId);
-  const salesPurchaseLedger = ledgers.find(l => l.id === voucher.salesPurchaseLedgerId);
+  const ledger = ledgers.find((l) => l.id === voucher.ledgerId);
+  const salesPurchaseLedger = ledgers.find(
+    (l) => l.id === voucher.salesPurchaseLedgerId
+  );
   const itemSpLedgerNames = Array.from(
     new Set(
       (voucher.items || [])
-        .map(it => (it.ledgerId ? ledgers.find(l => l.id === it.ledgerId)?.name : ''))
+        .map((it) =>
+          it.ledgerId ? ledgers.find((l) => l.id === it.ledgerId)?.name : ''
+        )
         .filter((n): n is string => Boolean(n))
     )
   );
-  const debitLedger = ledgers.find(l => l.id === voucher.debitLedgerId);
-  const creditLedger = ledgers.find(l => l.id === voucher.creditLedgerId);
+  const debitLedger = ledgers.find((l) => l.id === voucher.debitLedgerId);
+  const creditLedger = ledgers.find((l) => l.id === voucher.creditLedgerId);
 
-  const printSeqQty = voucher.useSeparateQtyColumns !== undefined ? voucher.useSeparateQtyColumns : !!company?.useSeparateQtyColumns;
+  const printSeqQty =
+    voucher.useSeparateQtyColumns !== undefined
+      ? voucher.useSeparateQtyColumns
+      : !!company?.useSeparateQtyColumns;
   const isStockJournal = voucher.type === 'Stock Journal';
   const isPhysicalStock = voucher.type === 'Physical Stock';
-  const resolveGodownName = (id?: string) => (id ? (godowns.find(g => g.id === id)?.name || id) : 'Main Location');
-  const uniqueSrcGodowns = Array.from(new Set((voucher.items || []).map(i => resolveGodownName(i.godownId))));
-  const uniqueDstGodowns = Array.from(new Set((voucher.items || []).map(i => resolveGodownName(i.destinationGodownId))));
+  const isManufacturing = voucher.type === 'Manufacturing Journal';
+  const isOrderVoucher =
+    voucher.type === 'Sales Order' || voucher.type === 'Purchase Order';
+
+  const resolveGodownName = (id?: string) =>
+    id ? godowns.find((g) => g.id === id)?.name || id : 'Main Location';
+
+  const resolveCostCenterName = (id?: string) => {
+    if (!id) return '';
+    return costCenters.find((c) => c.id === id)?.name || id;
+  };
+
+  const uniqueSrcGodowns = Array.from(
+    new Set((voucher.items || []).map((i) => resolveGodownName(i.godownId)))
+  );
+  const uniqueDstGodowns = Array.from(
+    new Set(
+      (voucher.items || []).map((i) => resolveGodownName(i.destinationGodownId))
+    )
+  );
 
   const activeParty = ledger || debitLedger || creditLedger;
   const paymentDueDate = React.useMemo(() => {
-    if (voucher.type !== 'Sales' || !voucher.date || !ledger?.creditPeriod || ledger.creditPeriod <= 0) return null;
+    if (
+      voucher.type !== 'Sales' ||
+      !voucher.date ||
+      !ledger?.creditPeriod ||
+      ledger.creditPeriod <= 0
+    )
+      return null;
     const base = new Date(`${voucher.date}T00:00:00`);
     if (Number.isNaN(base.getTime())) return null;
     base.setDate(base.getDate() + Number(ledger.creditPeriod));
@@ -45,26 +91,63 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
   }, [voucher.type, voucher.date, ledger?.creditPeriod]);
 
   const companyBankLedger = React.useMemo(() => {
-    return ledgers.find(l =>
-      ['Bank Accounts', 'Bank OD A/c', 'Bank OCC A/c'].includes(String(l.group || '')) &&
-      (l.bankAccountNumber || l.bankName || l.bankIfscCode)
+    return ledgers.find(
+      (l) =>
+        ['Bank Accounts', 'Bank OD A/c', 'Bank OCC A/c'].includes(
+          String(l.group || '')
+        ) &&
+        (l.bankAccountNumber || l.bankName || l.bankIfscCode)
     );
   }, [ledgers]);
 
   const printGstSlabs = React.useMemo(() => {
-    if (voucher.mode !== 'Invoice' || voucher.withTax === false || (voucher.taxType && voucher.taxType !== 'GST')) return [];
+    if (
+      voucher.mode !== 'Invoice' ||
+      voucher.withTax === false ||
+      (voucher.taxType && voucher.taxType !== 'GST')
+    )
+      return [];
     const items = voucher.items || [];
     if (items.length === 0) return [];
-    const map = new Map<number, { rate: number; taxable: number; cgst: number; sgst: number; igst: number }>();
-    items.forEach(it => {
-      const prod = products.find(p => p.id === it.productId);
-      const r = it.gstRate !== undefined ? Number(it.gstRate) : (voucher.isMultiGst && prod?.gstRate !== undefined ? Number(prod.gstRate) : (Number(voucher.gstRate) || 0));
+    const map = new Map<
+      number,
+      { rate: number; taxable: number; cgst: number; sgst: number; igst: number }
+    >();
+    items.forEach((it) => {
+      const prod = products.find((p) => p.id === it.productId);
+      const r =
+        it.gstRate !== undefined
+          ? Number(it.gstRate)
+          : voucher.isMultiGst && prod?.gstRate !== undefined
+          ? Number(prod.gstRate)
+          : Number(voucher.gstRate) || 0;
       const amt = Number(it.amount) || 0;
       const itemTax = (amt * r) / 100;
-      const cgst = it.cgst !== undefined ? Number(it.cgst) : (!voucher.isInterState ? Number((itemTax / 2).toFixed(2)) : 0);
-      const sgst = it.sgst !== undefined ? Number(it.sgst) : (!voucher.isInterState ? Number((itemTax / 2).toFixed(2)) : 0);
-      const igst = it.igst !== undefined ? Number(it.igst) : (voucher.isInterState ? Number(itemTax.toFixed(2)) : 0);
-      const cur = map.get(r) || { rate: r, taxable: 0, cgst: 0, sgst: 0, igst: 0 };
+      const cgst =
+        it.cgst !== undefined
+          ? Number(it.cgst)
+          : !voucher.isInterState
+          ? Number((itemTax / 2).toFixed(2))
+          : 0;
+      const sgst =
+        it.sgst !== undefined
+          ? Number(it.sgst)
+          : !voucher.isInterState
+          ? Number((itemTax / 2).toFixed(2))
+          : 0;
+      const igst =
+        it.igst !== undefined
+          ? Number(it.igst)
+          : voucher.isInterState
+          ? Number(itemTax.toFixed(2))
+          : 0;
+      const cur = map.get(r) || {
+        rate: r,
+        taxable: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+      };
       cur.taxable += amt;
       cur.cgst += cgst;
       cur.sgst += sgst;
@@ -74,37 +157,156 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
     return Array.from(map.values()).sort((a, b) => a.rate - b.rate);
   }, [voucher, products]);
 
+  const hsnSummaryRows = React.useMemo(() => {
+    if (
+      voucher.mode !== 'Invoice' ||
+      isStockJournal ||
+      isPhysicalStock ||
+      isManufacturing ||
+      voucher.withTax === false ||
+      (voucher.taxType && voucher.taxType !== 'GST')
+    ) {
+      return [];
+    }
+    const items = voucher.items || [];
+    const map = new Map<
+      string,
+      {
+        hsn: string;
+        rate: number;
+        taxable: number;
+        cgst: number;
+        sgst: number;
+        igst: number;
+      }
+    >();
+    items.forEach((it) => {
+      const prod = products.find((p) => p.id === it.productId);
+      const hsn = prod?.hsnCode || '-';
+      const rate =
+        it.gstRate !== undefined
+          ? Number(it.gstRate)
+          : voucher.isMultiGst && prod?.gstRate !== undefined
+          ? Number(prod.gstRate)
+          : Number(voucher.gstRate) || 0;
+      const key = `${hsn}__${rate}`;
+      const amt = Number(it.amount) || 0;
+      const itemTax = (amt * rate) / 100;
+      const cgst =
+        it.cgst !== undefined
+          ? Number(it.cgst)
+          : !voucher.isInterState
+          ? Number((itemTax / 2).toFixed(2))
+          : 0;
+      const sgst =
+        it.sgst !== undefined
+          ? Number(it.sgst)
+          : !voucher.isInterState
+          ? Number((itemTax / 2).toFixed(2))
+          : 0;
+      const igst =
+        it.igst !== undefined
+          ? Number(it.igst)
+          : voucher.isInterState
+          ? Number(itemTax.toFixed(2))
+          : 0;
+      const cur = map.get(key) || {
+        hsn,
+        rate,
+        taxable: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+      };
+      cur.taxable += amt;
+      cur.cgst += cgst;
+      cur.sgst += sgst;
+      cur.igst += igst;
+      map.set(key, cur);
+    });
+    return Array.from(map.values()).filter(
+      (r) => r.taxable > 0 || r.cgst > 0 || r.sgst > 0 || r.igst > 0
+    );
+  }, [voucher, products, isStockJournal, isPhysicalStock, isManufacturing]);
+
   const showPrintGstCol = Boolean(
     voucher.mode === 'Invoice' &&
-    !isStockJournal &&
-    !isPhysicalStock &&
-    voucher.withTax !== false &&
-    (!voucher.taxType || voucher.taxType === 'GST') &&
-    (voucher.isMultiGst || printGstSlabs.length > 1 || voucher.items?.some(i => i.gstRate !== undefined))
+      !isStockJournal &&
+      !isPhysicalStock &&
+      voucher.withTax !== false &&
+      (!voucher.taxType || voucher.taxType === 'GST') &&
+      (voucher.isMultiGst ||
+        printGstSlabs.length > 1 ||
+        voucher.items?.some((i) => i.gstRate !== undefined))
   );
 
+  const totalGstAmount =
+    (Number(voucher.cgst) || 0) +
+    (Number(voucher.sgst) || 0) +
+    (Number(voucher.igst) || 0);
+
+  const documentTitle = React.useMemo(() => {
+    if (isPhysicalStock) return 'PHYSICAL STOCK VERIFICATION';
+    if (isStockJournal) return 'STOCK TRANSFER JOURNAL';
+    if (isManufacturing) return 'MANUFACTURING JOURNAL';
+    if (voucher.type === 'Sales') {
+      if (voucher.withTax !== false && (!voucher.taxType || voucher.taxType === 'GST')) {
+        return 'TAX INVOICE';
+      }
+      return 'BILL OF SUPPLY / INVOICE';
+    }
+    if (voucher.type === 'Purchase') return 'PURCHASE INVOICE';
+    if (voucher.type === 'Sales Order') return 'SALES ORDER';
+    if (voucher.type === 'Purchase Order') return 'PURCHASE ORDER';
+    if (voucher.type === 'Delivery Note') return 'DELIVERY CHALLAN';
+    if (voucher.type === 'Receipt Note') return 'GOODS RECEIPT NOTE';
+    return `${String(voucher.type || 'ACCOUNTING').toUpperCase()} VOUCHER`;
+  }, [voucher.type, voucher.withTax, voucher.taxType, isPhysicalStock, isStockJournal, isManufacturing]);
+
+  const defaultCopyLabel =
+    copyLabel ||
+    (voucher.type === 'Sales' && voucher.mode === 'Invoice'
+      ? 'ORIGINAL FOR RECIPIENT'
+      : voucher.status && voucher.status !== 'Regular'
+      ? String(voucher.status).toUpperCase()
+      : '');
+
+  // ==================== THERMAL POS 80mm RECEIPT ====================
   if (voucher.isPos) {
-    const totalQty = voucher.items?.reduce((s, i) => s + (Number(i.quantity) || 0), 0) || 0;
     return (
       <div className="voucher-print-paper p-4 bg-white text-black font-mono max-w-[80mm] mx-auto border-2 border-dashed border-gray-300 rounded shadow-sm text-xs print:border-0 print:shadow-none print:p-0">
-        {/* Store Info */}
         <div className="text-center space-y-1 mb-3">
           {company?.logoUrl && (
             <div className="w-12 h-12 mx-auto mb-1 border border-gray-200 rounded overflow-hidden">
-              <img src={company.logoUrl} alt="Logo" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
+              <img
+                src={company.logoUrl}
+                alt="Logo"
+                className="w-full h-full object-contain"
+                referrerPolicy="no-referrer"
+              />
             </div>
           )}
-          <h2 className="text-sm font-black uppercase text-gray-900 tracking-wide">{company?.name}</h2>
+          <h2 className="text-sm font-black uppercase text-gray-900 tracking-wide">
+            {company?.name}
+          </h2>
           <p className="text-[10px] leading-tight text-gray-700">{company?.address}</p>
-          <p className="text-[10px] text-gray-700">{company?.state}{company?.country ? `, ${company.country}` : ''}</p>
-          {company?.gstNumber && <p className="text-[10px] font-bold text-gray-950">{companyTaxLabel}: {company.gstNumber}</p>}
-          {company?.phone && <p className="text-[10px] text-gray-700">Tel: {company.phone}</p>}
+          <p className="text-[10px] text-gray-700">
+            {company?.state}
+            {company?.country ? `, ${company.country}` : ''}
+          </p>
+          {company?.gstNumber && (
+            <p className="text-[10px] font-bold text-gray-950">
+              {companyTaxLabel}: {company.gstNumber}
+            </p>
+          )}
+          {company?.phone && (
+            <p className="text-[10px] text-gray-700">Tel: {company.phone}</p>
+          )}
         </div>
 
-        <div className="border-t border-dashed border-gray-400 my-2"></div>
+        <div className="border-t border-dashed border-gray-400 my-2" />
 
-        {/* Receipt Meta */}
-        <div className="space-y-0.5 text-[10px] text-gray-800">
+        <div className="space-y-0.5 text-[10px] text-gray-800 tabular-nums">
           <div className="flex justify-between">
             <span>RECEIPT NO:</span>
             <span className="font-bold">{voucher.voucherNumber}</span>
@@ -119,31 +321,40 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
           </div>
           <div className="flex justify-between">
             <span>PAY MODE:</span>
-            <span className="font-bold uppercase text-teal-900">{voucher.posPaymentMode || 'CASH'}</span>
+            <span className="font-bold uppercase text-teal-900">
+              {voucher.posPaymentMode || 'CASH'}
+            </span>
           </div>
         </div>
 
-        <div className="border-t border-dashed border-gray-400 my-2"></div>
+        <div className="border-t border-dashed border-gray-400 my-2" />
 
-        {/* Items list */}
-        <div className="space-y-2">
+        <div className="space-y-2 tabular-nums">
           <div className="flex justify-between text-[10px] font-bold text-gray-900">
             <span className="w-2/5">ITEM</span>
             <span className="w-1/5 text-center">QTY</span>
             <span className="w-1/5 text-right">RATE</span>
             <span className="w-1/5 text-right">AMT</span>
           </div>
-          <div className="border-t border-dashed border-gray-300 my-1"></div>
+          <div className="border-t border-dashed border-gray-300 my-1" />
           {voucher.items?.map((item, index) => {
-            const product = products.find(p => p.id === item.productId);
+            const product = products.find((p) => p.id === item.productId);
             return (
               <div key={index} className="text-[10px] text-gray-800 leading-tight">
-                <div className="font-bold uppercase">{item.productName || product?.name || 'Unknown Item'}</div>
+                <div className="font-bold uppercase">
+                  {item.productName || product?.name || 'Item'}
+                </div>
                 <div className="flex justify-between">
-                  <span className="text-[9px] text-gray-500">{product?.hsnCode ? `HSN:${product?.hsnCode}` : ''}</span>
-                  <span className="w-1/5 text-center font-bold">{item.quantity} {product?.unit || 'Nos'}</span>
-                  <span className="w-1/5 text-right">{formatCurrency(item.rate)}</span>
-                  <span className="w-1/5 text-right font-bold">{formatCurrency(item.amount)}</span>
+                  <span className="text-[9px] text-gray-500">
+                    {product?.hsnCode ? `HSN:${product.hsnCode}` : ''}
+                  </span>
+                  <span className="w-1/5 text-center font-bold">
+                    {item.quantity} {product?.unit || 'Nos'}
+                  </span>
+                  <span className="w-1/5 text-right">{formatCurrency(item.rate || 0)}</span>
+                  <span className="w-1/5 text-right font-bold">
+                    {formatCurrency(item.amount)}
+                  </span>
                 </div>
                 {item.discount !== undefined && item.discount > 0 && (
                   <div className="text-[9px] text-emerald-700 font-bold pl-2">
@@ -155,52 +366,63 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
           })}
         </div>
 
-        <div className="border-t border-dashed border-gray-400 my-2"></div>
+        <div className="border-t border-dashed border-gray-400 my-2" />
 
-        {/* Totals Breakdown */}
-        <div className="space-y-1 text-[10px] text-gray-800">
+        <div className="space-y-1 text-[10px] text-gray-800 tabular-nums">
           <div className="flex justify-between">
             <span>SUB TOTAL:</span>
             <span>{formatCurrency(voucher.amount)}</span>
           </div>
-          {voucher.withTax !== false && !['Payment', 'Receipt', 'Contra'].includes(voucher.type) && (
-            <>
-              {printGstSlabs.length > 1 ? (
-                printGstSlabs.map(slab => (
-                  <div key={slab.rate} className="flex justify-between">
-                    <span>{voucher.isInterState ? `IGST (${slab.rate}%):` : `CGST+SGST (${slab.rate}%):`}</span>
-                    <span>{formatCurrency(voucher.isInterState ? slab.igst : slab.cgst + slab.sgst)}</span>
-                  </div>
-                ))
-              ) : voucher.igst !== undefined && voucher.igst > 0 ? (
-                <div className="flex justify-between">
-                  <span>IGST ({printGstSlabs[0]?.rate ?? voucher.gstRate}%):</span>
-                  <span>{formatCurrency(voucher.igst)}</span>
-                </div>
-              ) : (
-                <>
+          {voucher.withTax !== false &&
+            !['Payment', 'Receipt', 'Contra'].includes(voucher.type) && (
+              <>
+                {printGstSlabs.length > 1 ? (
+                  printGstSlabs.map((slab) => (
+                    <div key={slab.rate} className="flex justify-between">
+                      <span>
+                        {voucher.isInterState
+                          ? `IGST (${slab.rate}%):`
+                          : `CGST+SGST (${slab.rate}%):`}
+                      </span>
+                      <span>
+                        {formatCurrency(
+                          voucher.isInterState ? slab.igst : slab.cgst + slab.sgst
+                        )}
+                      </span>
+                    </div>
+                  ))
+                ) : voucher.igst !== undefined && voucher.igst > 0 ? (
                   <div className="flex justify-between">
-                    <span>CGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18)/2}%):</span>
-                    <span>{formatCurrency(voucher.cgst || 0)}</span>
+                    <span>IGST ({printGstSlabs[0]?.rate ?? voucher.gstRate}%):</span>
+                    <span>{formatCurrency(voucher.igst)}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span>SGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18)/2}%):</span>
-                    <span>{formatCurrency(voucher.sgst || 0)}</span>
-                  </div>
-                </>
-              )}
-            </>
-          )}
+                ) : (
+                  <>
+                    <div className="flex justify-between">
+                      <span>
+                        CGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18) / 2}%):
+                      </span>
+                      <span>{formatCurrency(voucher.cgst || 0)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>
+                        SGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18) / 2}%):
+                      </span>
+                      <span>{formatCurrency(voucher.sgst || 0)}</span>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
           <div className="flex justify-between text-xs font-black text-gray-950 border-t border-dashed border-gray-300 pt-1">
             <span>NET AMOUNT:</span>
             <span>{formatCurrency(voucher.totalAmount)}</span>
           </div>
         </div>
 
-        <div className="border-t border-dashed border-gray-400 my-2"></div>
+        <div className="border-t border-dashed border-gray-400 my-2" />
 
-        {/* Payments breakdown */}
-        <div className="space-y-0.5 text-[10px] text-gray-800 font-bold">
+        <div className="space-y-0.5 text-[10px] text-gray-800 font-bold tabular-nums">
           {voucher.posPaymentMode === 'Cash' && (
             <>
               <div className="flex justify-between">
@@ -235,456 +457,1082 @@ export default function VoucherPrint({ voucher, ledgers, products, godowns = [],
 
         {voucher.narration && (
           <>
-            <div className="border-t border-dashed border-gray-300 my-2"></div>
+            <div className="border-t border-dashed border-gray-300 my-2" />
             <div className="text-[9px] text-gray-600 italic">
               <span className="font-bold">Memo:</span> {voucher.narration}
             </div>
           </>
         )}
 
-        <div className="border-t border-dashed border-gray-400 my-3"></div>
+        <div className="border-t border-dashed border-gray-400 my-3" />
 
-        {/* Receipt Footer Greetings */}
         <div className="text-center space-y-1 select-none">
-          <p className="text-[10px] font-bold text-gray-950 tracking-wider">★ THANK YOU & VISIT AGAIN ★</p>
-          <div className="flex flex-col items-center pt-1.5 opacity-80">
-            <div className="h-6 w-4/5 bg-gray-900 flex justify-around p-0.5 items-stretch">
-              <div className="w-1 bg-white"></div>
-              <div className="w-0.5 bg-white"></div>
-              <div className="w-2 bg-white"></div>
-              <div className="w-1 bg-white"></div>
-              <div className="w-0.5 bg-white"></div>
-              <div className="w-1.5 bg-white"></div>
-            </div>
-            <span className="text-[8px] font-mono tracking-widest text-gray-500 mt-0.5 font-bold">POS-{voucher.voucherNumber}</span>
-          </div>
+          <p className="text-[10px] font-bold text-gray-950 tracking-wider">
+            ★ THANK YOU &amp; VISIT AGAIN ★
+          </p>
+          <span className="text-[8px] font-mono tracking-widest text-gray-500 font-bold">
+            POS-{voucher.voucherNumber}
+          </span>
         </div>
       </div>
     );
   }
 
+  // ==================== PREPARE NORMAL / DOUBLE-ENTRY LEDGER ROWS ====================
+  const accountingLines: Array<{
+    particulars: string;
+    debit: number;
+    credit: number;
+    costCenters: Array<{ name: string; amount: number }>;
+  }> = [];
+
+  if (voucher.mode !== 'Invoice') {
+    if (voucher.items && voucher.items.length > 0 && voucher.mode === 'Double Entry') {
+      voucher.items.forEach((item) => {
+        const l = ledgers.find((x) => x.id === item.ledgerId);
+        const side = item.type === 'Cr' ? 'Cr' : 'Dr';
+        accountingLines.push({
+          particulars: l?.name || 'Unknown Ledger',
+          debit: side === 'Dr' ? Number(item.amount) || 0 : 0,
+          credit: side === 'Cr' ? Number(item.amount) || 0 : 0,
+          costCenters: (item.costCenterAllocations || []).map((a) => ({
+            name: resolveCostCenterName(a.costCenterId),
+            amount: Number(a.amount) || 0,
+          })),
+        });
+      });
+    } else if (voucher.mode === 'Normal') {
+      const partyItems =
+        voucher.items && voucher.items.length > 0
+          ? voucher.items
+          : [
+              {
+                ledgerId:
+                  voucher.type === 'Receipt'
+                    ? voucher.creditLedgerId
+                    : voucher.debitLedgerId,
+                amount: voucher.amount,
+                costCenterAllocations: undefined,
+              },
+            ];
+      const mainAcctLedger =
+        ledger ||
+        (voucher.type === 'Receipt' ? debitLedger : creditLedger) ||
+        ledgers.find((l) => l.name === 'Cash');
+
+      if (voucher.type === 'Receipt') {
+        accountingLines.push({
+          particulars: `${mainAcctLedger?.name || 'Cash'} (Received In)`,
+          debit: Number(voucher.totalAmount) || 0,
+          credit: 0,
+          costCenters: [],
+        });
+        partyItems.forEach((it) => {
+          const l = ledgers.find((x) => x.id === it.ledgerId);
+          accountingLines.push({
+            particulars: l?.name || creditLedger?.name || 'Party / Income A/c',
+            debit: 0,
+            credit: Number(it.amount) || 0,
+            costCenters: (it.costCenterAllocations || []).map((a) => ({
+              name: resolveCostCenterName(a.costCenterId),
+              amount: Number(a.amount) || 0,
+            })),
+          });
+        });
+      } else {
+        // Payment / Contra
+        partyItems.forEach((it) => {
+          const l = ledgers.find((x) => x.id === it.ledgerId);
+          accountingLines.push({
+            particulars: l?.name || debitLedger?.name || 'Account',
+            debit: Number(it.amount) || 0,
+            credit: 0,
+            costCenters: (it.costCenterAllocations || []).map((a) => ({
+              name: resolveCostCenterName(a.costCenterId),
+              amount: Number(a.amount) || 0,
+            })),
+          });
+        });
+        accountingLines.push({
+          particulars: `${mainAcctLedger?.name || 'Cash'} (${
+            voucher.type === 'Contra' ? 'Transfer From' : 'Paid From'
+          })`,
+          debit: 0,
+          credit: Number(voucher.totalAmount) || 0,
+          costCenters: [],
+        });
+      }
+    } else {
+      if (voucher.debitLedgerId) {
+        accountingLines.push({
+          particulars: debitLedger?.name || 'Debit Account',
+          debit: Number(voucher.amount) || 0,
+          credit: 0,
+          costCenters: [],
+        });
+      }
+      if (voucher.creditLedgerId) {
+        accountingLines.push({
+          particulars: creditLedger?.name || 'Credit Account',
+          debit: 0,
+          credit: Number(voucher.amount) || 0,
+          costCenters: [],
+        });
+      }
+    }
+  }
+
+  const totalDr = accountingLines.reduce((s, r) => s + r.debit, 0);
+  const totalCr = accountingLines.reduce((s, r) => s + r.credit, 0);
+  const fillerRowsCount =
+    voucher.mode === 'Invoice'
+      ? Math.max(0, 4 - (voucher.items?.length || 0))
+      : Math.max(0, 3 - accountingLines.length);
+
+  // ==================== PROFESSIONAL A4 FORMAL PRINT SHEET ====================
   return (
-    <div className="voucher-print-paper p-8 bg-[#ffffff] text-[#000000] font-sans max-w-[210mm] mx-auto border border-[#e5e7eb] shadow-sm print:border-0 print:shadow-none print:p-0">
-      {/* Header */}
-      <div className="flex items-start justify-between border-b-2 border-[#000000] pb-4 mb-6">
-        <div className="flex items-start space-x-4">
-          {company?.logoUrl && (
-            <div className="w-20 h-20 border border-[#e5e7eb] rounded overflow-hidden flex-shrink-0">
-              <img src={company.logoUrl} alt="Logo" className="w-full h-full object-contain" referrerPolicy="no-referrer" />
-            </div>
-          )}
-          <div className="text-left">
-            <h1 className="text-2xl font-bold uppercase leading-tight">{company?.name}</h1>
-            <p className="text-xs mt-1 max-w-xs">{company?.address}</p>
-            <p className="text-xs">{company?.state}{company?.country ? `, ${company.country}` : ''}</p>
-            <p className="text-xs font-bold mt-1">{company?.gstNumber ? `${companyTaxLabel}: ${company.gstNumber}` : ''}</p>
-            <p className="text-xs">
-              {company?.phone ? `Phone: ${company.phone}` : ''} 
-              {company?.phone && company?.email ? ' | ' : ''} 
-              {company?.email ? `Email: ${company.email}` : ''}
-            </p>
-          </div>
+    <div className="voucher-print-paper bg-[#ffffff] text-[#0f172a] font-sans max-w-[210mm] mx-auto p-6 sm:p-7 border border-slate-300 shadow-sm print:border-0 print:shadow-none print:p-0 text-[11px] leading-snug">
+      {/* Document Title Header Strip */}
+      <div className="flex items-center justify-between border-b-2 border-[#0f2942] pb-2 mb-0">
+        <div className="w-1/4" />
+        <div className="text-center">
+          <h2 className="text-base font-extrabold tracking-widest uppercase text-[#0f2942]">
+            {documentTitle}
+          </h2>
         </div>
-        <div className="text-right flex flex-col items-end">
-          <div className="border-2 border-[#000000] px-4 py-1 font-bold uppercase tracking-widest text-sm mb-2">
-            {isPhysicalStock ? 'PHYSICAL STOCK VERIFICATION' : `${voucher.type} VOUCHER`}
-          </div>
-          <p className="text-xs font-bold">Financial Year: {company?.financialYear}</p>
+        <div className="w-1/4 text-right">
+          {defaultCopyLabel && (
+            <span className="text-[9px] font-bold uppercase tracking-wider text-slate-600">
+              {defaultCopyLabel}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Voucher Info */}
-      <div className="flex justify-between mb-6 text-sm gap-4">
-        <div className="space-y-1">
-          <p><span className="font-bold">Voucher No:</span> {voucher.voucherNumber}</p>
-          {voucher.type === 'Manufacturing Journal' ? (
+      {/* Outer Statutory Frame */}
+      <div className="border-x border-b border-[#0f2942]">
+        {/* Seller & Document Metadata Grid */}
+        <div className="grid grid-cols-12 border-b border-[#0f2942]">
+          {/* Left Seller Info */}
+          <div className="col-span-7 p-3 border-r border-[#0f2942] flex items-start gap-3">
+            {company?.logoUrl && (
+              <div className="w-14 h-14 border border-slate-200 rounded overflow-hidden shrink-0 bg-white p-0.5">
+                <img
+                  src={company.logoUrl}
+                  alt="Company Logo"
+                  className="w-full h-full object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+            )}
+            <div className="min-w-0">
+              <h1 className="text-[15px] font-extrabold uppercase text-[#0f2942] leading-tight">
+                {company?.name || 'Smart Accounting'}
+              </h1>
+              {company?.address && (
+                <p className="text-[10.5px] text-slate-700 mt-0.5">{company.address}</p>
+              )}
+              <p className="text-[10.5px] text-slate-700">
+                {company?.state}
+                {company?.country ? `, ${company.country}` : ''}
+              </p>
+              {company?.gstNumber && (
+                <p className="text-[10.5px] font-bold text-[#0f2942] mt-1 font-mono">
+                  {companyTaxLabel}: {company.gstNumber}
+                </p>
+              )}
+              {(company?.phone || company?.email) && (
+                <p className="text-[10px] text-slate-600 mt-0.5">
+                  {company?.phone ? `Ph: ${company.phone}` : ''}
+                  {company?.phone && company?.email ? '  |  ' : ''}
+                  {company?.email ? `Email: ${company.email}` : ''}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Right Metadata Grid */}
+          <div className="col-span-5 grid grid-cols-2 text-[10.5px] tabular-nums">
+            <div className="p-2 border-r border-b border-slate-300">
+              <span className="block text-[9px] font-bold uppercase text-slate-500">
+                {voucher.mode === 'Invoice' ? 'Invoice / Voucher No.' : 'Voucher No.'}
+              </span>
+              <span className="font-extrabold text-[#0f2942] text-xs font-mono">
+                {voucher.voucherNumber}
+              </span>
+            </div>
+            <div className="p-2 border-b border-slate-300">
+              <span className="block text-[9px] font-bold uppercase text-slate-500">
+                Dated
+              </span>
+              <span className="font-bold text-slate-900 font-mono">{voucher.date}</span>
+            </div>
+
+            <div className="p-2 border-r border-b border-slate-300">
+              <span className="block text-[9px] font-bold uppercase text-slate-500">
+                {isOrderVoucher ? 'Order Ref. No.' : 'Reference / Order No.'}
+              </span>
+              <span className="font-semibold text-slate-800">
+                {voucher.orderNumber || voucher.referenceOrderNo || '-'}
+              </span>
+            </div>
+            <div className="p-2 border-b border-slate-300">
+              <span className="block text-[9px] font-bold uppercase text-slate-500">
+                Financial Year
+              </span>
+              <span className="font-semibold text-slate-800">
+                {company?.financialYear || '-'}
+              </span>
+            </div>
+
+            <div className="p-2 border-r border-slate-300">
+              <span className="block text-[9px] font-bold uppercase text-slate-500">
+                {paymentDueDate ? 'Payment Due Date' : 'Supply / Mode'}
+              </span>
+              <span className="font-semibold text-slate-800">
+                {paymentDueDate
+                  ? `${paymentDueDate} (${ledger?.creditPeriod}d)`
+                  : voucher.mode === 'Invoice' && voucher.withTax !== false
+                  ? voucher.isInterState
+                    ? 'Inter-State (IGST)'
+                    : 'Intra-State (CGST+SGST)'
+                  : voucher.mode}
+              </span>
+            </div>
+            <div className="p-2">
+              <span className="block text-[9px] font-bold uppercase text-slate-500">
+                Place of Supply
+              </span>
+              <span className="font-semibold text-slate-800">
+                {activeParty?.state || company?.state || '-'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Party / Godown / Account Details Strip */}
+        <div className="grid grid-cols-12 border-b border-[#0f2942] bg-slate-50/50">
+          {isManufacturing ? (
             <>
-              <p><span className="font-bold">Assembled Item:</span> {products.find(p => p.id === voucher.manufacturedProductId)?.name || 'Unknown Product'}</p>
-              <p><span className="font-bold">Quantity Produced:</span> {voucher.manufacturedQuantity} {products.find(p => p.id === voucher.manufacturedProductId)?.unit || 'Pcs'}</p>
+              <div className="col-span-8 p-2.5 border-r border-[#0f2942] space-y-0.5">
+                <span className="block text-[9px] font-bold uppercase text-slate-500">
+                  Finished Goods Manufactured
+                </span>
+                <p className="text-xs font-extrabold text-[#0f2942]">
+                  {products.find((p) => p.id === voucher.manufacturedProductId)?.name ||
+                    'Manufactured Item'}
+                </p>
+                <p className="text-[10.5px] text-slate-700">
+                  Quantity Produced:{' '}
+                  <span className="font-bold">
+                    {voucher.manufacturedQuantity}{' '}
+                    {products.find((p) => p.id === voucher.manufacturedProductId)?.unit ||
+                      'Pcs'}
+                  </span>
+                </p>
+              </div>
+              <div className="col-span-4 p-2.5 flex flex-col justify-center">
+                <span className="block text-[9px] font-bold uppercase text-slate-500">
+                  Effective Unit Cost
+                </span>
+                <p className="text-sm font-extrabold text-[#0f2942] font-mono tabular-nums">
+                  {formatCurrency(
+                    (voucher.totalAmount || 0) / (Number(voucher.manufacturedQuantity) || 1)
+                  )}{' '}
+                  /{' '}
+                  {products.find((p) => p.id === voucher.manufacturedProductId)?.unit ||
+                    'Pc'}
+                </p>
+              </div>
             </>
           ) : isStockJournal ? (
             <>
-              <p><span className="font-bold">From Godown (Source):</span> {uniqueSrcGodowns.length > 0 ? uniqueSrcGodowns.join(', ') : 'Main Location'}</p>
-              <p><span className="font-bold">To Godown (Destination):</span> {uniqueDstGodowns.length > 0 ? uniqueDstGodowns.join(', ') : 'Main Location'}</p>
+              <div className="col-span-6 p-2.5 border-r border-[#0f2942]">
+                <span className="block text-[9px] font-bold uppercase text-slate-500">
+                  Source Godown(s)
+                </span>
+                <p className="text-xs font-bold text-[#0f2942]">
+                  {uniqueSrcGodowns.length > 0 ? uniqueSrcGodowns.join(', ') : 'Main Location'}
+                </p>
+              </div>
+              <div className="col-span-6 p-2.5">
+                <span className="block text-[9px] font-bold uppercase text-slate-500">
+                  Destination Godown(s)
+                </span>
+                <p className="text-xs font-bold text-[#0f2942]">
+                  {uniqueDstGodowns.length > 0 ? uniqueDstGodowns.join(', ') : 'Main Location'}
+                </p>
+              </div>
             </>
           ) : isPhysicalStock ? (
             <>
-              <p><span className="font-bold">Godown(s) Verified:</span> {uniqueSrcGodowns.length > 0 ? uniqueSrcGodowns.join(', ') : 'Main Location'}</p>
-              <p><span className="font-bold">Items Verified:</span> {voucher.items?.length || 0} item{(voucher.items?.length || 0) === 1 ? '' : 's'}</p>
+              <div className="col-span-6 p-2.5 border-r border-[#0f2942]">
+                <span className="block text-[9px] font-bold uppercase text-slate-500">
+                  Godown(s) Verified
+                </span>
+                <p className="text-xs font-bold text-[#0f2942]">
+                  {uniqueSrcGodowns.length > 0 ? uniqueSrcGodowns.join(', ') : 'Main Location'}
+                </p>
+              </div>
+              <div className="col-span-6 p-2.5">
+                <span className="block text-[9px] font-bold uppercase text-slate-500">
+                  Audit Scope
+                </span>
+                <p className="text-xs font-bold text-slate-800">
+                  {voucher.items?.length || 0} item
+                  {(voucher.items?.length || 0) === 1 ? '' : 's'} verified
+                </p>
+              </div>
             </>
           ) : (
             <>
-              <p><span className="font-bold">Party:</span> {activeParty?.name || 'Cash'}</p>
-              {(activeParty?.gstNumber || activeParty?.panNumber) && (
-                <p className="text-xs text-gray-700 font-mono">
-                  {activeParty?.gstNumber ? `${companyTaxLabel}: ${activeParty.gstNumber}` : ''}
-                  {activeParty?.gstNumber && activeParty?.panNumber ? ' | ' : ''}
-                  {activeParty?.panNumber ? `PAN: ${activeParty.panNumber}` : ''}
+              <div className="col-span-7 p-2.5 border-r border-[#0f2942] space-y-0.5">
+                <span className="block text-[9px] font-bold uppercase text-slate-500">
+                  {voucher.mode === 'Invoice'
+                    ? ['Purchase', 'Purchase Order', 'Debit Note', 'Receipt Note'].includes(
+                        voucher.type
+                      )
+                      ? 'Supplier / Vendor'
+                      : 'Buyer / Bill To'
+                    : 'Primary Account'}
+                </span>
+                <p className="text-xs font-extrabold text-[#0f2942]">
+                  {activeParty?.name || 'Cash'}
                 </p>
-              )}
-              {activeParty?.address && (
-                <p className="text-xs text-gray-600 max-w-sm">{activeParty.address}</p>
-              )}
-              {(itemSpLedgerNames.length > 0 || salesPurchaseLedger) && (
-                <p>
-                  <span className="font-bold">
-                    {['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(voucher.type) ? 'Sales A/c' : 'Purchase A/c'}:
-                  </span>{' '}
-                  {itemSpLedgerNames.length > 0 ? itemSpLedgerNames.join(', ') : salesPurchaseLedger?.name}
-                </p>
-              )}
+                {activeParty?.address && (
+                  <p className="text-[10.5px] text-slate-700">
+                    {activeParty.address}
+                    {activeParty.state ? `, ${activeParty.state}` : ''}
+                    {activeParty.pincode ? ` - ${activeParty.pincode}` : ''}
+                  </p>
+                )}
+                {!activeParty?.address && activeParty?.state && (
+                  <p className="text-[10.5px] text-slate-700">State: {activeParty.state}</p>
+                )}
+                {(activeParty?.gstNumber || activeParty?.panNumber || activeParty?.phone) && (
+                  <p className="text-[10px] text-slate-700 font-mono">
+                    {activeParty?.gstNumber
+                      ? `${companyTaxLabel}: ${activeParty.gstNumber}`
+                      : ''}
+                    {activeParty?.gstNumber && activeParty?.panNumber ? ' | ' : ''}
+                    {activeParty?.panNumber ? `PAN: ${activeParty.panNumber}` : ''}
+                    {(activeParty?.gstNumber || activeParty?.panNumber) &&
+                    activeParty?.phone
+                      ? ' | '
+                      : ''}
+                    {activeParty?.phone ? `Ph: ${activeParty.phone}` : ''}
+                  </p>
+                )}
+              </div>
+              <div className="col-span-5 p-2.5 space-y-1 text-[10.5px]">
+                {(itemSpLedgerNames.length > 0 || salesPurchaseLedger) && (
+                  <div>
+                    <span className="block text-[9px] font-bold uppercase text-slate-500">
+                      {[
+                        'Sales',
+                        'Credit Note',
+                        'Sales Order',
+                        'Delivery Note',
+                        'Rejection In',
+                      ].includes(voucher.type)
+                        ? 'Accounting Ledger'
+                        : 'Purchase Ledger'}
+                    </span>
+                    <span className="font-bold text-slate-800">
+                      {itemSpLedgerNames.length > 0
+                        ? itemSpLedgerNames.join(', ')
+                        : salesPurchaseLedger?.name}
+                    </span>
+                  </div>
+                )}
+                {voucher.mode !== 'Invoice' && (
+                  <div>
+                    <span className="block text-[9px] font-bold uppercase text-slate-500">
+                      Voucher Classification
+                    </span>
+                    <span className="font-bold text-slate-800">
+                      {voucher.type} ({voucher.mode})
+                    </span>
+                  </div>
+                )}
+                {voucher.status && voucher.status !== 'Regular' && (
+                  <div>
+                    <span className="block text-[9px] font-bold uppercase text-slate-500">
+                      Status
+                    </span>
+                    <span className="font-bold text-rose-700 uppercase">
+                      {voucher.status}
+                    </span>
+                  </div>
+                )}
+              </div>
             </>
           )}
         </div>
-        <div className="text-right flex flex-col items-end">
-          <p><span className="font-bold">Date:</span> {voucher.date}</p>
-          {paymentDueDate && (
-            <p className="text-xs mt-0.5"><span className="font-bold">Due Date:</span> {paymentDueDate} ({ledger?.creditPeriod}d)</p>
-          )}
-          {isStockJournal && (
-            <p className="text-xs text-gray-700 mt-1"><span className="font-bold">Movement:</span> Stock Transfer ({voucher.items?.length || 0} item{(voucher.items?.length || 0) === 1 ? '' : 's'})</p>
-          )}
-          {isPhysicalStock && (
-            <p className="text-xs text-gray-700 mt-1">
-              <span className="font-bold">Audit Type:</span> Physical Stock Count
-            </p>
-          )}
-          {voucher.type === 'Manufacturing Journal' && (
-            <div className="mt-2 bg-blue-50 border border-blue-200 px-3 py-1.5 text-xs text-left rounded-md font-mono shadow-sm">
-              <span className="font-bold text-[#0f2942] text-[10px] block uppercase tracking-wider">Cost of 1 {products.find(p => p.id === voucher.manufacturedProductId)?.unit || 'Pc'}:</span>
-              <p className="text-sm font-black text-rose-600 mt-0.5">
-                {formatCurrency((voucher.totalAmount || 0) / (Number(voucher.manufacturedQuantity) || 1))} / {products.find(p => p.id === voucher.manufacturedProductId)?.unit || 'Pc'}
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
 
-      {/* Content */}
-      <div className="border border-[#000000] min-h-[300px] flex flex-col">
+        {/* ==================== LINE ITEMS / PARTICULARS TABLE ==================== */}
         {voucher.mode === 'Invoice' ? (
-          <table className="w-full text-sm border-collapse">
+          <table className="w-full text-[10.5px] border-collapse tabular-nums">
             <thead>
-              <tr className="border-b border-[#000000] bg-[#f9fafb]">
-                <th className="border-r border-[#000000] p-2 text-left">{isStockJournal || isPhysicalStock ? 'Item Name' : 'Particulars'}</th>
+              <tr className="border-b border-[#0f2942] bg-[#eef3f8] text-[#0f2942] uppercase text-[9.5px] font-extrabold tracking-wide">
+                <th className="border-r border-slate-300 p-2 text-center w-9">Sr.</th>
+                <th className="border-r border-slate-300 p-2 text-left">
+                  {isStockJournal || isPhysicalStock
+                    ? 'Description of Stock Item'
+                    : 'Description of Goods / Services'}
+                </th>
                 {isStockJournal ? (
                   <>
-                    <th className="border-r border-[#000000] p-2 text-left w-36">From Godown</th>
-                    <th className="border-r border-[#000000] p-2 text-left w-36">To Godown</th>
+                    <th className="border-r border-slate-300 p-2 text-left w-28">
+                      From Godown
+                    </th>
+                    <th className="border-r border-slate-300 p-2 text-left w-28">
+                      To Godown
+                    </th>
                   </>
                 ) : isPhysicalStock ? (
-                  <th className="border-r border-[#000000] p-2 text-left w-36">Godown</th>
+                  <th className="border-r border-slate-300 p-2 text-left w-28">Godown</th>
                 ) : (
-                  <th className="border-r border-[#000000] p-2 text-center w-20">HSN/SAC</th>
+                  <th className="border-r border-slate-300 p-2 text-center w-20">
+                    HSN/SAC
+                  </th>
                 )}
                 {isPhysicalStock ? (
                   <>
-                    <th className="border-r border-[#000000] p-2 text-right w-20">Book Qty</th>
-                    <th className="border-r border-[#000000] p-2 text-right w-24">Physical Qty</th>
-                    <th className="border-r border-[#000000] p-2 text-right w-20">Variance</th>
+                    <th className="border-r border-slate-300 p-2 text-right w-18">
+                      Book Qty
+                    </th>
+                    <th className="border-r border-slate-300 p-2 text-right w-20">
+                      Phys Qty
+                    </th>
+                    <th className="border-r border-slate-300 p-2 text-right w-18">
+                      Var
+                    </th>
                   </>
                 ) : printSeqQty ? (
                   <>
-                    <th className="border-r border-[#000000] p-2 text-right w-20">Actual Qty</th>
-                    <th className="border-r border-[#000000] p-2 text-right w-20">Billed Qty</th>
+                    <th className="border-r border-slate-300 p-2 text-right w-20">
+                      Actual Qty
+                    </th>
+                    <th className="border-r border-slate-300 p-2 text-right w-20">
+                      Billed Qty
+                    </th>
                   </>
                 ) : (
-                  <th className="border-r border-[#000000] p-2 text-right w-20">Quantity</th>
+                  <th className="border-r border-slate-300 p-2 text-right w-20">Qty</th>
                 )}
-                <th className="border-r border-[#000000] p-2 text-right w-24">Rate</th>
+                <th className="border-r border-slate-300 p-2 text-right w-22">Rate</th>
                 {!isStockJournal && !isPhysicalStock && (
-                  <th className="border-r border-[#000000] p-2 text-right w-20">Discount</th>
+                  <th className="border-r border-slate-300 p-2 text-right w-14">Disc</th>
                 )}
                 {showPrintGstCol && (
-                  <th className="border-r border-[#000000] p-2 text-right w-16">GST %</th>
+                  <th className="border-r border-slate-300 p-2 text-right w-14">GST</th>
                 )}
-                <th className="p-2 text-right w-24">{isPhysicalStock ? 'Value' : 'Amount'}</th>
+                <th className="p-2 text-right w-24">
+                  {isPhysicalStock ? 'Value' : 'Amount'}
+                </th>
               </tr>
             </thead>
             <tbody>
               {voucher.items?.map((item, index) => {
-                const product = products.find(p => p.id === item.productId);
+                const product = products.find((p) => p.id === item.productId);
+                const unitLabel = product?.unit || '';
                 const bookQty = Number(item.systemQuantity) || 0;
                 const physQty = Number(item.quantity) || 0;
                 const variance = physQty - bookQty;
                 return (
-                  <tr key={index} className="border-b border-[#f3f4f6] last:border-b-0">
-                    <td className="border-r border-[#000000] p-2">
-                      <div className="font-medium">{item.productName || product?.name || 'Unknown Item'}</div>
+                  <tr
+                    key={index}
+                    className="border-b border-slate-200 align-top"
+                  >
+                    <td className="border-r border-slate-300 p-2 text-center text-slate-600 font-mono">
+                      {index + 1}
+                    </td>
+                    <td className="border-r border-slate-300 p-2">
+                      <div className="font-bold text-slate-900">
+                        {item.productName || product?.name || 'Item'}
+                      </div>
                       {item.batchNumber && (
-                        <div className="text-[10px] text-gray-500 italic mt-0.5 ml-2">
+                        <div className="text-[9.5px] text-slate-600 mt-0.5">
                           Batch: {item.batchNumber}
-                          {item.manufacturingDate && <span className="ml-2">Mfg: {item.manufacturingDate}</span>}
-                          {item.expiryDate && <span className="ml-2">Exp: {item.expiryDate}</span>}
+                          {item.manufacturingDate && ` · Mfg: ${item.manufacturingDate}`}
+                          {item.expiryDate && ` · Exp: ${item.expiryDate}`}
                         </div>
                       )}
                       {!isStockJournal && !isPhysicalStock && item.godownId && (
-                        <div className="text-[10px] text-gray-500 italic mt-0.5 ml-2">Godown: {resolveGodownName(item.godownId)}</div>
-                      )}
-                      {!isStockJournal && !isPhysicalStock && itemSpLedgerNames.length > 1 && item.ledgerId && (
-                        <div className="text-[10px] text-gray-500 mt-0.5 ml-2">
-                          A/c: {ledgers.find(l => l.id === item.ledgerId)?.name}
+                        <div className="text-[9.5px] text-slate-600 mt-0.5">
+                          Godown: {resolveGodownName(item.godownId)}
                         </div>
                       )}
+                      {!isStockJournal &&
+                        !isPhysicalStock &&
+                        itemSpLedgerNames.length > 1 &&
+                        item.ledgerId && (
+                          <div className="text-[9.5px] text-slate-600 mt-0.5">
+                            Ledger: {ledgers.find((l) => l.id === item.ledgerId)?.name}
+                          </div>
+                        )}
+                      {item.costCenterAllocations &&
+                        item.costCenterAllocations.length > 0 && (
+                          <div className="text-[9.5px] text-slate-600 mt-0.5">
+                            Cost Centre:{' '}
+                            {item.costCenterAllocations
+                              .map(
+                                (cc) =>
+                                  `${resolveCostCenterName(cc.costCenterId)} (${formatCurrency(
+                                    cc.amount
+                                  )})`
+                              )
+                              .join(', ')}
+                          </div>
+                        )}
                     </td>
                     {isStockJournal ? (
                       <>
-                        <td className="border-r border-[#000000] p-2 font-medium">{resolveGodownName(item.godownId)}</td>
-                        <td className="border-r border-[#000000] p-2 font-medium">{resolveGodownName(item.destinationGodownId)}</td>
+                        <td className="border-r border-slate-300 p-2 font-medium">
+                          {resolveGodownName(item.godownId)}
+                        </td>
+                        <td className="border-r border-slate-300 p-2 font-medium">
+                          {resolveGodownName(item.destinationGodownId)}
+                        </td>
                       </>
                     ) : isPhysicalStock ? (
-                      <td className="border-r border-[#000000] p-2 font-medium">{resolveGodownName(item.godownId)}</td>
+                      <td className="border-r border-slate-300 p-2 font-medium">
+                        {resolveGodownName(item.godownId)}
+                      </td>
                     ) : (
-                      <td className="border-r border-[#000000] p-2 text-center">{product?.hsnCode || '-'}</td>
+                      <td className="border-r border-slate-300 p-2 text-center font-mono text-slate-700">
+                        {product?.hsnCode || '-'}
+                      </td>
                     )}
                     {isPhysicalStock ? (
                       <>
-                        <td className="border-r border-[#000000] p-2 text-right">{bookQty}</td>
-                        <td className="border-r border-[#000000] p-2 text-right font-bold">{physQty}</td>
-                        <td className={`border-r border-[#000000] p-2 text-right font-bold ${variance > 0 ? 'text-emerald-700' : variance < 0 ? 'text-rose-700' : 'text-gray-600'}`}>
+                        <td className="border-r border-slate-300 p-2 text-right font-mono">
+                          {bookQty} {unitLabel}
+                        </td>
+                        <td className="border-r border-slate-300 p-2 text-right font-bold font-mono">
+                          {physQty} {unitLabel}
+                        </td>
+                        <td
+                          className={`border-r border-slate-300 p-2 text-right font-bold font-mono ${
+                            variance > 0
+                              ? 'text-emerald-700'
+                              : variance < 0
+                              ? 'text-rose-700'
+                              : 'text-slate-600'
+                          }`}
+                        >
                           {variance > 0 ? `+${variance}` : variance}
                         </td>
                       </>
                     ) : printSeqQty ? (
                       <>
-                        <td className="border-r border-[#000000] p-2 text-right">{item.actualQuantity !== undefined ? item.actualQuantity : item.quantity}</td>
-                        <td className="border-r border-[#000000] p-2 text-right">{item.billedQuantity !== undefined ? item.billedQuantity : item.quantity}</td>
+                        <td className="border-r border-slate-300 p-2 text-right font-mono">
+                          {item.actualQuantity !== undefined
+                            ? item.actualQuantity
+                            : item.quantity}{' '}
+                          {unitLabel}
+                        </td>
+                        <td className="border-r border-slate-300 p-2 text-right font-mono font-semibold">
+                          {item.billedQuantity !== undefined
+                            ? item.billedQuantity
+                            : item.quantity}{' '}
+                          {unitLabel}
+                        </td>
                       </>
                     ) : (
-                      <td className="border-r border-[#000000] p-2 text-right">{item.quantity}</td>
+                      <td className="border-r border-slate-300 p-2 text-right font-mono font-semibold">
+                        {item.quantity} {unitLabel}
+                      </td>
                     )}
-                    <td className="border-r border-[#000000] p-2 text-right">{formatCurrency(item.rate || 0)}</td>
+                    <td className="border-r border-slate-300 p-2 text-right font-mono">
+                      {formatCurrency(item.rate || 0)}
+                    </td>
                     {!isStockJournal && !isPhysicalStock && (
-                      <td className="border-r border-[#000000] p-2 text-right">{item.discount !== undefined && item.discount > 0 ? `${item.discount}%` : '-'}</td>
+                      <td className="border-r border-slate-300 p-2 text-right font-mono text-slate-700">
+                        {item.discount !== undefined && item.discount > 0
+                          ? `${item.discount}%`
+                          : '-'}
+                      </td>
                     )}
                     {showPrintGstCol && (
-                      <td className="border-r border-[#000000] p-2 text-right font-mono">{item.gstRate !== undefined ? item.gstRate : (product?.gstRate ?? voucher.gstRate ?? 0)}%</td>
+                      <td className="border-r border-slate-300 p-2 text-right font-mono">
+                        {item.gstRate !== undefined
+                          ? item.gstRate
+                          : product?.gstRate ?? voucher.gstRate ?? 0}
+                        %
+                      </td>
                     )}
-                    <td className="p-2 text-right">{formatCurrency(item.amount)}</td>
+                    <td className="p-2 text-right font-bold font-mono text-slate-900">
+                      {formatCurrency(item.amount)}
+                    </td>
                   </tr>
                 );
               })}
 
-              {/* Manufacturing Journal Additional Charges */}
-              {voucher.type === 'Manufacturing Journal' && voucher.additionalCharges && voucher.additionalCharges.length > 0 && (
-                <>
-                  <tr className="border-t border-[#000000] bg-gray-100">
-                    <td className="border-r border-[#000000] p-1.5 font-bold px-2 uppercase text-xs" colSpan={printSeqQty ? 6 : 5}>
-                      Additional Costs
-                    </td>
-                    <td className="p-1.5 text-right font-bold text-xs">
-                      {formatCurrency(voucher.additionalCharges.reduce((s, c) => s + (c.amount || 0), 0))}
-                    </td>
-                  </tr>
-                  {voucher.additionalCharges.map((charge, idx) => (
-                    <tr key={`charge-${idx}`} className="border-b border-[#f3f4f6]">
-                      <td className="border-r border-[#000000] p-2 italic text-gray-700" colSpan={printSeqQty ? 6 : 5}>
-                        {ledgers.find(l => l.id === charge.ledgerId)?.name || 'Additional Charge'}
+              {isManufacturing &&
+                voucher.additionalCharges &&
+                voucher.additionalCharges.length > 0 && (
+                  <>
+                    <tr className="border-t border-[#0f2942] bg-slate-100">
+                      <td
+                        className="border-r border-slate-300 p-1.5 font-bold uppercase text-[9.5px]"
+                        colSpan={printSeqQty ? 7 : 6}
+                      >
+                        Additional Production Costs
                       </td>
-                      <td className="p-2 text-right text-gray-800">{formatCurrency(charge.amount || 0)}</td>
+                      <td className="p-1.5 text-right font-bold font-mono text-[10px]">
+                        {formatCurrency(
+                          voucher.additionalCharges.reduce(
+                            (s, c) => s + (c.amount || 0),
+                            0
+                          )
+                        )}
+                      </td>
                     </tr>
-                  ))}
-                </>
-              )}
+                    {voucher.additionalCharges.map((charge, idx) => (
+                      <tr key={`charge-${idx}`} className="border-b border-slate-200">
+                        <td
+                          className="border-r border-slate-300 p-2 italic text-slate-700"
+                          colSpan={printSeqQty ? 7 : 6}
+                        >
+                          {ledgers.find((l) => l.id === charge.ledgerId)?.name ||
+                            'Additional Charge'}
+                        </td>
+                        <td className="p-2 text-right font-mono text-slate-900">
+                          {formatCurrency(charge.amount || 0)}
+                        </td>
+                      </tr>
+                    ))}
+                  </>
+                )}
 
-              {/* Fill empty space */}
-              {[...Array(Math.max(0, 8 - (voucher.items?.length || 0)))].map((_, i) => (
-                <tr key={`empty-${i}`} className="h-8">
-                  <td className="border-r border-[#000000] p-2"></td>
+              {[...Array(fillerRowsCount)].map((_, i) => (
+                <tr key={`empty-${i}`} className="h-6 border-b border-slate-100">
+                  <td className="border-r border-slate-300 p-1.5" />
+                  <td className="border-r border-slate-300 p-1.5" />
                   {isStockJournal ? (
                     <>
-                      <td className="border-r border-[#000000] p-2"></td>
-                      <td className="border-r border-[#000000] p-2"></td>
+                      <td className="border-r border-slate-300 p-1.5" />
+                      <td className="border-r border-slate-300 p-1.5" />
                     </>
                   ) : (
-                    <td className="border-r border-[#000000] p-2"></td>
+                    <td className="border-r border-slate-300 p-1.5" />
                   )}
                   {isPhysicalStock ? (
                     <>
-                      <td className="border-r border-[#000000] p-2"></td>
-                      <td className="border-r border-[#000000] p-2"></td>
-                      <td className="border-r border-[#000000] p-2"></td>
+                      <td className="border-r border-slate-300 p-1.5" />
+                      <td className="border-r border-slate-300 p-1.5" />
+                      <td className="border-r border-slate-300 p-1.5" />
                     </>
                   ) : printSeqQty ? (
                     <>
-                      <td className="border-r border-[#000000] p-2"></td>
-                      <td className="border-r border-[#000000] p-2"></td>
+                      <td className="border-r border-slate-300 p-1.5" />
+                      <td className="border-r border-slate-300 p-1.5" />
                     </>
                   ) : (
-                    <td className="border-r border-[#000000] p-2"></td>
+                    <td className="border-r border-slate-300 p-1.5" />
                   )}
-                  <td className="border-r border-[#000000] p-2"></td>
-                  {!isStockJournal && !isPhysicalStock && <td className="border-r border-[#000000] p-2"></td>}
-                  {showPrintGstCol && <td className="border-r border-[#000000] p-2"></td>}
-                  <td className="p-2"></td>
+                  <td className="border-r border-slate-300 p-1.5" />
+                  {!isStockJournal && !isPhysicalStock && (
+                    <td className="border-r border-slate-300 p-1.5" />
+                  )}
+                  {showPrintGstCol && <td className="border-r border-slate-300 p-1.5" />}
+                  <td className="p-1.5" />
                 </tr>
               ))}
             </tbody>
           </table>
         ) : (
-          <div className="p-0 flex-1">
-            <table className="w-full text-sm border-collapse">
-              <thead>
-                <tr className="border-b border-[#000000] bg-[#f9fafb]">
-                  <th className="border-r border-[#000000] p-2 text-left">Particulars</th>
-                  <th className="p-2 text-right w-32">Amount</th>
+          <table className="w-full text-[10.5px] border-collapse tabular-nums">
+            <thead>
+              <tr className="border-b border-[#0f2942] bg-[#eef3f8] text-[#0f2942] uppercase text-[9.5px] font-extrabold tracking-wide">
+                <th className="border-r border-slate-300 p-2 text-center w-10">Sr.</th>
+                <th className="border-r border-slate-300 p-2 text-left">
+                  Particulars (Ledger &amp; Cost Centre Allocation)
+                </th>
+                <th className="border-r border-slate-300 p-2 text-right w-32">
+                  Debit ({currencySymbol})
+                </th>
+                <th className="p-2 text-right w-32">Credit ({currencySymbol})</th>
+              </tr>
+            </thead>
+            <tbody>
+              {accountingLines.map((row, idx) => (
+                <tr key={idx} className="border-b border-slate-200 align-top">
+                  <td className="border-r border-slate-300 p-2 text-center text-slate-600 font-mono">
+                    {idx + 1}
+                  </td>
+                  <td className="border-r border-slate-300 p-2">
+                    <div className="font-bold text-slate-900">
+                      {row.debit > 0 ? 'Dr. ' : 'Cr. '}
+                      {row.particulars}
+                    </div>
+                    {row.costCenters.length > 0 && (
+                      <div className="mt-1 pl-3 border-l border-slate-300 space-y-0.5 text-[9.5px] text-slate-700">
+                        {row.costCenters.map((cc, cIdx) => (
+                          <div key={cIdx} className="flex justify-between max-w-xs">
+                            <span>{cc.name}</span>
+                            <span className="font-mono font-semibold">
+                              {formatCurrency(cc.amount)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </td>
+                  <td className="border-r border-slate-300 p-2 text-right font-mono font-semibold text-slate-900">
+                    {row.debit > 0 ? formatCurrency(row.debit) : '-'}
+                  </td>
+                  <td className="p-2 text-right font-mono font-semibold text-slate-900">
+                    {row.credit > 0 ? formatCurrency(row.credit) : '-'}
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {voucher.items && voucher.items.length > 0 ? (
-                  voucher.items.map((item, index) => {
-                    const itemLedger = ledgers.find(l => l.id === item.ledgerId);
-                    return (
-                      <tr key={index} className="border-b border-[#f3f4f6] last:border-b-0">
-                        <td className="border-r border-[#000000] p-2">
-                          {item.type ? `${item.type}. ` : ''}{itemLedger?.name || 'Unknown Ledger'}
-                        </td>
-                        <td className="p-2 text-right">{formatCurrency(item.amount)}</td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <>
-                    {voucher.debitLedgerId && (
-                      <tr className="border-b border-[#f3f4f6]">
-                        <td className="border-r border-[#000000] p-2">Dr. {debitLedger?.name}</td>
-                        <td className="p-2 text-right">{formatCurrency(voucher.amount)}</td>
-                      </tr>
-                    )}
-                    {voucher.creditLedgerId && (
-                      <tr className="border-b border-[#f3f4f6]">
-                        <td className="border-r border-[#000000] p-2">Cr. {creditLedger?.name}</td>
-                        <td className="p-2 text-right">{formatCurrency(voucher.amount)}</td>
-                      </tr>
-                    )}
-                  </>
-                )}
-                {/* Fill empty space */}
-                {[...Array(Math.max(0, 8 - (voucher.items?.length || (voucher.debitLedgerId ? 1 : 0) + (voucher.creditLedgerId ? 1 : 0))))].map((_, i) => (
-                  <tr key={`empty-${i}`} className="h-8">
-                    <td className="border-r border-[#000000] p-2"></td>
-                    <td className="p-2"></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+              {[...Array(fillerRowsCount)].map((_, i) => (
+                <tr key={`empty-${i}`} className="h-6 border-b border-slate-100">
+                  <td className="border-r border-slate-300 p-1.5" />
+                  <td className="border-r border-slate-300 p-1.5" />
+                  <td className="border-r border-slate-300 p-1.5" />
+                  <td className="p-1.5" />
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-[#0f2942] bg-[#f8fafc] font-extrabold text-[#0f2942]">
+                <td className="border-r border-slate-300 p-2" colSpan={2}>
+                  Total
+                </td>
+                <td className="border-r border-slate-300 p-2 text-right font-mono">
+                  {formatCurrency(totalDr)}
+                </td>
+                <td className="p-2 text-right font-mono">{formatCurrency(totalCr)}</td>
+              </tr>
+            </tfoot>
+          </table>
         )}
 
-        {/* Totals */}
-        <div className="mt-auto border-t border-[#000000]">
-          <div className="flex justify-end border-b border-[#000000]">
-            <div className="w-1/2 border-l border-[#000000] p-2 space-y-1 text-xs">
-              <div className="flex justify-between">
-                <span>{voucher.mode === 'Double Entry' ? 'Total Amount:' : isStockJournal ? 'Total Transfer Value:' : isPhysicalStock ? 'Total Verified Value:' : 'Sub Total:'}</span>
-                <span>{formatCurrency(voucher.amount)}</span>
+        {/* ==================== TAX BREAKDOWN & TOTALS BLOCK ==================== */}
+        <div className="grid grid-cols-12 border-t border-[#0f2942]">
+          <div className="col-span-7 p-2.5 border-r border-[#0f2942] flex flex-col justify-between gap-2">
+            <div className="space-y-1.5">
+              <div>
+                <span className="block text-[9px] font-bold uppercase text-slate-500">
+                  Amount Chargeable (in words)
+                </span>
+                <p className="font-bold text-[#0f2942] text-[11px]">
+                  {amountToWords(
+                    voucher.totalAmount,
+                    currencySymbol,
+                    company?.currencyCode
+                  )}
+                </p>
               </div>
-              {!isStockJournal && !isPhysicalStock && !['Payment', 'Receipt', 'Contra'].includes(voucher.type) && voucher.mode !== 'Double Entry' && voucher.withTax !== false && (
+              {totalGstAmount > 0 && (
+                <div>
+                  <span className="block text-[9px] font-bold uppercase text-slate-500">
+                    Tax Amount (in words)
+                  </span>
+                  <p className="font-semibold text-slate-800 text-[10px]">
+                    {amountToWords(
+                      totalGstAmount,
+                      currencySymbol,
+                      company?.currencyCode
+                    )}
+                  </p>
+                </div>
+              )}
+              {voucher.narration && (
+                <div className="pt-1 border-t border-slate-200">
+                  <span className="text-[9px] font-bold uppercase text-slate-500">
+                    Narration / Remarks:{' '}
+                  </span>
+                  <span className="text-[10.5px] text-slate-800">{voucher.narration}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="col-span-5 p-2.5 space-y-1 text-[10.5px] tabular-nums bg-[#fafbfd]">
+            <div className="flex justify-between text-slate-700">
+              <span>
+                {voucher.mode === 'Double Entry'
+                  ? 'Total Ledger Value:'
+                  : isStockJournal
+                  ? 'Total Transfer Value:'
+                  : isPhysicalStock
+                  ? 'Total Verified Value:'
+                  : voucher.withTax !== false
+                  ? 'Taxable Value / Sub Total:'
+                  : 'Sub Total:'}
+              </span>
+              <span className="font-mono font-semibold text-slate-900">
+                {formatCurrency(voucher.amount)}
+              </span>
+            </div>
+
+            {!isStockJournal &&
+              !isPhysicalStock &&
+              !['Payment', 'Receipt', 'Contra'].includes(voucher.type) &&
+              voucher.mode !== 'Double Entry' &&
+              voucher.withTax !== false && (
                 <>
                   {(!voucher.taxType || voucher.taxType === 'GST') && (
                     <>
                       {printGstSlabs.length > 1 ? (
-                        printGstSlabs.map(slab => (
+                        printGstSlabs.map((slab) => (
                           <React.Fragment key={slab.rate}>
-                            {voucher.isInterState || (voucher.igst && voucher.igst > 0) ? (
-                              <div className="flex justify-between">
-                                <span>IGST ({slab.rate}% on {formatCurrency(slab.taxable)}):</span>
-                                <span>{formatCurrency(slab.igst)}</span>
+                            {voucher.isInterState ||
+                            (voucher.igst && voucher.igst > 0) ? (
+                              <div className="flex justify-between text-slate-700">
+                                <span>
+                                  IGST ({slab.rate}% on {formatCurrency(slab.taxable)}):
+                                </span>
+                                <span className="font-mono">{formatCurrency(slab.igst)}</span>
                               </div>
                             ) : (
                               <>
-                                <div className="flex justify-between">
-                                  <span>CGST ({slab.rate / 2}% on {formatCurrency(slab.taxable)}):</span>
-                                  <span>{formatCurrency(slab.cgst)}</span>
+                                <div className="flex justify-between text-slate-700">
+                                  <span>
+                                    CGST ({slab.rate / 2}% on {formatCurrency(slab.taxable)}):
+                                  </span>
+                                  <span className="font-mono">{formatCurrency(slab.cgst)}</span>
                                 </div>
-                                <div className="flex justify-between">
-                                  <span>SGST ({slab.rate / 2}% on {formatCurrency(slab.taxable)}):</span>
-                                  <span>{formatCurrency(slab.sgst)}</span>
+                                <div className="flex justify-between text-slate-700">
+                                  <span>
+                                    SGST ({slab.rate / 2}% on {formatCurrency(slab.taxable)}):
+                                  </span>
+                                  <span className="font-mono">{formatCurrency(slab.sgst)}</span>
                                 </div>
                               </>
                             )}
                           </React.Fragment>
                         ))
                       ) : voucher.igst && voucher.igst > 0 ? (
-                        <div className="flex justify-between">
+                        <div className="flex justify-between text-slate-700">
                           <span>IGST ({printGstSlabs[0]?.rate ?? voucher.gstRate}%):</span>
-                          <span>{formatCurrency(voucher.igst)}</span>
+                          <span className="font-mono">{formatCurrency(voucher.igst)}</span>
                         </div>
                       ) : (
                         <>
-                          <div className="flex justify-between">
-                            <span>CGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18)/2}%):</span>
-                            <span>{formatCurrency(voucher.cgst)}</span>
+                          <div className="flex justify-between text-slate-700">
+                            <span>
+                              CGST (
+                              {((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18) / 2}%):
+                            </span>
+                            <span className="font-mono">{formatCurrency(voucher.cgst || 0)}</span>
                           </div>
-                          <div className="flex justify-between">
-                            <span>SGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18)/2}%):</span>
-                            <span>{formatCurrency(voucher.sgst)}</span>
+                          <div className="flex justify-between text-slate-700">
+                            <span>
+                              SGST (
+                              {((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18) / 2}%):
+                            </span>
+                            <span className="font-mono">{formatCurrency(voucher.sgst || 0)}</span>
                           </div>
                         </>
                       )}
                     </>
                   )}
                   {voucher.taxType === 'VAT' && (
-                    <div className="flex justify-between">
+                    <div className="flex justify-between text-slate-700">
                       <span>VAT ({voucher.gstRate || 18}%):</span>
-                      <span>{formatCurrency((voucher as any).vatAmount || 0)}</span>
+                      <span className="font-mono">
+                        {formatCurrency((voucher as any).vatAmount || 0)}
+                      </span>
                     </div>
                   )}
                   {voucher.taxType === 'TDS' && (
-                    <div className="flex justify-between text-red-700 font-medium">
+                    <div className="flex justify-between text-rose-700 font-semibold">
                       <span>TDS Deduction (-{(voucher as any).gstRate || 18}%):</span>
-                      <span>-{formatCurrency((voucher as any).tdsAmount || 0)}</span>
+                      <span className="font-mono">
+                        -{formatCurrency((voucher as any).tdsAmount || 0)}
+                      </span>
                     </div>
                   )}
                   {voucher.taxType === 'Excise' && (
-                    <div className="flex justify-between">
+                    <div className="flex justify-between text-slate-700">
                       <span>Excise Duty ({voucher.gstRate || 18}%):</span>
-                      <span>{formatCurrency((voucher as any).exciseAmount || 0)}</span>
+                      <span className="font-mono">
+                        {formatCurrency((voucher as any).exciseAmount || 0)}
+                      </span>
                     </div>
                   )}
                   {voucher.taxType === 'Service Tax' && (
-                    <div className="flex justify-between">
+                    <div className="flex justify-between text-slate-700">
                       <span>Service Tax ({voucher.gstRate || 18}%):</span>
-                      <span>{formatCurrency((voucher as any).serviceTaxAmount || 0)}</span>
+                      <span className="font-mono">
+                        {formatCurrency((voucher as any).serviceTaxAmount || 0)}
+                      </span>
                     </div>
                   )}
                 </>
               )}
-              <div className="flex justify-between font-bold text-sm pt-1 border-t border-[#e5e7eb]">
-                <span>{voucher.mode === 'Double Entry' ? 'Grand Total:' : 'Total:'}</span>
-                <span>{formatCurrency(voucher.totalAmount)}</span>
-              </div>
+
+            <div className="flex justify-between items-center font-extrabold text-xs pt-1.5 mt-1 border-t-2 border-[#0f2942] text-[#0f2942]">
+              <span>GRAND TOTAL:</span>
+              <span className="font-mono text-sm">
+                {formatCurrency(voucher.totalAmount)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* ==================== HSN / SAC TAX SUMMARY TABLE (STATUTORY GST) ==================== */}
+        {hsnSummaryRows.length > 0 && totalGstAmount > 0 && (
+          <div className="border-t border-[#0f2942]">
+            <table className="w-full text-[9.5px] border-collapse tabular-nums">
+              <thead>
+                <tr className="bg-[#eef3f8] border-b border-slate-300 text-[#0f2942] font-bold">
+                  <th className="border-r border-slate-300 px-2 py-1 text-left">HSN / SAC</th>
+                  <th className="border-r border-slate-300 px-2 py-1 text-right">
+                    Taxable Value
+                  </th>
+                  {voucher.isInterState || (voucher.igst && voucher.igst > 0) ? (
+                    <>
+                      <th className="border-r border-slate-300 px-2 py-1 text-right">
+                        IGST Rate
+                      </th>
+                      <th className="border-r border-slate-300 px-2 py-1 text-right">
+                        IGST Amount
+                      </th>
+                    </>
+                  ) : (
+                    <>
+                      <th className="border-r border-slate-300 px-2 py-1 text-right">
+                        CGST Rate
+                      </th>
+                      <th className="border-r border-slate-300 px-2 py-1 text-right">
+                        CGST Amt
+                      </th>
+                      <th className="border-r border-slate-300 px-2 py-1 text-right">
+                        SGST Rate
+                      </th>
+                      <th className="border-r border-slate-300 px-2 py-1 text-right">
+                        SGST Amt
+                      </th>
+                    </>
+                  )}
+                  <th className="px-2 py-1 text-right">Total Tax Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hsnSummaryRows.map((row, idx) => {
+                  const rowTax =
+                    voucher.isInterState || (voucher.igst && voucher.igst > 0)
+                      ? row.igst
+                      : row.cgst + row.sgst;
+                  return (
+                    <tr key={idx} className="border-b border-slate-200 font-mono">
+                      <td className="border-r border-slate-300 px-2 py-1 text-left font-semibold">
+                        {row.hsn}
+                      </td>
+                      <td className="border-r border-slate-300 px-2 py-1 text-right">
+                        {formatCurrency(row.taxable)}
+                      </td>
+                      {voucher.isInterState || (voucher.igst && voucher.igst > 0) ? (
+                        <>
+                          <td className="border-r border-slate-300 px-2 py-1 text-right">
+                            {row.rate}%
+                          </td>
+                          <td className="border-r border-slate-300 px-2 py-1 text-right">
+                            {formatCurrency(row.igst)}
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="border-r border-slate-300 px-2 py-1 text-right">
+                            {row.rate / 2}%
+                          </td>
+                          <td className="border-r border-slate-300 px-2 py-1 text-right">
+                            {formatCurrency(row.cgst)}
+                          </td>
+                          <td className="border-r border-slate-300 px-2 py-1 text-right">
+                            {row.rate / 2}%
+                          </td>
+                          <td className="border-r border-slate-300 px-2 py-1 text-right">
+                            {formatCurrency(row.sgst)}
+                          </td>
+                        </>
+                      )}
+                      <td className="px-2 py-1 text-right font-bold">
+                        {formatCurrency(rowTax)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* ==================== BANK DETAILS, DECLARATION & SIGNATORIES ==================== */}
+        <div className="grid grid-cols-12 border-t border-[#0f2942]">
+          <div className="col-span-7 p-2.5 border-r border-[#0f2942] space-y-2 text-[9.5px] text-slate-700">
+            {['Sales', 'Sales Order', 'Credit Note'].includes(voucher.type) &&
+              companyBankLedger && (
+                <div className="bg-slate-50 border border-slate-300 p-2 rounded">
+                  <p className="font-extrabold uppercase tracking-wider text-[9px] text-[#0f2942] mb-0.5">
+                    Company&apos;s Bank Details (NEFT / RTGS / IMPS)
+                  </p>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+                    <span>
+                      <strong>A/c Holder:</strong> {company?.name || companyBankLedger.name}
+                    </span>
+                    {companyBankLedger.bankName && (
+                      <span>
+                        <strong>Bank:</strong> {companyBankLedger.bankName}
+                      </span>
+                    )}
+                    {companyBankLedger.bankAccountNumber && (
+                      <span className="font-mono">
+                        <strong className="font-sans">A/c No:</strong>{' '}
+                        {companyBankLedger.bankAccountNumber}
+                      </span>
+                    )}
+                    {companyBankLedger.bankIfscCode && (
+                      <span className="font-mono">
+                        <strong className="font-sans">IFSC:</strong>{' '}
+                        {companyBankLedger.bankIfscCode}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            <div>
+              <p className="font-bold uppercase text-[9px] text-[#0f2942]">Declaration</p>
+              <p className="text-[9.5px] leading-snug text-slate-600 mt-0.5">
+                {voucher.mode === 'Invoice' && !isStockJournal && !isPhysicalStock
+                  ? 'We declare that this invoice shows the actual price of the goods/services described and that all particulars are true and correct. Subject to local jurisdiction.'
+                  : 'Certified that the particulars given above are true, verified, and entered into the books of account.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="col-span-5 p-2.5 flex flex-col justify-between text-[10px]">
+            <div className="text-right">
+              <span className="font-bold text-[#0f2942]">
+                For {company?.name || 'Authorised Entity'}
+              </span>
+            </div>
+            <div className="mt-10 flex items-end justify-between pt-1">
+              <span className="text-[9.5px] text-slate-600 border-t border-slate-400 pt-1 px-2">
+                Receiver&apos;s Signature
+              </span>
+              <span className="text-[9.5px] font-bold text-[#0f2942] border-t border-[#0f2942] pt-1 px-2">
+                Authorised Signatory
+              </span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Footer */}
-      <div className="mt-6 text-sm grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-        <div className="space-y-2">
-          <p><span className="font-bold italic">Amount in words:</span> <span className="capitalize">Rupees {voucher.totalAmount.toLocaleString('en-IN')} only</span></p>
-          {voucher.narration && (
-            <p><span className="font-bold">Narration:</span> {voucher.narration}</p>
-          )}
-        </div>
-        {voucher.type === 'Sales' && companyBankLedger && (
-          <div className="border border-[#000000] p-2.5 text-xs bg-[#f9fafb]">
-            <p className="font-bold uppercase tracking-wider text-[10px] border-b border-gray-300 pb-1 mb-1">Company Bank Details (NEFT/RTGS/UPI)</p>
-            <p><span className="font-bold">A/c Name:</span> {company?.name || companyBankLedger.name}</p>
-            {companyBankLedger.bankName && <p><span className="font-bold">Bank:</span> {companyBankLedger.bankName}</p>}
-            {companyBankLedger.bankAccountNumber && <p className="font-mono"><span className="font-bold font-sans">A/c No:</span> {companyBankLedger.bankAccountNumber}</p>}
-            {companyBankLedger.bankIfscCode && <p className="font-mono"><span className="font-bold font-sans">IFSC:</span> {companyBankLedger.bankIfscCode}</p>}
-          </div>
-        )}
-      </div>
-
-      <div className="mt-12 flex justify-between">
-        <div className="text-center w-48">
-          <div className="border-t border-[#000000] pt-1">Receiver's Signature</div>
-        </div>
-        <div className="text-center w-48">
-          <div className="border-t border-[#000000] pt-1">Authorised Signatory</div>
-        </div>
+      {/* Footer Note */}
+      <div className="mt-1.5 flex justify-between text-[8.5px] text-slate-500">
+        <span>This is a computer-generated document.</span>
+        <span>
+          {company?.name || ''}
+          {company?.financialYear ? ` · FY ${company.financialYear}` : ''}
+        </span>
       </div>
     </div>
   );

@@ -78,6 +78,7 @@ import { calculateFinancialSummary, isNonPostingVoucher } from '../lib/voucherUt
 import { dataService } from '../services/dataService';
 import ProductSummaryModal from '../components/ProductSummaryModal';
 import VoucherPrint from '../components/VoucherPrint';
+import { triggerScopedPrint } from '../lib/printUtils';
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -1825,16 +1826,16 @@ export default function Dashboard() {
 
       {/* ==================== VOUCHER PRINT PREVIEW OVERLAY ==================== */}
       {selectedSummaryVoucher && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[95vh] flex flex-col my-4 overflow-hidden">
-            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] px-6 py-3.5 border-b border-white/15 flex items-center justify-between flex-shrink-0 text-white">
+        <div className="voucher-print-modal-backdrop fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="voucher-print-modal-card bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[95vh] flex flex-col my-4 overflow-hidden">
+            <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] px-6 py-3.5 border-b border-white/15 flex items-center justify-between flex-shrink-0 text-white no-print">
               <h3 className="font-bold text-amber-300 text-sm flex items-center gap-2">
                 <FileText className="text-amber-300" size={18} />
                 Voucher Summary &amp; Bill Invoice: {selectedSummaryVoucher.type} #{selectedSummaryVoucher.voucherNumber}
               </h3>
               <div className="flex items-center space-x-2 animate-fade-in">
                 <button
-                  onClick={() => window.print()}
+                  onClick={() => triggerScopedPrint('voucher')}
                   className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
                 >
                   <Printer size={13} /> Print
@@ -1848,8 +1849,8 @@ export default function Dashboard() {
                 </button>
               </div>
             </div>
-            <div className="p-6 overflow-y-auto bg-[#e8eef5] flex-1">
-              <div className="bg-white shadow-md border border-slate-200 rounded-xl p-3 max-w-3xl mx-auto">
+            <div className="voucher-print-modal-scroll p-6 overflow-y-auto bg-[#e8eef5] flex-1">
+              <div id="voucher-print-area" className="bg-white shadow-md border border-slate-200 rounded-xl p-3 max-w-3xl mx-auto">
                 <VoucherPrint 
                   voucher={selectedSummaryVoucher}
                   ledgers={ledgers}
@@ -1859,7 +1860,7 @@ export default function Dashboard() {
                 />
               </div>
             </div>
-            <div className="bg-[#0f2942] px-6 py-3 flex justify-end flex-shrink-0">
+            <div className="bg-[#0f2942] px-6 py-3 flex justify-end flex-shrink-0 no-print">
               <button
                 type="button"
                 onClick={() => setSelectedSummaryVoucher(null)}

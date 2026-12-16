@@ -15,6 +15,8 @@ import { useCompany } from '../contexts/CompanyContext';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { calculateLedgerBalances } from '../lib/voucherUtils';
 import PartyCardScannerModal from '../components/PartyCardScannerModal';
+import WhatsAppStatementModal from '../components/WhatsAppStatementModal';
+import { drawPdfLetterhead, applyPdfPageFooters, formatPdfBalance } from '../lib/printUtils';
 
 const cleanUndefined = (obj: any): any => {
   if (obj === null || obj === undefined) return undefined;
@@ -176,6 +178,8 @@ export default function Ledgers() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [importing, setImporting] = useState(false);
   const [isPartyScannerOpen, setIsPartyScannerOpen] = useState(false);
+  const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+  const [whatsAppTargetLedger, setWhatsAppTargetLedger] = useState<Ledger | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   
   const filteredLedgers = ledgers.filter(l => 
@@ -475,52 +479,50 @@ export default function Ledgers() {
   };
 
   const handlePrint = () => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) {
-      toast.error('Popup blocked. Please allow popups to print.');
-      return;
-    }
-    
-    printWindow.document.write('<html><body style="margin:0;display:flex;align-items:center;justify-content:center;height:100vh;font-family:sans-serif;background:#f3f4f6;"><div style="text-align:center;"><div style="border:4px solid #f3f3f3;border-top:4px solid #3498db;border-radius:50%;width:40px;height:40px;animation:spin 2s linear infinite;margin:0 auto 20px;"></div><div style="font-size:18px;color:#1f2937;font-weight:600;">Preparing Ledgers List for Printing...</div><style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style></div></body></html>');
-
     try {
-      const doc = new jsPDF();
-      
-      if (activeCompany) {
-        doc.setFontSize(18);
-        doc.text(activeCompany.name, 14, 15);
-        doc.setFontSize(10);
-        doc.text(`${activeCompany.state}, ${activeCompany.country} | FY: ${activeCompany.financialYear}`, 14, 22);
-        doc.setFontSize(14);
-        doc.text('List of Ledgers', 14, 32);
-      }
+      const doc = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+      const pdfCurr = activeCompany?.currencySymbol || '₹';
 
-      const head = [['Name', 'Group', 'Balance', 'GST Number', 'Phone']];
-      const body = filteredLedgers.map(l => [
+      const startY = drawPdfLetterhead(doc, {
+        company: activeCompany,
+        reportTitle: 'Chart of Accounts - Ledgers',
+        subtitle: `Total Ledgers: ${filteredLedgers.length}`,
+        periodText: `As on ${new Date().toISOString().split('T')[0]}`,
+      });
+
+      const head = [['Sr.', 'Ledger Name', 'Account Group', 'Closing Balance', 'GSTIN / Tax ID', 'Phone']];
+      const body = filteredLedgers.map((l, idx) => [
+        String(idx + 1),
         l.name,
         l.group,
-        formatBalance(ledgerBalances[l.id!] || 0),
+        formatPdfBalance(ledgerBalances[l.id!] || 0, pdfCurr),
         l.gstNumber || '-',
         l.phone || '-'
       ]);
 
       autoTable(doc, {
-        head: head,
-        body: body,
-        startY: 40,
+        head,
+        body,
+        startY,
+        margin: { left: 12, right: 12, bottom: 16 },
         theme: 'grid',
-        styles: { fontSize: 8 },
-        headStyles: { fillColor: [63, 81, 181] }
+        styles: { fontSize: 8, cellPadding: 2.2, textColor: [15, 23, 42], lineColor: [203, 213, 225], lineWidth: 0.2 },
+        headStyles: { fillColor: [15, 41, 66], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8 },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 10 },
+          3: { halign: 'right', fontStyle: 'bold', cellWidth: 36 },
+          4: { cellWidth: 32 },
+          5: { cellWidth: 26 },
+        },
       });
 
-      doc.autoPrint();
-      const pdfBlob = doc.output('blob');
-      const blobUrl = URL.createObjectURL(pdfBlob);
-      printWindow.location.href = blobUrl;
+      applyPdfPageFooters(doc, activeCompany?.name);
+      doc.save(`Ledgers_List_${new Date().toISOString().split('T')[0]}.pdf`);
+      toast.success('Ledgers PDF exported successfully');
     } catch (error) {
       console.error('Print failed:', error);
-      printWindow.close();
-      toast.error('Print failed. Please try again.');
+      toast.error('Export failed. Please try again.');
     }
   };
 
@@ -703,6 +705,14 @@ export default function Ledgers() {
                     </td>
                     <td className="py-2.5 px-4 text-slate-600 font-mono text-[11px]">{ledger.gstNumber || '-'}</td>
                     <td className="py-2.5 px-4 text-right space-x-1.5 text-xs whitespace-nowrap">
+                      <button 
+                        onClick={(e) => { e.stopPropagation(); setWhatsAppTargetLedger(ledger); setIsWhatsAppModalOpen(true); }} 
+                        className="px-2 py-1 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md font-bold cursor-pointer inline-flex items-center gap-1"
+                        title="Send WhatsApp Statement & PDF"
+                      >
+                        <MessageCircle size={11} />
+                        <span>WA</span>
+                      </button>
                       <button 
                         onClick={(e) => { e.stopPropagation(); navigate(`/reports?type=LEDGER&ledgerId=${ledger.id}`); }} 
                         className="px-2 py-1 text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer"
@@ -1105,6 +1115,15 @@ export default function Ledgers() {
           }}
         />
       )}
+      <WhatsAppStatementModal
+        isOpen={isWhatsAppModalOpen}
+        onClose={() => setIsWhatsAppModalOpen(false)}
+        ledger={whatsAppTargetLedger}
+        vouchers={vouchers}
+        ledgers={ledgers}
+        company={activeCompany}
+        dateRange={{ from: '2000-01-01', to: '2099-12-31' }}
+      />
     </div>
   );
 }
