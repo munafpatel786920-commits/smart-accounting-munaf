@@ -252,6 +252,14 @@ export interface BomItem {
   quantity: number;
 }
 
+export interface ProductBatch {
+  batchNumber: string;
+  manufacturingDate?: string;
+  expiryDate?: string;
+  quantity: number;
+  rate?: number;
+}
+
 export interface Product {
   id?: string;
   name: string;
@@ -262,6 +270,7 @@ export interface Product {
   unit: string;
   openingStock: number;
   openingValue?: number;
+  openingBatches?: ProductBatch[];
   stockQuantity: number;
   purchasePrice: number;
   salesPrice: number;

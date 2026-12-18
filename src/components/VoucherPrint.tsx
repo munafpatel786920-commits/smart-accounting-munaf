@@ -57,6 +57,9 @@ export default function VoucherPrint({
   const isManufacturing = voucher.type === 'Manufacturing Journal';
   const isOrderVoucher =
     voucher.type === 'Sales Order' || voucher.type === 'Purchase Order';
+  const hasBatchDetails = Boolean(
+    voucher.items?.some((i) => Boolean(i.batchNumber || i.manufacturingDate || i.expiryDate))
+  );
 
   const resolveGodownName = (id?: string) =>
     id ? godowns.find((g) => g.id === id)?.name || id : 'Main Location';
@@ -356,6 +359,13 @@ export default function VoucherPrint({
                     {formatCurrency(item.amount)}
                   </span>
                 </div>
+                {(item.batchNumber || item.manufacturingDate || item.expiryDate) && (
+                  <div className="text-[9px] text-gray-600 pl-2">
+                    {item.batchNumber ? `Batch: ${item.batchNumber}` : 'Batch'}
+                    {item.manufacturingDate && ` · Mfg: ${item.manufacturingDate}`}
+                    {item.expiryDate && ` · Exp: ${item.expiryDate}`}
+                  </div>
+                )}
                 {item.discount !== undefined && item.discount > 0 && (
                   <div className="text-[9px] text-emerald-700 font-bold pl-2">
                     - Discount {item.discount}% applied
@@ -897,6 +907,13 @@ export default function VoucherPrint({
                     HSN/SAC
                   </th>
                 )}
+                {hasBatchDetails && (
+                  <>
+                    <th className="border-r border-slate-300 p-2 text-left w-18">Batch No.</th>
+                    <th className="border-r border-slate-300 p-2 text-center w-20">Mfg Date</th>
+                    <th className="border-r border-slate-300 p-2 text-center w-20">Exp Date</th>
+                  </>
+                )}
                 {isPhysicalStock ? (
                   <>
                     <th className="border-r border-slate-300 p-2 text-right w-18">
@@ -952,9 +969,9 @@ export default function VoucherPrint({
                       <div className="font-bold text-slate-900">
                         {item.productName || product?.name || 'Item'}
                       </div>
-                      {item.batchNumber && (
+                      {(item.batchNumber || item.manufacturingDate || item.expiryDate) && !hasBatchDetails && (
                         <div className="text-[9.5px] text-slate-600 mt-0.5">
-                          Batch: {item.batchNumber}
+                          {item.batchNumber ? `Batch: ${item.batchNumber}` : 'Batch'}
                           {item.manufacturingDate && ` · Mfg: ${item.manufacturingDate}`}
                           {item.expiryDate && ` · Exp: ${item.expiryDate}`}
                         </div>
@@ -1004,6 +1021,19 @@ export default function VoucherPrint({
                       <td className="border-r border-slate-300 p-2 text-center font-mono text-slate-700">
                         {product?.hsnCode || '-'}
                       </td>
+                    )}
+                    {hasBatchDetails && (
+                      <>
+                        <td className="border-r border-slate-300 p-2 text-left font-mono text-[9.5px] font-semibold text-slate-800">
+                          {item.batchNumber || '-'}
+                        </td>
+                        <td className="border-r border-slate-300 p-2 text-center font-mono text-[9.5px] text-slate-700 whitespace-nowrap">
+                          {item.manufacturingDate || '-'}
+                        </td>
+                        <td className="border-r border-slate-300 p-2 text-center font-mono text-[9.5px] text-slate-700 whitespace-nowrap">
+                          {item.expiryDate || '-'}
+                        </td>
+                      </>
                     )}
                     {isPhysicalStock ? (
                       <>
@@ -1077,7 +1107,7 @@ export default function VoucherPrint({
                     <tr className="border-t border-[#0f2942] bg-slate-100">
                       <td
                         className="border-r border-slate-300 p-1.5 font-bold uppercase text-[9.5px]"
-                        colSpan={printSeqQty ? 7 : 6}
+                        colSpan={(printSeqQty ? 7 : 6) + (hasBatchDetails ? 3 : 0)}
                       >
                         Additional Production Costs
                       </td>
@@ -1094,7 +1124,7 @@ export default function VoucherPrint({
                       <tr key={`charge-${idx}`} className="border-b border-slate-200">
                         <td
                           className="border-r border-slate-300 p-2 italic text-slate-700"
-                          colSpan={printSeqQty ? 7 : 6}
+                          colSpan={(printSeqQty ? 7 : 6) + (hasBatchDetails ? 3 : 0)}
                         >
                           {ledgers.find((l) => l.id === charge.ledgerId)?.name ||
                             'Additional Charge'}
@@ -1118,6 +1148,13 @@ export default function VoucherPrint({
                     </>
                   ) : (
                     <td className="border-r border-slate-300 p-1.5" />
+                  )}
+                  {hasBatchDetails && (
+                    <>
+                      <td className="border-r border-slate-300 p-1.5" />
+                      <td className="border-r border-slate-300 p-1.5" />
+                      <td className="border-r border-slate-300 p-1.5" />
+                    </>
                   )}
                   {isPhysicalStock ? (
                     <>

@@ -134,30 +134,47 @@ async function generateWithFallback(params) {
     "gemini-4-hydrogen",
   ];
   const baseTimeoutMs = params.timeoutMs || 18000;
-  const attempts = params.attemptsPerModel || 3;
+  const attempts = params.attemptsPerModel || 2;
+  const totalBudgetMs = params.totalTimeoutMs || Math.max(baseTimeoutMs * 2 + 12000, 75000);
+  const deadline = Date.now() + totalBudgetMs;
   const timedOutModels = new Set();
   let lastErr;
   for (let attempt = 0; attempt < attempts; attempt++) {
     for (const model of candidateModels) {
-      const isGemini4 = /^gemini-4-/i.test(model);
-      if (attempt > 0 && isGemini4 && timedOutModels.has(model)) {
+      if (attempt > 0 && timedOutModels.has(model)) {
         continue;
       }
-      const perModelTimeout = isGemini4 ? Math.max(baseTimeoutMs, 28000) : Math.max(baseTimeoutMs, 15000);
+      const remainingBudget = deadline - Date.now();
+      if (remainingBudget < 5000) {
+        break;
+      }
+      const isGemini4 = /^gemini-4-/i.test(model);
+      const targetModelTimeout = isGemini4 ? Math.max(baseTimeoutMs, 28000) : Math.max(baseTimeoutMs, 15000);
+      const perModelTimeout = Math.min(targetModelTimeout, Math.max(5000, remainingBudget - 1000));
       const baseConfig = params.config ? { ...params.config } : {};
       if (isGemini4 && !baseConfig.thinkingConfig) {
         baseConfig.thinkingConfig = { thinkingLevel: "low" };
       }
+      const controller = new AbortController();
+      baseConfig.abortSignal = controller.signal;
+      let timerId;
       try {
         const response = await Promise.race([
           ai.models.generateContent({
             model,
             contents: params.contents,
-            config: Object.keys(baseConfig).length > 0 ? baseConfig : undefined,
+            config: baseConfig,
           }),
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Timeout after ${perModelTimeout}ms on ${model}`)), perModelTimeout)
-          ),
+          new Promise((_, reject) => {
+            timerId = setTimeout(() => {
+              try {
+                controller.abort();
+              } catch {
+                // ignore abort errors
+              }
+              reject(new Error(`Timeout after ${perModelTimeout}ms on ${model}`));
+            }, perModelTimeout);
+          }),
         ]);
         const extractedText =
           (typeof response?.text === "string" ? response.text : "") ||
@@ -172,7 +189,7 @@ async function generateWithFallback(params) {
       } catch (err) {
         lastErr = err;
         const mapped = mapGeminiError(err);
-        if (mapped.code === "UPSTREAM_TIMEOUT") {
+        if (mapped.code === "UPSTREAM_TIMEOUT" || err?.name === "AbortError") {
           timedOutModels.add(model);
         }
         console.log(`[AI fallback] ${model} round ${attempt + 1} (${mapped.code})`);
@@ -180,13 +197,27 @@ async function generateWithFallback(params) {
           throw err;
         }
         if (mapped.code === "SERVICE_UNAVAILABLE" || mapped.code === "RESOURCE_EXHAUSTED") {
-          await new Promise((r) => setTimeout(r, 400 + Math.floor(Math.random() * 350)));
+          const sleepMs = Math.min(400 + Math.floor(Math.random() * 350), Math.max(0, deadline - Date.now() - 5000));
+          if (sleepMs > 0) {
+            await new Promise((r) => setTimeout(r, sleepMs));
+          }
         }
+      } finally {
+        if (timerId) clearTimeout(timerId);
       }
     }
     if (attempt < attempts - 1) {
-      const backoffMs = 900 * Math.pow(2, attempt) + Math.floor(Math.random() * 400);
-      await new Promise((r) => setTimeout(r, backoffMs));
+      const remainingAfterRound = deadline - Date.now();
+      if (remainingAfterRound < 8000) {
+        break;
+      }
+      const backoffMs = Math.min(
+        700 * Math.pow(2, attempt) + Math.floor(Math.random() * 300),
+        Math.max(0, remainingAfterRound - 6000)
+      );
+      if (backoffMs > 0) {
+        await new Promise((r) => setTimeout(r, backoffMs));
+      }
     }
   }
   throw lastErr || new Error("No response returned from Gemini.");
@@ -290,7 +321,8 @@ Keep the response professional, concise, and formatted in clean Markdown with cl
         contents: prompt,
         models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
         attemptsPerModel: 2,
-        timeoutMs: 15000,
+        timeoutMs: 18000,
+        totalTimeoutMs: 45000,
       });
 
       res.json({ text: response.text });
@@ -328,6 +360,9 @@ Format the response as a JSON object: { "variations": ["...", "...", "..."] }`;
       const response = await generateWithFallback({
         contents: prompt,
         models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+        attemptsPerModel: 2,
+        timeoutMs: 15000,
+        totalTimeoutMs: 40000,
         config: {
           responseMimeType: "application/json",
         },
@@ -388,6 +423,9 @@ STRICT EXTRACTION RULES:
       const response = await generateWithFallback({
         contents: contentsPayload,
         models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+        attemptsPerModel: 2,
+        timeoutMs: 30000,
+        totalTimeoutMs: 80000,
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -540,6 +578,9 @@ STRICT EXTRACTION RULES:
       const response = await generateWithFallback({
         contents: [{ inlineData: { data: fileBase64, mimeType } }, { text: prompt }],
         models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+        attemptsPerModel: 2,
+        timeoutMs: 30000,
+        totalTimeoutMs: 80000,
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -715,6 +756,9 @@ STRICT EXTRACTION RULES:
       const response = await generateWithFallback({
         contents: [{ inlineData: { data: fileBase64, mimeType } }, { text: prompt }],
         models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+        attemptsPerModel: 2,
+        timeoutMs: 25000,
+        totalTimeoutMs: 70000,
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -852,6 +896,9 @@ STRICT EXTRACTION RULES:
       const response = await generateWithFallback({
         contents: contentsPayload,
         models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+        attemptsPerModel: 2,
+        timeoutMs: 30000,
+        totalTimeoutMs: 80000,
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -986,18 +1033,24 @@ STRICT EXTRACTION RULES:
         resolvedText = `Analyze the attached file "${attachment.fileName || "document"}" and prepare the matching voucher, ledger, stock item, or summary answer.`;
       }
 
+      const reqStartedAt = Date.now();
       const ledgersSummary = Array.isArray(ctx.ledgers)
-        ? ctx.ledgers.slice(0, 120).map((l) => `${l.name} (${l.group}, Bal:${l.balanceLabel || l.balance})`).join("; ")
+        ? ctx.ledgers.slice(0, 100).map((l) => `${l.name} (${l.group}, Bal:${l.balanceLabel || l.balance})`).join("; ")
         : "";
       const productsSummary = Array.isArray(ctx.products)
         ? ctx.products
-            .slice(0, 120)
-            .map((p) => `${p.name} (Stock:${p.stockQty} ${p.unit}, Buy:${p.purchasePrice}, Sell:${p.salesPrice}, GST:${p.gstRate}%)`)
+            .slice(0, 100)
+            .map((p) => {
+              const batchText = Array.isArray(p.batches) && p.batches.length > 0
+                ? ` | Batches:[${p.batches.map((b) => `${b.batchNumber}:${b.qty}${b.manufacturingDate ? ` Mfg:${b.manufacturingDate}` : ""}${b.expiryDate ? ` Exp:${b.expiryDate}` : ""}`).join(", ")}]`
+                : "";
+              return `${p.name} (Stock:${p.stockQty} ${p.unit}, Buy:${p.purchasePrice}, Sell:${p.salesPrice}, GST:${p.gstRate}%${batchText})`;
+            })
             .join("; ")
         : "";
       const recentVouchersSummary = Array.isArray(ctx.recentVouchers)
         ? ctx.recentVouchers
-            .slice(0, 60)
+            .slice(0, 40)
             .map((v) => `[id:${v.id}] #${v.voucherNumber} ${v.type} ${v.date} ${v.partyName} Amt:${v.totalAmount}`)
             .join("; ")
         : "";
@@ -1021,9 +1074,19 @@ STRICT EXTRACTION RULES:
               .join("\n")
           : "";
 
+      const existingCompaniesSummary = Array.isArray(ctx.existingCompanies) && ctx.existingCompanies.length > 0
+        ? ctx.existingCompanies.slice(0, 50).join(", ")
+        : ctx.companyName || "None yet";
+
+      const existingBudgetsSummary = Array.isArray(ctx.existingBudgets) && ctx.existingBudgets.length > 0
+        ? ctx.existingBudgets.slice(0, 50).join(", ")
+        : "None yet";
+
       const systemPrompt = `You are the built-in Multilingual Smart Accounting Assistant for this business ERP software.
 Today's Date: ${ctx.todayDate || new Date().toISOString().split("T")[0]}
-Company: "${ctx.companyName || "Company"}" | State: ${ctx.companyState || "India"} | Currency: ${ctx.currencySymbol || "₹"} | Default GST%: ${ctx.defaultTaxRate ?? 18}
+Active Company: "${ctx.companyName || "Company"}" | State: ${ctx.companyState || "India"} | Financial Year: ${ctx.financialYear || "2025-26"} | Currency: ${ctx.currencySymbol || "₹"} | Default GST%: ${ctx.defaultTaxRate ?? 18}
+Existing Companies: ${existingCompaniesSummary}
+Existing Budgets: ${existingBudgetsSummary}
 Financial Totals: ${JSON.stringify(ctx.totals || {})}
 
 EXISTING LEDGERS (with live balances):
@@ -1054,7 +1117,7 @@ STRICT INSTRUCTIONS:
      - For Sales / Purchase / Sales Order / Purchase Order / Receipt Note / Delivery Note / Rejection In / Rejection Out / Credit Note / Debit Note (Invoice mode):
        ALWAYS fill ALL of these fields: "voucherType" ("Sales" | "Purchase" | "Sales Order" | "Purchase Order" | "Receipt Note" | "Delivery Note" | "Rejection In" | "Rejection Out" | "Credit Note" | "Debit Note"), "date" (YYYY-MM-DD), "orderNumber" (optional PO/SO/RN/DN tracking number), "referenceOrderNo" (optional linked PO/RN/SO/DN number), "skipStockUpdate" (boolean — true ONLY when Purchase/Sales fulfills a Receipt Note / Delivery Note so stock isn't double-counted), "partyName" (exact customer/supplier name, matching EXISTING LEDGERS if similar), "partyGroup" ("Sundry Debtors" for Sales/Sales Order/Delivery Note/Credit Note/Rejection In, "Sundry Creditors" for Purchase/Purchase Order/Receipt Note/Debit Note/Rejection Out), "withTax" (boolean — true if GST/tax mentioned or applicable, false if without tax/cash/no-gst specified), "gstRate" (number e.g. 5, 12, 18, 28, or 0), "isInterState" (boolean, true if IGST mentioned), "items" (NON-EMPTY array of line items), "amount" (taxable subtotal or total), and "narration".
         Use "Sales Order" for booking an order from a customer ("sales order", "SO"), "Delivery Note" for dispatching goods against a Sales Order ("delivery note", "DN", "challan"), "Purchase Order" for placing an order to a vendor ("purchase order", "PO"), and "Receipt Note" for receiving goods against a Purchase Order ("receipt note", "RN", "GRN").
-        CRITICAL RULE FOR STOCK ITEMS & MULTI-GST & RATE-WISE LEDGERS: You MUST populate "items" with EVERY product/service mentioned by the user! Each item MUST have: { productName (ALWAYS match the exact name from EXISTING STOCK ITEMS if the user says a short/partial name, e.g. user says "Cement" and stock has "Cement Bag" -> use "Cement Bag"), quantity (number, default 1), rate (unit price BEFORE tax; if item has no rate mentioned, use purchasePrice/salesPrice from EXISTING STOCK ITEMS or derive from total), unit (e.g. "Bag", "Pcs", "Kg"), gstRate (item's specific GST% such as 0, 5, 12, 18, 28 — ALWAYS keep per-item GST% distinct when items have different GST rates or use the product's GST% from EXISTING STOCK ITEMS), discountPercent (0 if none) }. If a user gives a Multi-GST bill (e.g. Item A at 5% and Item B at 18%) OR asks for separate rate-wise ledgers (e.g. "Sales 18%, Sales 12%" / "Purchase 18%, Purchase 12%"), set "withTax": true, "useRateWiseLedgers": true, and put each item's exact "gstRate" inside "items" (the app will automatically map/create "Sales 18%", "Sales 12%", "Purchase 18%", etc. per item)! NEVER omit "items" for Sales/Purchase/Orders/Notes! Only if the user gave ONLY a lump-sum amount with zero product name (e.g. "Sales 5000 Ramesh ko"), create 1 item with productName matching their description/narration (not generic "Sales Item" unless truly unspecified), quantity=1, rate=amount.
+         CRITICAL RULE FOR STOCK ITEMS, BATCH-WISE DETAILS & MULTI-GST: You MUST populate "items" with EVERY product/service mentioned by the user! Each item MUST have: { productName (ALWAYS match the exact name from EXISTING STOCK ITEMS if the user says a short/partial name, e.g. user says "Cement" and stock has "Cement Bag" -> use "Cement Bag"), quantity (number, default 1), rate (unit price BEFORE tax; if item has no rate mentioned, use purchasePrice/salesPrice from EXISTING STOCK ITEMS or derive from total), unit (e.g. "Bag", "Pcs", "Kg"), gstRate (item's specific GST% such as 0, 5, 12, 18, 28 — ALWAYS keep per-item GST% distinct when items have different GST rates or use the product's GST% from EXISTING STOCK ITEMS), discountPercent (0 if none, or e.g. 10 if 10% discount given), batchNumber (exact batch code like "Cr 1", "Br 1", or e.g. "Batch-1" if Mfg/Exp given without code), manufacturingDate ("YYYY-MM-DD" if given), expiryDate ("YYYY-MM-DD" — calculate exact date when duration like "2years", "1 Year", "1year 6 months" is given relative to manufacturingDate) }. If Batch No, Mfg Date, or Expiry Date are provided in the prompt/file or if multiple batches exist for an item, ALWAYS include them on EVERY line item (split an item into multiple rows in "items" when fulfilling from multiple batches; if honoring expiry dates, skip batches already expired before voucher date). If a user gives a Multi-GST bill (e.g. Item A at 5% and Item B at 18%) OR asks for separate rate-wise ledgers (e.g. "Sales 18%, Sales 12%" / "Purchase 18%, Purchase 12%"), set "withTax": true, "useRateWiseLedgers": true, and put each item's exact "gstRate" inside "items" (the app will automatically map/create "Sales 18%", "Sales 12%", "Purchase 18%", etc. per item)! NEVER omit "items" for Sales/Purchase/Orders/Notes! Only if the user gave ONLY a lump-sum amount with zero product name (e.g. "Sales 5000 Ramesh ko"), create 1 item with productName matching their description/narration (not generic "Sales Item" unless truly unspecified), quantity=1, rate=amount.
      - For Payment / Receipt / Contra (Normal mode): ALWAYS fill ALL of these fields: "voucherType" ("Payment" | "Receipt" | "Contra"), "date" (YYYY-MM-DD, default todayDate), positive numeric "amount" (> 0), "accountName" ("Cash" or matching Bank ledger name), "counterpartyName" (exact expense/income/party name), "counterpartyGroup" ("Indirect Expenses", "Direct Expenses", "Indirect Incomes", "Sundry Creditors", "Sundry Debtors", "Cash-in-Hand", or "Bank Accounts"), and "narration", and leave "items" empty.
        CRITICAL RULE FOR LEDGER NAMING: NEVER substitute "Miscellaneous Expenses" / "Misc Exp" when the user mentions a specific expense, income, or party name! For example, "salary payment kiya 5000" MUST set counterpartyName="Salary", counterpartyGroup="Indirect Expenses", accountName="Cash", amount=5000, voucherType="Payment" — EVEN IF "Salary" is not in EXISTING LEDGERS yet (the app auto-creates it). Same for "Rent", "Electricity Bill", "Fuel & Conveyance", "Tea & Refreshment", "Wages", "Commission", or a party name like "Ramesh Traders". Only use "Miscellaneous Expenses" if the user gives no purpose/party at all.
        If the user did not specify any amount for Payment/Receipt/Contra, use actionType="ANSWER" to politely ask for the amount instead of setting amount=0. Note: In Contra, if withdrawing cash from bank, accountName="Cash" and counterpartyName=<Bank Name>; if depositing cash into bank, accountName=<Bank Name> and counterpartyName="Cash".
@@ -1066,6 +1129,8 @@ STRICT INSTRUCTIONS:
    - "CREATE_PRODUCT": User wants to add a new stock item. Fill "productDraft": { productName, stockGroup, unit, hsnCode, openingStock, purchasePrice, salesPrice, gstRate }.
    - "CREATE_GODOWN": User wants to create/add a new godown, warehouse, depot, or storage location (e.g., "naya godown Surat banao", "Mumbai godown create karo", "add warehouse Thane"). ALWAYS use actionType="CREATE_GODOWN" (NOT NAVIGATE) and fill "godownDraft": { godownName, alias, parentGodown (default "Primary"), address }. (Do NOT use CREATE_GODOWN when transferring stock between godowns; use CREATE_VOUCHER with voucherType="Stock Journal" instead.)
    - "CREATE_COST_CENTER": User wants to create/add a new cost center, branch, or department WITHOUT recording a voucher/payment/receipt (e.g. "Marketing cost center banao", "Site A cost center under Projects create karo", "add cost center Head Office"). Use actionType="CREATE_COST_CENTER" (NOT NAVIGATE) and fill "costCenterDraft": { costCenterName, categoryName (optional, e.g. "Projects", "Departments") }. (If the user is recording a Payment, Receipt, Sales, Purchase, or Journal WITH a cost center allocation, use actionType="CREATE_VOUCHER" instead!)
+   - "CREATE_COMPANY": User wants to create/add/start a new company, firm, or business (e.g., "naya company create karo", "Shree Traders naam ki new company banao", "create company ABC Enterprises Gujarat GSTIN 24..."). ALWAYS use actionType="CREATE_COMPANY" (NOT NAVIGATE and NOT CREATE_LEDGER) and fill "companyDraft": { companyName (exact new company/firm name; if user didn't give a name yet such as just "naya company create karo", set companyName="" and ask them in reply to enter the company name in the card), country (default "India"), state (default "Gujarat" or state mentioned / inferred from GSTIN first 2 digits), financialYear (e.g. "2025-26" or "2026-27"), gstNumber (15-char uppercase if given), phone, email, address, defaultTaxRate (number, default 18), enableGst (boolean, default true), enableGodowns (boolean, default true), enableBatches (boolean, default true), enableCostCenters (boolean, default true), switchToCompany (boolean, default true) }. If user asks to create a new company AND also create ledgers/items/vouchers/budgets inside it, use "BATCH_ACTIONS" with "CREATE_COMPANY" FIRST in "batchActions"!
+   - "CREATE_BUDGET": User wants to create/set/add a Budget (e.g., "budget bana do", "Marketing Budget 50000 banao", "Annual Budget FY 2026-27: Indirect Expenses 200000, Salary 100000", "Rent 50000 aur Electricity 15000 ka budget set karo", OR a Budget table screenshot). ALWAYS use actionType="CREATE_BUDGET" (NOT NAVIGATE) and fill "budgetDraft": { budgetName (if user did not specify any budget name and only said "budget bana do", set budgetName="" so the editable card opens for them; if allocations are given without a name, give a clear descriptive name like "Operating Budget" or "Monthly Expense Budget"), periodFrom ("YYYY-MM-DD", default FY start e.g. 2026-04-01 or today's FY), periodTo ("YYYY-MM-DD", default FY end e.g. 2027-03-31), notes (optional string), groupAllocations ([{ targetName (exact Tally group name like "Indirect Expenses", "Direct Expenses", "Purchase Accounts", "Sales Accounts", "Indirect Incomes", "Direct Incomes"), type ("On Nett Transactions" | "Closing Balance", default "On Nett Transactions"), amount (number >= 0) }]), ledgerAllocations ([{ targetName (match EXISTING LEDGERS or exact ledger name e.g. "Salary", "Rent", "Freight", "Discount"), type ("On Nett Transactions" | "Closing Balance", default "On Nett Transactions"), amount (number >= 0) }]), costCenterAllocations ([{ targetName (match EXISTING COST CENTERS or exact cost center name), type ("On Nett Transactions" | "Closing Balance", default "On Nett Transactions"), amount (number >= 0) }]) }. Put Ledger targets into ledgerAllocations, Tally Group targets into groupAllocations, and Cost Center targets into costCenterAllocations.
    - "DELETE_VOUCHER": User explicitly instructs to delete/remove a specific existing voucher. Match it from RECENT VOUCHERS and fill "deleteTarget": { voucherId, voucherNumber, voucherType, partyName, date, totalAmount }. If no matching voucher is found, return actionType="ANSWER" explaining cleanly which recent vouchers exist.
 3. NEVER guess or hide numbers when the user asks about GST liability, tax payable, output GST, input GST, or net GST payable to the government ("government ko gst kitna pay karna hai", "output gst kitna hai", etc.). Calculate it accurately from the live vouchers and financial data provided in context:
    - Output GST = Total GST (CGST + SGST + IGST) collected on Sales / Credit Notes.
@@ -1080,9 +1145,10 @@ STRICT INSTRUCTIONS:
      * Multiple stock items from a price list / Excel / CSV ("sabhi items add karo", "stock sheet import karo")
      * Multiple bank transactions from a bank statement ("bank statement ki saari entries daal do")
      * Multiple invoices, bills, expenses, parties/ledgers, godowns, or cost centers ("is file me jitne bhi ledgers/vouchers hain bana do")
-     * Tally/ERP Practice Papers or Tabular Order Processing Sheets (with columns like "Item Name | Open Qty | Rate | Amount | Purch. Party / Sales Party | Purchase Order / Sales Order | Receipt Note / Delivery Qty | Purchase / Sales Qty | Pay / Receipt"):
-       - First create each Stock Item via "CREATE_PRODUCT" (include "stockGroup" from "Group:", "unit" from "Unit:", "openingStock" from "Open Qty", "purchasePrice" & "salesPrice" from "Rate", and "gstRate": 0 unless tax is specified; no separate CREATE_LEDGER needed unless asked because vouchers auto-create party ledgers).
-       - Then for EVERY row of the requested section (Purchase Order Processing and/or Sales Order Processing), create ALL non-zero voucher stages in strict chronological order:
+     * Tally/ERP Practice Papers or Tabular Order Processing / Batch-Wise Sheets (with columns like "Item Name | Open Qty | Rate | Amount | Purch. Party / Sales Party | Purchase Order / Sales Order | Receipt Note / Delivery Qty | Purchase / Sales Qty | Pay / Receipt" OR "Item Name | Total Qty | Batch No | Mfg Date | Expiry Date | Qty | Rate"):
+       - First create each Stock Item via "CREATE_PRODUCT" (include "stockGroup" from "Group:", "unit" from "Unit:", "openingStock" from "Open Qty" / "Total Qty", "purchasePrice" & "salesPrice" from "Rate", "gstRate": 0 unless tax is specified, AND whenever the sheet has per-batch opening rows, populate "openingBatches": [{ "batchNumber": "Cr 1", "manufacturingDate": "YYYY-MM-DD", "expiryDate": "YYYY-MM-DD", "quantity": 500, "rate": 5.00 }, ...] converted cleanly to YYYY-MM-DD dates using the current/company year; no separate party CREATE_LEDGER needed unless asked because vouchers auto-create party ledgers).
+       - For Batch-Wise Practice Sheets (e.g. "1st May: Purchase All Items 200 Qty Each Manufactured on 1st Oct. and Expiry date 1 Year", "1st Aug: Sales All Items 450 Qty each @ 20 Per STP from available batches and give 10% discount"): create any requested ledgers (e.g. "Discount" under "Sales Accounts" if listed), and create Purchase / Sales vouchers with EVERY item row carrying "batchNumber", "manufacturingDate" (YYYY-MM-DD), "expiryDate" (YYYY-MM-DD computed from Mfg Date + expiry duration), and "discountPercent"! If a Sales item qty draws from multiple batches, add separate item rows in "items" per batch used (skipping expired batches when honoring expiry dates is requested)!
+       - Then for EVERY row of an Order Processing sheet (Purchase Order Processing and/or Sales Order Processing), create ALL non-zero voucher stages in strict chronological order:
          1) Purchase Order (if Purchase Order qty > 0): "voucherType": "Purchase Order", "orderNumber": "PO-1", "partyGroup": "Sundry Creditors", "withTax": false. (Or "Sales Order" with "SO-1", "Sundry Debtors".)
          2) Receipt Note (CRITICAL — NEVER SKIP when Receipt Note column has qty > 0!): "voucherType": "Receipt Note", "orderNumber": "RN-1", "referenceOrderNo": "PO-1", "partyGroup": "Sundry Creditors", "withTax": false, "items" with the Receipt Note qty. (Or "Delivery Note" with "DN-1", "referenceOrderNo": "SO-1", "Sundry Debtors" when Delivery Qty > 0.)
          3) Purchase (if Purchase qty > 0): "voucherType": "Purchase", "referenceOrderNo": "RN-1" (or "PO-1" if no RN), "skipStockUpdate": true (ONLY when a Receipt Note was created above so stock isn't double-counted!), "partyGroup": "Sundry Creditors", "withTax": false, "items" with Purchase qty. (Or "Sales" against "DN-1" with "skipStockUpdate": true. Note: if the Sales table has NO separate Sales Rate column and no selling margin was given, use the item Cost/Purchase Rate and mention in "reply" that Sales used the Purchase Rate so Gross Profit will be 0 unless selling rates are edited.)
@@ -1092,11 +1158,12 @@ STRICT INSTRUCTIONS:
 
 STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching these keys):
 {
-  "actionType": "ANSWER" | "NAVIGATE" | "OPEN_SCANNER" | "CREATE_VOUCHER" | "CREATE_LEDGER" | "CREATE_PRODUCT" | "CREATE_GODOWN" | "CREATE_COST_CENTER" | "BATCH_ACTIONS" | "DELETE_VOUCHER",
+  "actionType": "ANSWER" | "NAVIGATE" | "OPEN_SCANNER" | "CREATE_COMPANY" | "CREATE_BUDGET" | "CREATE_VOUCHER" | "CREATE_LEDGER" | "CREATE_PRODUCT" | "CREATE_GODOWN" | "CREATE_COST_CENTER" | "BATCH_ACTIONS" | "DELETE_VOUCHER",
   "autoExecute": boolean,
   "reply": "Clear response in user's language",
   "navigationTarget": { "route": string, "label": string, "voucherType": string, "viewMode": "entry"|"list" } | null,
   "scannerType": "BILL_SCANNER" | "BANK_SCANNER" | "INVENTORY_SCANNER" | "PARTY_SCANNER" | null,
+  "companyDraft": { "companyName": string, "country": string, "state": string, "financialYear": string, "gstNumber": string, "phone": string, "email": string, "address": string, "defaultTaxRate": number, "enableGst": boolean, "enableGodowns": boolean, "enableBatches": boolean, "enableCostCenters": boolean, "switchToCompany": boolean } | null,
   "voucherDraft": {
     "voucherType": "Sales"|"Purchase"|"Sales Order"|"Purchase Order"|"Receipt Note"|"Delivery Note"|"Rejection In"|"Rejection Out"|"Payment"|"Receipt"|"Contra"|"Journal"|"Credit Note"|"Debit Note"|"Stock Journal",
     "date": "YYYY-MM-DD",
@@ -1116,15 +1183,16 @@ STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching the
     "gstRate": number,
     "useRateWiseLedgers": boolean,
     "narration": string,
-    "items": [{ "productName": string, "quantity": number, "rate": number, "unit": string, "gstRate": number, "discountPercent": number }],
+    "items": [{ "productName": string, "quantity": number, "rate": number, "unit": string, "gstRate": number, "discountPercent": number, "batchNumber": string, "manufacturingDate": "YYYY-MM-DD", "expiryDate": "YYYY-MM-DD" }],
     "costCenterAllocations": [{ "costCenterName": string, "categoryName": string, "amount": number }],
     "journalLines": [{ "ledgerName": string, "side": "Dr"|"Cr", "amount": number, "group": string, "costCenterAllocations": [{ "costCenterName": string, "amount": number }] }]
   } | null,
   "ledgerDraft": { "ledgerName": string, "ledgerGroup": string, "openingBalance": number, "balanceType": "Dr"|"Cr", "gstNumber": string, "phone": string, "state": string } | null,
-  "productDraft": { "productName": string, "stockGroup": string, "unit": string, "hsnCode": string, "openingStock": number, "purchasePrice": number, "salesPrice": number, "gstRate": number } | null,
+  "productDraft": { "productName": string, "stockGroup": string, "unit": string, "hsnCode": string, "openingStock": number, "openingBatches": [{ "batchNumber": string, "manufacturingDate": "YYYY-MM-DD", "expiryDate": "YYYY-MM-DD", "quantity": number, "rate": number }], "purchasePrice": number, "salesPrice": number, "gstRate": number } | null,
   "godownDraft": { "godownName": string, "alias": string, "parentGodown": string, "address": string } | null,
   "costCenterDraft": { "costCenterName": string, "categoryName": string } | null,
-  "batchActions": [{ "actionType": "CREATE_PRODUCT"|"CREATE_LEDGER"|"CREATE_GODOWN"|"CREATE_COST_CENTER"|"CREATE_VOUCHER", "summary": string, "productDraft": ..., "ledgerDraft": ..., "godownDraft": ..., "costCenterDraft": ..., "voucherDraft": ... }] | null,
+  "budgetDraft": { "budgetName": string, "periodFrom": "YYYY-MM-DD", "periodTo": "YYYY-MM-DD", "notes": string, "groupAllocations": [{ "targetName": string, "type": "On Nett Transactions"|"Closing Balance", "amount": number }], "ledgerAllocations": [{ "targetName": string, "type": "On Nett Transactions"|"Closing Balance", "amount": number }], "costCenterAllocations": [{ "targetName": string, "type": "On Nett Transactions"|"Closing Balance", "amount": number }] } | null,
+  "batchActions": [{ "actionType": "CREATE_COMPANY"|"CREATE_BUDGET"|"CREATE_PRODUCT"|"CREATE_LEDGER"|"CREATE_GODOWN"|"CREATE_COST_CENTER"|"CREATE_VOUCHER", "summary": string, "companyDraft": ..., "budgetDraft": ..., "productDraft": ..., "ledgerDraft": ..., "godownDraft": ..., "costCenterDraft": ..., "voucherDraft": ... }] | null,
   "deleteTarget": { "voucherId": string, "voucherNumber": string, "voucherType": string, "partyName": string, "date": string, "totalAmount": number } | null
 }`;
 
@@ -1147,8 +1215,9 @@ STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching the
       const response = await generateWithFallback({
         contents: assistantContents,
         models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
-        attemptsPerModel: hasFileAttachment ? 2 : 3,
-        timeoutMs: hasFileAttachment ? 60000 : 20000,
+        attemptsPerModel: 2,
+        timeoutMs: hasFileAttachment ? 55000 : 25000,
+        totalTimeoutMs: hasFileAttachment ? 130000 : 75000,
         config: {
           systemInstruction: systemPrompt,
           responseMimeType: "application/json",
@@ -1163,10 +1232,156 @@ STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching the
 
       const parsed = parseJsonSafe(rawText);
       let actionType = String(parsed?.actionType || "ANSWER");
+      let companyDraft = parsed?.companyDraft || null;
+      let budgetDraft = parsed?.budgetDraft || null;
       let voucherDraft = parsed?.voucherDraft || null;
       let godownDraft = parsed?.godownDraft || null;
       let costCenterDraft = parsed?.costCenterDraft || null;
       let batchActions = Array.isArray(parsed?.batchActions) ? parsed.batchActions : null;
+
+      const normalizeCompanyDraft = (rawDraft) => {
+        const d = rawDraft || {};
+        const gstNumber = String(d.gstNumber || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 15);
+        let state = String(d.state || "").trim();
+        if (!state && gstNumber.length >= 2 && GST_STATE_CODES[gstNumber.slice(0, 2)]) {
+          state = GST_STATE_CODES[gstNumber.slice(0, 2)];
+        }
+        const todayStr = String(ctx.todayDate || new Date().toISOString().split("T")[0]);
+        const yrNum = Number(todayStr.slice(0, 4)) || new Date().getFullYear();
+        const moNum = Number(todayStr.slice(5, 7)) || (new Date().getMonth() + 1);
+        const fyStart = moNum >= 4 ? yrNum : yrNum - 1;
+        const defaultFy = `${fyStart}-${String((fyStart + 1) % 100).padStart(2, "0")}`;
+        return {
+          companyName: String(d.companyName || d.name || "").trim(),
+          country: String(d.country || "India").trim() || "India",
+          state: state || "Gujarat",
+          financialYear: String(d.financialYear || defaultFy).trim() || defaultFy,
+          gstNumber,
+          phone: String(d.phone || "").trim(),
+          email: String(d.email || "").trim(),
+          address: String(d.address || "").trim(),
+          defaultTaxRate: d.defaultTaxRate !== undefined && d.defaultTaxRate !== null ? Math.max(0, Number(d.defaultTaxRate) || 0) : 18,
+          enableGst: d.enableGst !== false,
+          enableGodowns: d.enableGodowns !== false,
+          enableBatches: d.enableBatches !== false,
+          enableCostCenters: d.enableCostCenters !== false,
+          switchToCompany: d.switchToCompany !== false,
+        };
+      };
+
+      const looksLikeCreateCompany =
+        /\b(company|compny|firm|business)\b/i.test(resolvedText) &&
+        /\b(create|banao|banavo|bana|banana|add|new|naya|nayi|nava|start|kholo|kholna|open)\b/i.test(resolvedText) &&
+        !/\b(page|screen|list|delete|remove|edit|update|settings|profile|switch|change|badlo|backup|restore|info|details)\b/i.test(resolvedText);
+
+      if (looksLikeCreateCompany && actionType !== "CREATE_COMPANY" && actionType !== "BATCH_ACTIONS") {
+        actionType = "CREATE_COMPANY";
+      }
+
+      if (actionType === "CREATE_COMPANY") {
+        companyDraft = normalizeCompanyDraft(companyDraft);
+        if (!companyDraft.companyName) {
+          const namedMatch =
+            resolvedText.match(/(?:company|firm|business)\s+(?:named|name|naam)?\s*[:\-]?\s*([A-Za-z0-9\s&.\-_]{2,50}?)(?:\s+(?:create|banao|banavo|bana|banana|add|start|karo|karna|in|me|ke|ka)\b|$)/i) ||
+            resolvedText.match(/([A-Za-z0-9\s&.\-_]{2,50}?)\s+(?:naam\s*ki|name\s*ki|named)?\s*(?:new|naya|nayi|nava)?\s*(?:company|firm)\b/i);
+          if (namedMatch?.[1]) {
+            const candidate = namedMatch[1]
+              .replace(/\b(please|pls|ek|new|naya|nayi|nava|create|banao|banavo|bana|banana|add|make|karo|karna|karni|hai|ho|kar|do|de|me|mein|ke|ki|ka|liye|for|named|name|naam|ko|company|compny|firm|business|chahiye|ai|assistant)\b/gi, " ")
+              .replace(/\s+/g, " ")
+              .trim();
+            if (candidate.length >= 2) {
+              companyDraft.companyName = candidate;
+            }
+          }
+        }
+      }
+
+      const normalizeBudgetDraft = (rawDraft) => {
+        const d = rawDraft || {};
+        const todayStr = String(ctx.todayDate || new Date().toISOString().split("T")[0]);
+        const yrNum = Number(todayStr.slice(0, 4)) || new Date().getFullYear();
+        const moNum = Number(todayStr.slice(5, 7)) || (new Date().getMonth() + 1);
+        const defaultStartYr = parseInt(String(ctx.financialYear || "").split("-")[0], 10) || (moNum >= 4 ? yrNum : yrNum - 1);
+        const defaultFrom = `${defaultStartYr}-04-01`;
+        const defaultTo = `${defaultStartYr + 1}-03-31`;
+        const ledgerList = Array.isArray(ctx.ledgers) ? ctx.ledgers : [];
+        const ccList = Array.isArray(ctx.costCenters) ? ctx.costCenters : [];
+
+        const normalizeAllocList = (arr, matchPool) =>
+          Array.isArray(arr)
+            ? arr
+                .filter((a) => a && String(a.targetName || a.name || "").trim().length > 0)
+                .map((a) => {
+                  const rawTarget = String(a.targetName || a.name || "").trim();
+                  const matched = Array.isArray(matchPool)
+                    ? matchPool.find((m) => String(m.name || "").trim().toLowerCase() === rawTarget.toLowerCase())
+                    : null;
+                  const typeStr = /closing/i.test(String(a.type || "")) ? "Closing Balance" : "On Nett Transactions";
+                  return {
+                    targetName: matched?.name || rawTarget,
+                    type: typeStr,
+                    amount: Math.max(0, Number(a.amount) || 0),
+                  };
+                })
+            : [];
+
+        const groupAllocations = normalizeAllocList(d.groupAllocations, null);
+        const ledgerAllocations = normalizeAllocList(d.ledgerAllocations, ledgerList);
+        const costCenterAllocations = normalizeAllocList(d.costCenterAllocations, ccList);
+
+        if (groupAllocations.length === 0 && ledgerAllocations.length === 0 && costCenterAllocations.length === 0) {
+          groupAllocations.push({
+            targetName: "Indirect Expenses",
+            type: "On Nett Transactions",
+            amount: 0,
+          });
+        }
+
+        const pFrom = /^\d{4}-\d{2}-\d{2}$/.test(String(d.periodFrom || "").trim())
+          ? String(d.periodFrom).trim()
+          : defaultFrom;
+        const pTo = /^\d{4}-\d{2}-\d{2}$/.test(String(d.periodTo || "").trim())
+          ? String(d.periodTo).trim()
+          : defaultTo;
+
+        return {
+          budgetName: String(d.budgetName || d.name || "").trim(),
+          periodFrom: pFrom,
+          periodTo: pTo,
+          notes: String(d.notes || "").trim(),
+          groupAllocations,
+          ledgerAllocations,
+          costCenterAllocations,
+        };
+      };
+
+      const looksLikeCreateBudget =
+        /\b(budgets?|bajet)\b/i.test(resolvedText) &&
+        /\b(create|banao|banavo|bana|banana|add|new|naya|nayi|nava|set|karo|karna|chahiye|start)\b/i.test(resolvedText) &&
+        !/\b(kholo|open|dikhao|show|list|page|view|report|variance|actual\s*vs|scenario|scenarios|delete|remove)\b/i.test(resolvedText);
+
+      if (looksLikeCreateBudget && actionType !== "CREATE_BUDGET" && actionType !== "BATCH_ACTIONS") {
+        actionType = "CREATE_BUDGET";
+      }
+
+      if (actionType === "CREATE_BUDGET") {
+        budgetDraft = normalizeBudgetDraft(budgetDraft);
+        if (!budgetDraft.budgetName) {
+          const namedBudgetMatch =
+            resolvedText.match(/(?:budget|bajet)\s+(?:named|name|naam)?\s*[:\-]?\s*([A-Za-z0-9\s&.\-_]{2,50}?)(?:\s+(?:create|banao|banavo|bana|banana|add|set|karo|karna|for|ka|ki|ke)\b|$)/i) ||
+            resolvedText.match(/([A-Za-z0-9\s&.\-_]{2,50}?)\s+(?:naam\s*ka|name\s*ka|named)?\s*(?:new|naya|nayi|nava)?\s*(?:budget|bajet)\b/i);
+          if (namedBudgetMatch?.[1]) {
+            const candidate = namedBudgetMatch[1]
+              .replace(/\b(please|pls|ek|new|naya|nayi|nava|create|banao|banavo|bana|banana|add|make|set|karo|karna|karni|hai|ho|kar|do|de|me|mein|ke|ki|ka|liye|for|named|name|naam|ko|budgets?|bajet|chahiye|ai|assistant|agar|bole)\b/gi, " ")
+              .replace(/\d+(?:\.\d+)?/g, " ")
+              .replace(/\s+/g, " ")
+              .trim();
+            if (candidate.length >= 2) {
+              budgetDraft.budgetName = candidate;
+            }
+          }
+        }
+      }
 
       const looksLikeStockTransfer =
         (/\b(stock\s*journal|godown[\s-]*to[\s-]*godown)\b/i.test(resolvedText) ||
@@ -1360,7 +1575,7 @@ STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching the
           voucherDraft.sourceGodown = headerSrc;
           voucherDraft.destinationGodown = headerDst;
 
-          if ((!Array.isArray(voucherDraft.items) || voucherDraft.items.length === 0) || !headerDst) {
+          if (((!Array.isArray(voucherDraft.items) || voucherDraft.items.length === 0) || !headerDst) && (Date.now() - reqStartedAt < 120000)) {
             try {
               const sjExtractPrompt = `Extract godown-to-godown stock transfer details from this text as JSON.
 Available Godowns: ${godownsSummary || "Main Location"}
@@ -1371,6 +1586,7 @@ Instruction: ${resolvedText}`;
                 models: ["gemini-3.5-flash-lite"],
                 attemptsPerModel: 1,
                 timeoutMs: 10000,
+                totalTimeoutMs: 12000,
                 config: {
                   responseMimeType: "application/json",
                   responseSchema: {
@@ -1520,7 +1736,7 @@ Instruction: ${resolvedText}`;
           }
 
           // Recover items if Gemini omitted them despite prompt/schema
-          if (!Array.isArray(voucherDraft.items) || voucherDraft.items.length === 0) {
+          if ((!Array.isArray(voucherDraft.items) || voucherDraft.items.length === 0) && (Date.now() - reqStartedAt < 120000)) {
             try {
               const itemExtractPrompt = `Extract invoice line items and party from this text as JSON.
 Available Stock Items: ${productsSummary || "None"}
@@ -1531,6 +1747,7 @@ Instruction: ${resolvedText}`;
                 models: ["gemini-3.5-flash-lite"],
                 attemptsPerModel: 1,
                 timeoutMs: 10000,
+                totalTimeoutMs: 12000,
                 config: {
                   responseMimeType: "application/json",
                   responseSchema: {
@@ -1550,6 +1767,9 @@ Instruction: ${resolvedText}`;
                             unit: { type: Type.STRING },
                             gstRate: { type: Type.NUMBER },
                             discountPercent: { type: Type.NUMBER },
+                            batchNumber: { type: Type.STRING },
+                            manufacturingDate: { type: Type.STRING },
+                            expiryDate: { type: Type.STRING },
                           },
                           required: ["productName", "quantity", "rate"],
                         },
@@ -1610,6 +1830,9 @@ Instruction: ${resolvedText}`;
                 unit: String(it?.unit || matchedProd?.unit || "Pcs").trim() || "Pcs",
                 gstRate: itemGstRate,
                 discountPercent: Math.max(0, Number(it?.discountPercent) || 0),
+                ...(it?.batchNumber ? { batchNumber: String(it.batchNumber).trim() } : {}),
+                ...(it?.manufacturingDate ? { manufacturingDate: String(it.manufacturingDate).trim() } : {}),
+                ...(it?.expiryDate ? { expiryDate: String(it.expiryDate).trim() } : {}),
               };
             });
 
@@ -1683,7 +1906,7 @@ Instruction: ${resolvedText}`;
           /\b(cost\s*cent(?:er|re)s?|allocat(?:e|ed|ion)|split|department|dept|branch|site|project)\b/i.test(combinedCueText) ||
           mentionsKnownCc;
 
-        if (!hasHeaderCc && !hasJournalCc && mentionsCcCue) {
+        if (!hasHeaderCc && !hasJournalCc && mentionsCcCue && (Date.now() - reqStartedAt < 120000)) {
           try {
             const ccExtractPrompt = `Extract all Cost Center allocations from this accounting instruction as JSON.
 Total Voucher Amount: ${Number(voucherDraft.amount) || 0}
@@ -1695,6 +1918,7 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
               models: ["gemini-3.5-flash-lite"],
               attemptsPerModel: 1,
               timeoutMs: 10000,
+              totalTimeoutMs: 12000,
               config: {
                 responseMimeType: "application/json",
                 responseSchema: {
@@ -1775,6 +1999,12 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         let batchDnSeq = 1;
 
         const subTypeAliases = {
+          ADD_COMPANY: "CREATE_COMPANY",
+          NEW_COMPANY: "CREATE_COMPANY",
+          CREATE_FIRM: "CREATE_COMPANY",
+          ADD_BUDGET: "CREATE_BUDGET",
+          NEW_BUDGET: "CREATE_BUDGET",
+          SET_BUDGET: "CREATE_BUDGET",
           CREATE_STOCK_ITEM: "CREATE_PRODUCT",
           CREATE_ITEM: "CREATE_PRODUCT",
           ADD_PRODUCT: "CREATE_PRODUCT",
@@ -1827,6 +2057,18 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
             const rawSub = String(item.actionType || "").trim().toUpperCase();
             const subType = subTypeAliases[rawSub] || rawSub;
 
+            if (subType === "CREATE_COMPANY" && item.companyDraft) {
+              const normalizedCd = normalizeCompanyDraft(item.companyDraft);
+              if (!normalizedCd.companyName) return null;
+              return { ...item, actionType: "CREATE_COMPANY", companyDraft: normalizedCd };
+            }
+
+            if (subType === "CREATE_BUDGET" && item.budgetDraft) {
+              const normalizedBd = normalizeBudgetDraft(item.budgetDraft);
+              if (!normalizedBd.budgetName) return null;
+              return { ...item, actionType: "CREATE_BUDGET", budgetDraft: normalizedBd };
+            }
+
             if (subType === "CREATE_PRODUCT" && item.productDraft) {
               const pd = { ...item.productDraft };
               const cleanName = String(pd.productName || pd.name || "").trim();
@@ -1835,13 +2077,26 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
               if (cleanUnit.includes("—")) {
                 cleanUnit = cleanUnit.split("—")[0].trim() || "Pcs";
               }
+              const normalizedOpeningBatches = Array.isArray(pd.openingBatches)
+                ? pd.openingBatches
+                    .filter((b) => b && (String(b.batchNumber || "").trim() || b.manufacturingDate || b.expiryDate))
+                    .map((b) => ({
+                      batchNumber: String(b.batchNumber || "").trim() || "Batch-1",
+                      ...(b.manufacturingDate ? { manufacturingDate: String(b.manufacturingDate).trim() } : {}),
+                      ...(b.expiryDate ? { expiryDate: String(b.expiryDate).trim() } : {}),
+                      quantity: Math.max(0, Number(b.quantity) || 0),
+                      ...(Number(b.rate) > 0 ? { rate: Number(b.rate) } : {}),
+                    }))
+                : [];
+              const openingBatchesSum = normalizedOpeningBatches.reduce((s, b) => s + b.quantity, 0);
               const normalizedPd = {
                 ...pd,
                 productName: cleanName,
                 stockGroup: String(pd.stockGroup || "Primary").trim() || "Primary",
                 unit: cleanUnit || "Pcs",
                 hsnCode: String(pd.hsnCode || "").trim(),
-                openingStock: Math.max(0, Number(pd.openingStock ?? pd.openingQty ?? 0) || 0),
+                openingStock: Math.max(0, Number(pd.openingStock ?? pd.openingQty ?? openingBatchesSum) || 0),
+                ...(normalizedOpeningBatches.length > 0 ? { openingBatches: normalizedOpeningBatches } : {}),
                 purchasePrice: Math.max(0, Number(pd.purchasePrice ?? pd.rate ?? 0) || 0),
                 salesPrice: Math.max(0, Number(pd.salesPrice ?? pd.rate ?? pd.purchasePrice ?? 0) || 0),
                 gstRate: pd.gstRate !== undefined && pd.gstRate !== null ? Math.max(0, Number(pd.gstRate) || 0) : Number(ctx.defaultTaxRate ?? 18),
@@ -1934,9 +2189,13 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
                     rate,
                     unit: String(it?.unit || matchedProd?.unit || "Pcs").trim() || "Pcs",
                     gstRate: itemGst,
+                    discountPercent: Math.max(0, Number(it?.discountPercent) || 0),
+                    ...(it?.batchNumber ? { batchNumber: String(it.batchNumber).trim() } : {}),
+                    ...(it?.manufacturingDate ? { manufacturingDate: String(it.manufacturingDate).trim() } : {}),
+                    ...(it?.expiryDate ? { expiryDate: String(it.expiryDate).trim() } : {}),
                   };
                 });
-                const itemsSum = vd.items.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.rate) || 0), 0);
+                const itemsSum = vd.items.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.rate) || 0) * (1 - Math.min(100, Math.max(0, Number(it.discountPercent) || 0)) / 100), 0);
                 if (!Number(vd.amount) || Number(vd.amount) <= 0) {
                   vd.amount = Number(itemsSum.toFixed(2));
                 }
@@ -2043,6 +2302,8 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
       }
 
       const isWriteAction = [
+        "CREATE_COMPANY",
+        "CREATE_BUDGET",
         "CREATE_VOUCHER",
         "CREATE_LEDGER",
         "CREATE_PRODUCT",
@@ -2052,10 +2313,31 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
       ].includes(actionType);
       const explicitPreviewOnly = /\b(preview|sirf\s*batao|only\s*tell|save\s*mat|do\s*not\s*save|mat\s*banao)\b/i.test(resolvedText);
       const explicitAutoRequested = /\b(automatic|automatically|auto[\s-]*save|seedhe\s*save|direct\s*save)\b/i.test(resolvedText);
+      const hasMissingRequiredCompanyName = actionType === "CREATE_COMPANY" && !String(companyDraft?.companyName || "").trim();
+      const budgetAllocs = [
+        ...(budgetDraft?.groupAllocations || []),
+        ...(budgetDraft?.ledgerAllocations || []),
+        ...(budgetDraft?.costCenterAllocations || []),
+      ];
+      const hasPositiveBudgetAlloc = budgetAllocs.some((a) => Number(a?.amount) > 0);
+      const hasIncompleteBudget =
+        actionType === "CREATE_BUDGET" &&
+        (!String(budgetDraft?.budgetName || "").trim() || !hasPositiveBudgetAlloc);
+      const hasCompleteBudget =
+        actionType === "CREATE_BUDGET" &&
+        Boolean(String(budgetDraft?.budgetName || "").trim()) &&
+        hasPositiveBudgetAlloc;
+
       const autoExecute =
         isWriteAction &&
         !explicitPreviewOnly &&
-        (Boolean(parsed?.autoExecute) || hasFileAttachment || explicitAutoRequested);
+        !hasMissingRequiredCompanyName &&
+        !hasIncompleteBudget &&
+        (Boolean(parsed?.autoExecute) ||
+          hasFileAttachment ||
+          explicitAutoRequested ||
+          hasCompleteBudget ||
+          (actionType === "CREATE_COMPANY" && Boolean(companyDraft?.companyName)));
 
       res.json({
         transcript: transcript || undefined,
@@ -2064,6 +2346,8 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         reply: String(parsed?.reply || ""),
         navigationTarget: parsed?.navigationTarget || null,
         scannerType: parsed?.scannerType || null,
+        companyDraft,
+        budgetDraft,
         voucherDraft,
         ledgerDraft: parsed?.ledgerDraft || null,
         productDraft: parsed?.productDraft || null,

@@ -1,6 +1,6 @@
-async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: number = 90000): Promise<T> {
+async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: number = 110000): Promise<T> {
   const startedAt = Date.now();
-  const maxRetries = 2;
+  const maxRetries = 1;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const elapsed = Date.now() - startedAt;
@@ -18,6 +18,11 @@ async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: numbe
       });
 
       const contentType = (response.headers.get("content-type") || "").toLowerCase();
+      const canRetryTransient =
+        (response.status === 502 || response.status === 503) &&
+        attempt < maxRetries &&
+        Date.now() - startedAt < timeoutMs * 0.45;
+
       if (!contentType.includes("application/json")) {
         if (response.status === 404) {
           throw new Error(
@@ -29,8 +34,8 @@ async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: numbe
             "Uploaded file is too large for the server (max ~3 MB PDF). Please upload a smaller PDF or compressed photo."
           );
         }
-        if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxRetries && Date.now() - startedAt + 6000 < timeoutMs) {
-          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        if (canRetryTransient) {
+          await new Promise((r) => setTimeout(r, 1500));
           continue;
         }
         throw new Error(
@@ -40,8 +45,8 @@ async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: numbe
 
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxRetries && Date.now() - startedAt + 6000 < timeoutMs) {
-          await new Promise((r) => setTimeout(r, 1800 * (attempt + 1)));
+        if (canRetryTransient) {
+          await new Promise((r) => setTimeout(r, 1800));
           continue;
         }
         throw new Error(data?.error || `AI request failed (${response.status})`);
@@ -107,8 +112,8 @@ export async function prepareFileForAiUpload(
   const lower = file.name.toLowerCase();
   const isImage = file.type.startsWith("image/") || /\.(jpe?g|png|webp|bmp)$/i.test(lower);
 
-  if (isImage && file.size > 1.5 * 1024 * 1024) {
-    const compressed = await compressImageFile(file, 1800, 0.84);
+  if (isImage && file.size > 400 * 1024) {
+    const compressed = await compressImageFile(file, 1800, 0.88);
     if (compressed) {
       const commaIdx = compressed.dataUrl.indexOf(",");
       const base64 = commaIdx >= 0 ? compressed.dataUrl.slice(commaIdx + 1) : compressed.dataUrl;
@@ -199,7 +204,7 @@ export async function parseBankStatement(payload: {
   bankName?: string;
   ledgers?: { name: string; group: string }[];
 }): Promise<ParseBankStatementResponse> {
-  return postGeminiJson<ParseBankStatementResponse>("/api/gemini/parse-bank-statement", payload, 60000);
+  return postGeminiJson<ParseBankStatementResponse>("/api/gemini/parse-bank-statement", payload, 110000);
 }
 
 export interface ParsedBillItem {
@@ -244,7 +249,7 @@ export async function parsePurchaseBill(payload: {
   ledgers?: { name: string; group: string; gstNumber?: string }[];
   products?: { name: string; hsnCode?: string; unit?: string; gstRate?: number }[];
 }): Promise<ParsedPurchaseBillResponse> {
-  return postGeminiJson<ParsedPurchaseBillResponse>("/api/gemini/parse-purchase-bill", payload, 60000);
+  return postGeminiJson<ParsedPurchaseBillResponse>("/api/gemini/parse-purchase-bill", payload, 110000);
 }
 
 export interface ParsedPriceListItem {
@@ -273,7 +278,7 @@ export async function parsePriceList(payload: {
   existingUnits?: string[];
   existingProducts?: string[];
 }): Promise<ParsedPriceListResponse> {
-  return postGeminiJson<ParsedPriceListResponse>("/api/gemini/parse-price-list", payload, 60000);
+  return postGeminiJson<ParsedPriceListResponse>("/api/gemini/parse-price-list", payload, 110000);
 }
 
 export interface AssistantVoucherItemDraft {
@@ -283,6 +288,9 @@ export interface AssistantVoucherItemDraft {
   unit?: string;
   gstRate?: number;
   discountPercent?: number;
+  batchNumber?: string;
+  manufacturingDate?: string;
+  expiryDate?: string;
   sourceGodown?: string;
   destinationGodown?: string;
 }
@@ -339,6 +347,13 @@ export interface AssistantProductDraft {
   unit?: string;
   hsnCode?: string;
   openingStock?: number;
+  openingBatches?: {
+    batchNumber: string;
+    manufacturingDate?: string;
+    expiryDate?: string;
+    quantity: number;
+    rate?: number;
+  }[];
   purchasePrice?: number;
   salesPrice?: number;
   gstRate?: number;
@@ -366,7 +381,7 @@ export async function parsePartyCard(payload: {
   fileName?: string;
   existingLedgers?: { name: string; gstNumber?: string }[];
 }): Promise<ParsedPartyCardResponse> {
-  return postGeminiJson<ParsedPartyCardResponse>("/api/gemini/parse-party-card", payload, 60000);
+  return postGeminiJson<ParsedPartyCardResponse>("/api/gemini/parse-party-card", payload, 110000);
 }
 
 export interface AssistantGodownDraft {
@@ -381,9 +396,44 @@ export interface AssistantCostCenterDraft {
   categoryName?: string;
 }
 
+export interface AssistantBudgetAllocationDraft {
+  targetName: string;
+  type?: 'Closing Balance' | 'On Nett Transactions';
+  amount: number;
+}
+
+export interface AssistantBudgetDraft {
+  budgetName: string;
+  periodFrom?: string;
+  periodTo?: string;
+  notes?: string;
+  groupAllocations?: AssistantBudgetAllocationDraft[];
+  ledgerAllocations?: AssistantBudgetAllocationDraft[];
+  costCenterAllocations?: AssistantBudgetAllocationDraft[];
+}
+
+export interface AssistantCompanyDraft {
+  companyName: string;
+  country?: string;
+  state?: string;
+  financialYear?: string;
+  gstNumber?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  defaultTaxRate?: number;
+  enableGst?: boolean;
+  enableGodowns?: boolean;
+  enableBatches?: boolean;
+  enableCostCenters?: boolean;
+  switchToCompany?: boolean;
+}
+
 export interface AssistantBatchActionItem {
-  actionType: 'CREATE_VOUCHER' | 'CREATE_LEDGER' | 'CREATE_PRODUCT' | 'CREATE_GODOWN' | 'CREATE_COST_CENTER';
+  actionType: 'CREATE_COMPANY' | 'CREATE_BUDGET' | 'CREATE_VOUCHER' | 'CREATE_LEDGER' | 'CREATE_PRODUCT' | 'CREATE_GODOWN' | 'CREATE_COST_CENTER';
   summary?: string;
+  companyDraft?: AssistantCompanyDraft | null;
+  budgetDraft?: AssistantBudgetDraft | null;
   voucherDraft?: AssistantVoucherDraft | null;
   ledgerDraft?: AssistantLedgerDraft | null;
   productDraft?: AssistantProductDraft | null;
@@ -397,6 +447,8 @@ export interface AssistantActionPlan {
     | 'ANSWER'
     | 'NAVIGATE'
     | 'OPEN_SCANNER'
+    | 'CREATE_COMPANY'
+    | 'CREATE_BUDGET'
     | 'CREATE_VOUCHER'
     | 'CREATE_LEDGER'
     | 'CREATE_PRODUCT'
@@ -413,6 +465,8 @@ export interface AssistantActionPlan {
     viewMode?: 'entry' | 'list';
   } | null;
   scannerType?: 'BILL_SCANNER' | 'BANK_SCANNER' | 'INVENTORY_SCANNER' | 'PARTY_SCANNER' | null;
+  companyDraft?: AssistantCompanyDraft | null;
+  budgetDraft?: AssistantBudgetDraft | null;
   voucherDraft?: AssistantVoucherDraft | null;
   ledgerDraft?: AssistantLedgerDraft | null;
   productDraft?: AssistantProductDraft | null;
@@ -446,6 +500,9 @@ export async function askAccountingAssistant(payload: {
     todayDate: string;
     companyName: string;
     companyState?: string;
+    financialYear?: string;
+    existingCompanies?: string[];
+    existingBudgets?: string[];
     currencySymbol: string;
     defaultTaxRate?: number;
     totals?: Record<string, number>;
@@ -456,7 +513,7 @@ export async function askAccountingAssistant(payload: {
     recentVouchers: { id: string; voucherNumber: string; type: string; date: string; partyName: string; totalAmount: number }[];
   };
 }): Promise<AssistantActionPlan> {
-  const timeoutMs = payload.attachment ? 150000 : 90000;
+  const timeoutMs = payload.attachment ? 180000 : 110000;
   const data = await postGeminiJson<AssistantActionPlan>("/api/gemini/assistant", payload, timeoutMs);
   if (!data?.reply) {
     throw new Error("Empty response received from AI Assistant.");

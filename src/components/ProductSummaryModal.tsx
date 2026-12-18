@@ -101,6 +101,9 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
       quantity: number;
       rate: number;
       amount: number;
+      batchNumber?: string;
+      manufacturingDate?: string;
+      expiryDate?: string;
       rawVoucher: Voucher;
     }> = [];
 
@@ -214,6 +217,9 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
               quantity: txQty,
               rate,
               amount: txAmount,
+              batchNumber: item.batchNumber || '',
+              manufacturingDate: item.manufacturingDate || '',
+              expiryDate: item.expiryDate || '',
               rawVoucher: v
             });
           }
@@ -281,6 +287,51 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
       stock: calculateGodownStock(product.id || '', g.id, vouchers, product.openingStock || 0, godowns)
     })).filter(item => item.stock !== 0 || item.name === 'Main Location');
   }, [godowns, vouchers, product.id, product.openingStock]);
+
+  const batchStockBreakdown = React.useMemo(() => {
+    const map = new Map<string, { batchNumber: string; manufacturingDate: string; expiryDate: string; qty: number }>();
+    (product.openingBatches || []).forEach(b => {
+      const bNo = (b.batchNumber || '').trim();
+      if (!bNo) return;
+      const cur = map.get(bNo.toLowerCase()) || {
+        batchNumber: bNo,
+        manufacturingDate: b.manufacturingDate || '',
+        expiryDate: b.expiryDate || '',
+        qty: 0
+      };
+      cur.qty += Number(b.quantity) || 0;
+      if (!cur.manufacturingDate && b.manufacturingDate) cur.manufacturingDate = b.manufacturingDate;
+      if (!cur.expiryDate && b.expiryDate) cur.expiryDate = b.expiryDate;
+      map.set(bNo.toLowerCase(), cur);
+    });
+    vouchers.forEach(v => {
+      if (v.status === 'Optional' || v.status === 'Cancelled' || v.status === 'Memorandum') return;
+      const vType = (v.type || '').trim();
+      if (v.skipStockUpdate === true && ['Sales', 'Purchase'].includes(vType)) return;
+      (v.items || []).forEach(it => {
+        if (it.productId !== product.id) return;
+        const bNo = (it.batchNumber || '').trim();
+        if (!bNo && !it.manufacturingDate && !it.expiryDate) return;
+        const key = (bNo || `${it.manufacturingDate || ''}_${it.expiryDate || ''}`).toLowerCase();
+        const rawQty = it.actualQuantity !== undefined ? Number(it.actualQuantity) : (Number(it.quantity) || 0);
+        const cur = map.get(key) || {
+          batchNumber: bNo || 'Default',
+          manufacturingDate: it.manufacturingDate || '',
+          expiryDate: it.expiryDate || '',
+          qty: 0
+        };
+        if (['Purchase', 'Credit Note', 'Receipt Note', 'Rejection In'].includes(vType)) {
+          cur.qty += rawQty;
+        } else if (['Sales', 'Debit Note', 'Delivery Note', 'Rejection Out'].includes(vType)) {
+          cur.qty -= rawQty;
+        }
+        if (!cur.manufacturingDate && it.manufacturingDate) cur.manufacturingDate = it.manufacturingDate;
+        if (!cur.expiryDate && it.expiryDate) cur.expiryDate = it.expiryDate;
+        map.set(key, cur);
+      });
+    });
+    return Array.from(map.values());
+  }, [product.openingBatches, product.id, vouchers]);
 
   // Filter Transactions list based on filters
   const filteredTransactions = React.useMemo(() => {
@@ -433,6 +484,39 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
 
           </div>
 
+          {batchStockBreakdown.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden text-xs">
+              <div className="flex items-center justify-between px-4 py-2 bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase tracking-wider">
+                <span>Batch-wise Details (Opening &amp; Movement)</span>
+                <span className="font-mono">{batchStockBreakdown.length} Batch(es)</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-600">
+                    <tr>
+                      <th className="py-2 px-3">Batch No.</th>
+                      <th className="py-2 px-3">Mfg Date</th>
+                      <th className="py-2 px-3">Exp Date</th>
+                      <th className="py-2 px-3 text-right">Available Qty</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {batchStockBreakdown.map((b, bIdx) => (
+                      <tr key={bIdx} className="hover:bg-slate-50/70">
+                        <td className="py-1.5 px-3 font-mono font-bold text-[#0f2942]">{b.batchNumber}</td>
+                        <td className="py-1.5 px-3 font-mono text-slate-600">{b.manufacturingDate || '-'}</td>
+                        <td className="py-1.5 px-3 font-mono text-slate-600">{b.expiryDate || '-'}</td>
+                        <td className={`py-1.5 px-3 text-right font-mono font-bold ${b.qty < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                          {b.qty.toFixed(product.decimalPlaces || 0)} {product.unit}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Table Filters & Toolbar */}
           <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-xs space-y-3">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -579,8 +663,15 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
                       </td>
 
                       {/* Party Name */}
-                      <td className="py-2 px-3 max-w-[180px] break-words text-slate-900 font-semibold">
-                        {tx.partyName}
+                      <td className="py-2 px-3 max-w-[210px] break-words text-slate-900 font-semibold">
+                        <div>{tx.partyName}</div>
+                        {(tx.batchNumber || tx.manufacturingDate || tx.expiryDate) && (
+                          <div className="text-[10px] font-mono font-normal text-slate-600 mt-0.5">
+                            {tx.batchNumber ? `Batch: ${tx.batchNumber}` : 'Batch'}
+                            {tx.manufacturingDate && ` · Mfg: ${tx.manufacturingDate}`}
+                            {tx.expiryDate && ` · Exp: ${tx.expiryDate}`}
+                          </div>
+                        )}
                       </td>
 
                       {/* Godown */}

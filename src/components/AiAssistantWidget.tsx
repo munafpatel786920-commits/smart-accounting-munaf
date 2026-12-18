@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { addDoc, collection, deleteDoc, doc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { CostCategory, CostCenter, CostCenterAllocation, Ledger, Product, Voucher } from '../types';
+import { Budget, BudgetAllocation, Company, CostCategory, CostCenter, CostCenterAllocation, Ledger, Product, Voucher } from '../types';
 import {
   buildRateLedgerName,
   calculateFinancialSummary,
@@ -14,7 +14,7 @@ import {
   updateBalances
 } from '../lib/voucherUtils';
 import { formatBalance as formatBalanceUtil, formatCurrency as formatCurrencyUtil } from '../lib/utils';
-import { getCountryCurrency, getCountryTaxInfo } from '../constants';
+import { COUNTRIES, TALLY_GROUPS, getCountryCurrency, getCountryDefaultState, getCountryStates, getCountryTaxInfo } from '../constants';
 import { useCompany } from '../contexts/CompanyContext';
 import { authService, dataService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { askAccountingAssistant, AssistantActionPlan, AssistantFileAttachment, prepareFileForAiUpload } from '../services/geminiService';
@@ -40,7 +40,9 @@ import {
   Plus,
   Paperclip,
   FileText,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Building2,
+  Target
 } from 'lucide-react';
 
 interface PendingAttachment extends AssistantFileAttachment {
@@ -100,7 +102,7 @@ const QUICK_PROMPTS = [
 export default function AiAssistantWidget() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { activeCompany } = useCompany();
+  const { activeCompany, companies, setActiveCompany, refreshCompanies } = useCompany();
   const [isOpen, setIsOpen] = useState(false);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -118,6 +120,7 @@ export default function AiAssistantWidget() {
   const [stockGroups, setStockGroups] = useState<any[]>([]);
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
   const [costCategories, setCostCategories] = useState<CostCategory[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -166,7 +169,18 @@ export default function AiAssistantWidget() {
 
   // Subscribe to company data only while assistant drawer is open
   useEffect(() => {
-    if (!isOpen || !activeCompany?.id) return;
+    if (!isOpen) return;
+    if (!activeCompany?.id) {
+      setLedgers([]);
+      setProducts([]);
+      setVouchers([]);
+      setGodowns([]);
+      setStockGroups([]);
+      setCostCenters([]);
+      setCostCategories([]);
+      setBudgets([]);
+      return;
+    }
 
     const conditions = [{ field: 'companyId' as const, operator: '==' as const, value: activeCompany.id }];
     const unsubL = dataService.onSnapshotCollection<Ledger>('ledgers', conditions, setLedgers);
@@ -178,6 +192,7 @@ export default function AiAssistantWidget() {
     const unsubSG = dataService.onSnapshotCollection<any>('stockGroups', conditions, setStockGroups);
     const unsubCC = dataService.onSnapshotCollection<CostCenter>('costCenters', conditions, setCostCenters);
     const unsubCCat = dataService.onSnapshotCollection<CostCategory>('costCategories', conditions, setCostCategories);
+    const unsubB = dataService.onSnapshotCollection<Budget>('budgets', conditions, setBudgets);
 
     return () => {
       unsubL();
@@ -187,6 +202,7 @@ export default function AiAssistantWidget() {
       unsubSG();
       unsubCC();
       unsubCCat();
+      unsubB();
     };
   }, [isOpen, activeCompany?.id]);
 
@@ -210,8 +226,11 @@ export default function AiAssistantWidget() {
 
     return {
       todayDate: getLocalToday(),
-      companyName: activeCompany?.name || 'Company',
+      companyName: activeCompany?.name || 'No Company Selected',
       companyState: activeCompany?.state || '',
+      financialYear: activeCompany?.financialYear || '',
+      existingCompanies: companies.map(c => c.name),
+      existingBudgets: budgets.map(b => b.name),
       currencySymbol,
       defaultTaxRate,
       totals: {
@@ -232,14 +251,50 @@ export default function AiAssistantWidget() {
           balanceLabel: formatBalanceUtil(bal, currencySymbol)
         };
       }),
-      products: products.map(p => ({
-        name: p.name,
-        stockQty: Number(((p.id ? financialSummary.productStocks[p.id] : p.stockQuantity) ?? 0).toFixed(2)),
-        unit: p.unit || 'Pcs',
-        purchasePrice: Number(p.purchasePrice) || 0,
-        salesPrice: Number(p.salesPrice) || 0,
-        gstRate: Number(p.gstRate) || 0
-      })),
+      products: products.map(p => {
+        const batchMap = new Map<string, { batchNumber: string; manufacturingDate?: string; expiryDate?: string; qty: number }>();
+        (p.openingBatches || []).forEach(b => {
+          const bn = (b.batchNumber || '').trim();
+          if (!bn) return;
+          batchMap.set(bn.toLowerCase(), {
+            batchNumber: bn,
+            manufacturingDate: b.manufacturingDate || '',
+            expiryDate: b.expiryDate || '',
+            qty: Number(b.quantity) || 0
+          });
+        });
+        vouchers.forEach(v => {
+          if (v.status === 'Optional' || v.status === 'Cancelled' || v.status === 'Memorandum') return;
+          const vt = (v.type || '').trim();
+          if (v.skipStockUpdate === true && ['Sales', 'Purchase'].includes(vt)) return;
+          (v.items || []).forEach(it => {
+            if (it.productId !== p.id || !it.batchNumber) return;
+            const bn = it.batchNumber.trim();
+            const key = bn.toLowerCase();
+            const cur = batchMap.get(key) || {
+              batchNumber: bn,
+              manufacturingDate: it.manufacturingDate || '',
+              expiryDate: it.expiryDate || '',
+              qty: 0
+            };
+            const q = Number(it.actualQuantity ?? it.quantity) || 0;
+            if (['Purchase', 'Credit Note', 'Receipt Note', 'Rejection In'].includes(vt)) cur.qty += q;
+            else if (['Sales', 'Debit Note', 'Delivery Note', 'Rejection Out'].includes(vt)) cur.qty -= q;
+            if (!cur.manufacturingDate && it.manufacturingDate) cur.manufacturingDate = it.manufacturingDate;
+            if (!cur.expiryDate && it.expiryDate) cur.expiryDate = it.expiryDate;
+            batchMap.set(key, cur);
+          });
+        });
+        return {
+          name: p.name,
+          stockQty: Number(((p.id ? financialSummary.productStocks[p.id] : p.stockQuantity) ?? 0).toFixed(2)),
+          unit: p.unit || 'Pcs',
+          purchasePrice: Number(p.purchasePrice) || 0,
+          salesPrice: Number(p.salesPrice) || 0,
+          gstRate: Number(p.gstRate) || 0,
+          ...(batchMap.size > 0 ? { batches: Array.from(batchMap.values()) } : {})
+        };
+      }),
       godowns: godowns.map(g => ({
         name: g.name,
         alias: g.alias || '',
@@ -387,10 +442,6 @@ export default function AiAssistantWidget() {
     audioMimeType?: string;
     attachment?: PendingAttachment | null;
   }) => {
-    if (!activeCompany?.id) {
-      toast.error('Please select or create a company first.');
-      return;
-    }
 
     const activeAtt = opts.attachment ?? null;
     const userMsgId = `u_${Date.now()}`;
@@ -446,8 +497,37 @@ export default function AiAssistantWidget() {
           address: ''
         };
       }
+      if (plan.actionType === 'CREATE_COMPANY' && !plan.companyDraft) {
+        plan.companyDraft = {
+          companyName: '',
+          country: 'India',
+          state: 'Gujarat',
+          financialYear: '2025-26',
+          defaultTaxRate: 18,
+          enableGst: true,
+          enableGodowns: true,
+          enableBatches: true,
+          enableCostCenters: true,
+          switchToCompany: true
+        };
+      }
+
+      if (plan.actionType === 'CREATE_BUDGET' && !plan.budgetDraft) {
+        const fyYr = parseInt(String(activeCompany?.financialYear || '').split('-')[0], 10) || new Date().getFullYear();
+        plan.budgetDraft = {
+          budgetName: '',
+          periodFrom: `${fyYr}-04-01`,
+          periodTo: `${fyYr + 1}-03-31`,
+          notes: '',
+          groupAllocations: [{ targetName: 'Indirect Expenses', type: 'On Nett Transactions', amount: 0 }],
+          ledgerAllocations: [],
+          costCenterAllocations: []
+        };
+      }
 
       const isSafeWriteAction =
+        plan.actionType === 'CREATE_COMPANY' ||
+        plan.actionType === 'CREATE_BUDGET' ||
         plan.actionType === 'CREATE_VOUCHER' ||
         plan.actionType === 'CREATE_LEDGER' ||
         plan.actionType === 'CREATE_PRODUCT' ||
@@ -455,8 +535,23 @@ export default function AiAssistantWidget() {
         plan.actionType === 'CREATE_COST_CENTER' ||
         plan.actionType === 'BATCH_ACTIONS';
 
+      const missingCompanyNameForAuto =
+        plan.actionType === 'CREATE_COMPANY' && !(plan.companyDraft?.companyName || '').trim();
+
+      const budgetDraftAllocs = [
+        ...(plan.budgetDraft?.groupAllocations || []),
+        ...(plan.budgetDraft?.ledgerAllocations || []),
+        ...(plan.budgetDraft?.costCenterAllocations || [])
+      ];
+      const missingBudgetDetailsForAuto =
+        plan.actionType === 'CREATE_BUDGET' &&
+        (!(plan.budgetDraft?.budgetName || '').trim() || !budgetDraftAllocs.some(a => Number(a?.amount) > 0));
+
       const shouldAutoExecute =
         isSafeWriteAction &&
+        !missingCompanyNameForAuto &&
+        !missingBudgetDetailsForAuto &&
+        (activeCompany?.id || plan.actionType === 'CREATE_COMPANY' || (plan.actionType === 'BATCH_ACTIONS' && Array.isArray(plan.batchActions) && plan.batchActions.some(b => b.actionType === 'CREATE_COMPANY'))) &&
         (activeAtt ? autoExecuteFileActions && plan.autoExecute !== false : Boolean(plan.autoExecute));
 
       const needsConfirm = isSafeWriteAction || plan.actionType === 'DELETE_VOUCHER';
@@ -578,22 +673,32 @@ export default function AiAssistantWidget() {
   };
 
   const executePlan = async (msgId: string, plan: AssistantActionPlan, isAuto: boolean = false) => {
-    if (!activeCompany?.id) return;
+    const includesCompanyCreation =
+      plan.actionType === 'CREATE_COMPANY' ||
+      (plan.actionType === 'BATCH_ACTIONS' &&
+        Array.isArray(plan.batchActions) &&
+        plan.batchActions.some(b => b.actionType === 'CREATE_COMPANY'));
+    if (!activeCompany?.id && !includesCompanyCreation) {
+      toast.error('Please select or create a company first.');
+      return;
+    }
     updateMessageStatus(msgId, { actionStatus: 'EXECUTING' });
 
-    const companyId = activeCompany.id;
+    let companyId = activeCompany?.id || '';
     const useLocalStore = isDemoMode() || isElectronEnvironment();
     const currentUser = useLocalStore ? authService.getUser() : auth.currentUser;
     const uid = currentUser?.uid || 'system';
     const nowIso = new Date().toISOString();
 
-    const workLedgers: Ledger[] = [...ledgers];
-    const workProducts: Product[] = [...products];
-    const workVouchers: Voucher[] = [...vouchers];
-    const workGodowns: any[] = [...godowns];
-    const workStockGroups: any[] = [...stockGroups];
-    const workCostCenters: CostCenter[] = [...costCenters];
-    const workCostCategories: CostCategory[] = [...costCategories];
+    const workCompanies: Company[] = [...companies];
+    let workLedgers: Ledger[] = [...ledgers];
+    let workProducts: Product[] = [...products];
+    let workVouchers: Voucher[] = [...vouchers];
+    let workGodowns: any[] = [...godowns];
+    let workStockGroups: any[] = [...stockGroups];
+    let workCostCenters: CostCenter[] = [...costCenters];
+    let workCostCategories: CostCategory[] = [...costCategories];
+    let workBudgets: Budget[] = [...budgets];
 
     const getNextVoucherNumber = (vType: string) => {
       const nums = workVouchers
@@ -739,10 +844,250 @@ export default function AiAssistantWidget() {
     };
 
     const executeSingleWrite = async (
-      sub: Pick<AssistantActionPlan, 'actionType' | 'voucherDraft' | 'ledgerDraft' | 'productDraft' | 'godownDraft' | 'costCenterDraft'>,
+      sub: Pick<AssistantActionPlan, 'actionType' | 'companyDraft' | 'budgetDraft' | 'voucherDraft' | 'ledgerDraft' | 'productDraft' | 'godownDraft' | 'costCenterDraft'>,
       opts: { skipIfDuplicate?: boolean; deferLocalStockSync?: boolean } = {}
     ): Promise<{ note: string; skipped?: boolean }> => {
       const { skipIfDuplicate = false, deferLocalStockSync = false } = opts;
+
+      if (sub.actionType === 'CREATE_COMPANY') {
+        const d = sub.companyDraft || { companyName: '' };
+        const cleanName = (d.companyName || '').trim();
+        if (!cleanName) {
+          throw new Error('Please enter a Company name in the card above before confirming.');
+        }
+        const existing = workCompanies.find(c => (c.name || '').trim().toLowerCase() === cleanName.toLowerCase());
+        if (existing?.id) {
+          if (skipIfDuplicate) {
+            companyId = existing.id;
+            if (d.switchToCompany !== false) setActiveCompany(existing);
+            return { note: `Company "${existing.name}" already exists (using existing).`, skipped: true };
+          }
+          throw new Error(`A company named "${existing.name}" already exists.`);
+        }
+
+        const country = (d.country || '').trim() || 'India';
+        const curr = getCountryCurrency(country);
+        const taxInfo = getCountryTaxInfo(country);
+        const gstNumber = (d.gstNumber || '').trim().toUpperCase();
+        const state = (d.state || '').trim() || getCountryDefaultState(country);
+        const fyYear = (d.financialYear || '').trim() || '2025-26';
+        const taxRate = d.defaultTaxRate !== undefined ? Number(d.defaultTaxRate) : taxInfo.defaultTaxRate;
+
+        const companyPayload: Omit<Company, 'id'> = cleanUndefined({
+          name: cleanName,
+          address: (d.address || '').trim(),
+          phone: (d.phone || '').trim(),
+          email: (d.email || '').trim(),
+          gstNumber,
+          taxType: taxInfo.taxType,
+          taxName: taxInfo.taxName,
+          taxLabel: taxInfo.taxLabel,
+          defaultTaxRate: taxRate,
+          country,
+          state,
+          currencySymbol: curr.symbol,
+          currencyCode: curr.code,
+          financialYear: fyYear,
+          logoUrl: '',
+          useSeparateQtyColumns: false,
+          enableGst: d.enableGst !== false,
+          enableDiscount: true,
+          enableGodowns: d.enableGodowns !== false,
+          enableBatches: d.enableBatches !== false,
+          enableCostCenters: d.enableCostCenters !== false,
+          enablePayroll: false,
+          enablePosInvoice: false,
+          enableBOM: false,
+          enableBudgetsAndScenarios: true,
+          useSecurity: false,
+          securityUsername: '',
+          securityPassword: '',
+          voucherSettings: {
+            Sales: { prefix: 'SAL/', suffix: '', padding: 3, startingNumber: 1 },
+            Purchase: { prefix: 'PUR/', suffix: '', padding: 3, startingNumber: 1 },
+            Payment: { prefix: 'PAY/', suffix: '', padding: 3, startingNumber: 1 },
+            Receipt: { prefix: 'REC/', suffix: '', padding: 3, startingNumber: 1 },
+            Journal: { prefix: 'JRN/', suffix: '', padding: 3, startingNumber: 1 },
+            Contra: { prefix: 'CON/', suffix: '', padding: 3, startingNumber: 1 },
+            'Credit Note': { prefix: 'SR/', suffix: '', padding: 3, startingNumber: 1 },
+            'Debit Note': { prefix: 'PR/', suffix: '', padding: 3, startingNumber: 1 }
+          },
+          createdBy: uid,
+          createdAt: nowIso
+        });
+
+        const res = await dataService.addDocument('companies', companyPayload);
+        const newCompanyId = res.id;
+
+        const baseLedgers: { id: string; name: string; group: string }[] = [
+          { id: `default_cash_${newCompanyId}`, name: 'Cash', group: 'Cash-in-Hand' },
+          { id: `default_pl_${newCompanyId}`, name: 'Profit & Loss A/c', group: 'Reserves & Surplus' },
+          { id: `default_purchase_${newCompanyId}`, name: 'Purchase A/c', group: 'Purchase Accounts' },
+          { id: `default_sales_${newCompanyId}`, name: 'Sales A/c', group: 'Sales Accounts' },
+          { id: `default_cgst_${newCompanyId}`, name: 'CGST', group: 'Duties & Taxes' },
+          { id: `default_sgst_${newCompanyId}`, name: 'SGST', group: 'Duties & Taxes' },
+          { id: `default_igst_${newCompanyId}`, name: 'IGST', group: 'Duties & Taxes' }
+        ];
+        if (taxInfo.taxType === 'VAT') {
+          baseLedgers.push(
+            { id: `default_vat_${newCompanyId}`, name: 'VAT / Tax Payable', group: 'Duties & Taxes' },
+            { id: `default_vat_input_${newCompanyId}`, name: 'VAT Input A/c', group: 'Duties & Taxes' }
+          );
+        } else if (taxInfo.taxType === 'Sales Tax') {
+          baseLedgers.push({ id: `default_salestax_${newCompanyId}`, name: 'Sales Tax Payable', group: 'Duties & Taxes' });
+        }
+
+        await dataService.batchWrite(
+          baseLedgers.map(l => ({
+            type: 'set',
+            collection: 'ledgers',
+            id: l.id,
+            data: {
+              name: l.name,
+              group: l.group,
+              openingBalance: 0,
+              currentBalance: 0,
+              companyId: newCompanyId,
+              createdBy: uid,
+              createdAt: nowIso
+            }
+          }))
+        );
+
+        const newComp: Company = { id: newCompanyId, ...companyPayload };
+        workCompanies.push(newComp);
+        companyId = newCompanyId;
+        workLedgers = baseLedgers.map(l => ({
+          id: l.id,
+          name: l.name,
+          group: l.group,
+          openingBalance: 0,
+          currentBalance: 0,
+          companyId: newCompanyId,
+          createdBy: uid,
+          createdAt: nowIso
+        })) as Ledger[];
+        workProducts = [];
+        workVouchers = [];
+        workGodowns = [];
+        workStockGroups = [];
+        workCostCenters = [];
+        workCostCategories = [];
+        workBudgets = [];
+        ccCatCache.clear();
+        ccCache.clear();
+
+        if (d.switchToCompany !== false) {
+          setActiveCompany(newComp);
+        }
+        refreshCompanies();
+        return { note: `Company "${cleanName}" created${d.switchToCompany !== false ? ' & activated' : ''}.` };
+      }
+
+      if (sub.actionType === 'CREATE_BUDGET') {
+        const d = sub.budgetDraft || {
+          budgetName: '',
+          periodFrom: '',
+          periodTo: '',
+          notes: '',
+          groupAllocations: [],
+          ledgerAllocations: [],
+          costCenterAllocations: []
+        };
+        const cleanName = (d.budgetName || '').trim();
+        if (!cleanName) {
+          throw new Error('Please enter a Budget name in the card above before confirming.');
+        }
+
+        const existingBudget = workBudgets.find(b => (b.name || '').trim().toLowerCase() === cleanName.toLowerCase());
+        if (existingBudget) {
+          if (skipIfDuplicate) {
+            return { note: `Budget "${existingBudget.name}" already exists (skipped).`, skipped: true };
+          }
+          throw new Error(`Budget "${existingBudget.name}" already exists.`);
+        }
+
+        const activeCompObj = workCompanies.find(c => c.id === companyId) || activeCompany;
+        const todayStr = getLocalToday();
+        const yrNum = Number(todayStr.slice(0, 4)) || new Date().getFullYear();
+        const moNum = Number(todayStr.slice(5, 7)) || (new Date().getMonth() + 1);
+        const defaultStartYr = parseInt(String(activeCompObj?.financialYear || '').split('-')[0], 10) || (moNum >= 4 ? yrNum : yrNum - 1);
+
+        const periodFrom = d.periodFrom && /^\d{4}-\d{2}-\d{2}$/.test(d.periodFrom)
+          ? d.periodFrom
+          : `${defaultStartYr}-04-01`;
+        const periodTo = d.periodTo && /^\d{4}-\d{2}-\d{2}$/.test(d.periodTo)
+          ? d.periodTo
+          : `${defaultStartYr + 1}-03-31`;
+
+        const cleanGroupAllocs: BudgetAllocation[] = (d.groupAllocations || [])
+          .filter(a => String(a?.targetName || '').trim().length > 0)
+          .map(a => {
+            const raw = String(a.targetName).trim();
+            const matchedGroup = TALLY_GROUPS.find(g => g.toLowerCase() === raw.toLowerCase());
+            return {
+              targetName: matchedGroup || raw,
+              type: a.type === 'Closing Balance' ? 'Closing Balance' : 'On Nett Transactions',
+              amount: Math.max(0, Number(a.amount) || 0)
+            };
+          });
+
+        const cleanLedgerAllocs: BudgetAllocation[] = (d.ledgerAllocations || [])
+          .filter(a => String(a?.targetName || '').trim().length > 0)
+          .map(a => {
+            const raw = String(a.targetName).trim();
+            const matched = workLedgers.find(l => (l.name || '').trim().toLowerCase() === raw.toLowerCase());
+            return cleanUndefined({
+              targetId: matched?.id,
+              targetName: matched?.name || raw,
+              type: a.type === 'Closing Balance' ? 'Closing Balance' : 'On Nett Transactions',
+              amount: Math.max(0, Number(a.amount) || 0)
+            }) as BudgetAllocation;
+          });
+
+        const cleanCcAllocs: BudgetAllocation[] = (d.costCenterAllocations || [])
+          .filter(a => String(a?.targetName || '').trim().length > 0)
+          .map(a => {
+            const raw = String(a.targetName).trim();
+            const matched = workCostCenters.find(cc => (cc.name || '').trim().toLowerCase() === raw.toLowerCase());
+            return cleanUndefined({
+              targetId: matched?.id,
+              targetName: matched?.name || raw,
+              type: a.type === 'Closing Balance' ? 'Closing Balance' : 'On Nett Transactions',
+              amount: Math.max(0, Number(a.amount) || 0)
+            }) as BudgetAllocation;
+          });
+
+        const totalAllocCount = cleanGroupAllocs.length + cleanLedgerAllocs.length + cleanCcAllocs.length;
+        if (totalAllocCount === 0) {
+          throw new Error('Please add at least one Group, Ledger, or Cost Centre allocation.');
+        }
+
+        const totalBudgeted = [...cleanGroupAllocs, ...cleanLedgerAllocs, ...cleanCcAllocs].reduce(
+          (sum, a) => sum + (Number(a.amount) || 0),
+          0
+        );
+
+        const budgetPayload: Omit<Budget, 'id'> = cleanUndefined({
+          name: cleanName,
+          periodFrom,
+          periodTo,
+          groupAllocations: cleanGroupAllocs,
+          ledgerAllocations: cleanLedgerAllocs,
+          costCenterAllocations: cleanCcAllocs,
+          notes: (d.notes || '').trim(),
+          companyId,
+          createdBy: uid,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        });
+
+        const createdB = await dataService.addDocument('budgets', budgetPayload);
+        workBudgets.push({ ...budgetPayload, id: createdB.id } as Budget);
+        return {
+          note: `Budget "${cleanName}" (${totalAllocCount} ${totalAllocCount === 1 ? 'allocation' : 'allocations'}, ${formatCurrencyUtil(totalBudgeted, currencySymbol)}) created.`
+        };
+      }
 
       if (sub.actionType === 'CREATE_LEDGER' && sub.ledgerDraft) {
         const d = sub.ledgerDraft;
@@ -810,7 +1155,19 @@ export default function AiAssistantWidget() {
           workStockGroups.push({ ...sgPayload, id: createdSg.id });
         }
 
-        const openingQty = Math.max(0, Number(d.openingStock) || 0);
+        const normalizedOpeningBatches = Array.isArray(d.openingBatches)
+          ? d.openingBatches
+              .filter(b => b && (String(b.batchNumber || '').trim() || b.manufacturingDate || b.expiryDate))
+              .map(b => ({
+                batchNumber: String(b.batchNumber || '').trim() || 'Batch-1',
+                ...(b.manufacturingDate ? { manufacturingDate: String(b.manufacturingDate).trim() } : {}),
+                ...(b.expiryDate ? { expiryDate: String(b.expiryDate).trim() } : {}),
+                quantity: Math.max(0, Number(b.quantity) || 0),
+                ...(Number(b.rate) > 0 ? { rate: Number(b.rate) } : {})
+              }))
+          : [];
+        const batchesQtySum = normalizedOpeningBatches.reduce((s, b) => s + b.quantity, 0);
+        const openingQty = Math.max(0, Number(d.openingStock) || batchesQtySum || 0);
         const gst = d.gstRate !== undefined && d.gstRate !== null ? Number(d.gstRate) : defaultTaxRate;
         const payload = cleanUndefined({
           name: cleanName,
@@ -818,6 +1175,7 @@ export default function AiAssistantWidget() {
           unit: (d.unit || '').trim() || 'Pcs',
           hsnCode: (d.hsnCode || '').trim(),
           openingStock: openingQty,
+          ...(normalizedOpeningBatches.length > 0 ? { openingBatches: normalizedOpeningBatches } : {}),
           stockQuantity: openingQty,
           purchasePrice: Math.max(0, Number(d.purchasePrice) || 0),
           salesPrice: Math.max(0, Number(d.salesPrice) || 0),
@@ -1073,7 +1431,10 @@ export default function AiAssistantWidget() {
               rate,
               amount: Number((qty * rate).toFixed(2)),
               godownId: itemSrc.id,
-              destinationGodownId: itemDst.id
+              destinationGodownId: itemDst.id,
+              ...(it.batchNumber?.trim() ? { batchNumber: it.batchNumber.trim() } : {}),
+              ...(it.manufacturingDate?.trim() ? { manufacturingDate: it.manufacturingDate.trim() } : {}),
+              ...(it.expiryDate?.trim() ? { expiryDate: it.expiryDate.trim() } : {})
             });
           }
 
@@ -1262,6 +1623,9 @@ export default function AiAssistantWidget() {
               productId: prodId,
               productName: prod?.name || itemName,
               ...(itemSpLedgerId ? { ledgerId: itemSpLedgerId } : {}),
+              ...(it.batchNumber?.trim() ? { batchNumber: it.batchNumber.trim() } : {}),
+              ...(it.manufacturingDate?.trim() ? { manufacturingDate: it.manufacturingDate.trim() } : {}),
+              ...(it.expiryDate?.trim() ? { expiryDate: it.expiryDate.trim() } : {}),
               quantity: qty,
               actualQuantity: qty,
               billedQuantity: qty,
@@ -1629,6 +1993,8 @@ export default function AiAssistantWidget() {
           const item = items[i];
           const fallbackLabel =
             item.summary ||
+            item.companyDraft?.companyName ||
+            item.budgetDraft?.budgetName ||
             item.ledgerDraft?.ledgerName ||
             item.productDraft?.productName ||
             item.godownDraft?.godownName ||
@@ -1739,6 +2105,8 @@ export default function AiAssistantWidget() {
     }
 
     if (
+      plan.actionType !== 'CREATE_COMPANY' &&
+      plan.actionType !== 'CREATE_BUDGET' &&
       plan.actionType !== 'CREATE_VOUCHER' &&
       plan.actionType !== 'CREATE_LEDGER' &&
       plan.actionType !== 'CREATE_PRODUCT' &&
@@ -2174,15 +2542,49 @@ export default function AiAssistantWidget() {
                               {formatCurrencyUtil((Number(it.quantity) || 0) * (Number(it.rate) || 0), currencySymbol)}
                             </span>
                           </div>
+                          {(it.batchNumber || it.manufacturingDate || it.expiryDate) && (
+                            <div className="flex items-center gap-1 flex-wrap text-[10px] font-mono text-slate-600 pt-0.5">
+                              <input
+                                type="text"
+                                placeholder="Batch"
+                                value={it.batchNumber || ''}
+                                onChange={(e) => patchInvoiceItems(displayItems.map((row, rIdx) => (rIdx === idx ? { ...row, batchNumber: e.target.value } : row)))}
+                                className="w-16 px-1 py-0.5 border border-slate-200 rounded bg-slate-50 text-[#0f2942]"
+                              />
+                              <input
+                                type="date"
+                                title="Mfg Date"
+                                value={it.manufacturingDate || ''}
+                                onChange={(e) => patchInvoiceItems(displayItems.map((row, rIdx) => (rIdx === idx ? { ...row, manufacturingDate: e.target.value } : row)))}
+                                className="w-24 px-1 py-0.5 border border-slate-200 rounded bg-slate-50"
+                              />
+                              <input
+                                type="date"
+                                title="Exp Date"
+                                value={it.expiryDate || ''}
+                                onChange={(e) => patchInvoiceItems(displayItems.map((row, rIdx) => (rIdx === idx ? { ...row, expiryDate: e.target.value } : row)))}
+                                className="w-24 px-1 py-0.5 border border-slate-200 rounded bg-slate-50"
+                              />
+                            </div>
+                          )}
                         </div>
                       ) : (
-                        <div key={idx} className="flex justify-between font-mono text-slate-700">
-                          <span>
-                            {it.productName} ({it.quantity} × {formatCurrencyUtil(it.rate, currencySymbol)}{draft.withTax ? ` · ${it.gstRate ?? gstPct}% GST` : ''})
-                          </span>
-                          <span className="font-bold">
-                            {formatCurrencyUtil(it.quantity * it.rate, currencySymbol)}
-                          </span>
+                        <div key={idx} className="space-y-0.5 font-mono text-slate-700">
+                          <div className="flex justify-between">
+                            <span>
+                              {it.productName} ({it.quantity} × {formatCurrencyUtil(it.rate, currencySymbol)}{draft.withTax ? ` · ${it.gstRate ?? gstPct}% GST` : ''})
+                            </span>
+                            <span className="font-bold">
+                              {formatCurrencyUtil(it.quantity * it.rate, currencySymbol)}
+                            </span>
+                          </div>
+                          {(it.batchNumber || it.manufacturingDate || it.expiryDate) && (
+                            <div className="text-[10px] text-slate-500 pl-2">
+                              {it.batchNumber ? `Batch: ${it.batchNumber}` : 'Batch'}
+                              {it.manufacturingDate && ` · Mfg: ${it.manufacturingDate}`}
+                              {it.expiryDate && ` · Exp: ${it.expiryDate}`}
+                            </div>
+                          )}
                         </div>
                       )
                     )}
@@ -2542,6 +2944,369 @@ export default function AiAssistantWidget() {
           </>
         )}
 
+        {plan.actionType === 'CREATE_COMPANY' && (() => {
+          const cDraft = plan.companyDraft || {
+            companyName: '',
+            country: 'India',
+            state: 'Gujarat',
+            financialYear: '2025-26',
+            gstNumber: '',
+            phone: '',
+            address: '',
+            switchToCompany: true
+          };
+          const selectedCountry = cDraft.country || 'India';
+          const countryStates = getCountryStates(selectedCountry);
+          const patchCompany = (patch: Partial<typeof cDraft>) => {
+            updateMessageStatus(msg.id, {
+              actionStatus: 'PENDING',
+              actionNote: undefined,
+              plan: {
+                ...plan,
+                companyDraft: { ...cDraft, ...patch }
+              }
+            });
+          };
+
+          return (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
+                <Building2 size={13} /> New Company
+              </div>
+              {!isDone && !isCancelled ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Name:</span>
+                    <input
+                      type="text"
+                      value={cDraft.companyName ?? ''}
+                      placeholder="e.g. Shree Enterprises"
+                      onChange={(e) => patchCompany({ companyName: e.target.value })}
+                      className="flex-1 max-w-[195px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-600 block mb-0.5">Country</span>
+                      <select
+                        value={selectedCountry}
+                        onChange={(e) => {
+                          const nextCountry = e.target.value;
+                          const taxInf = getCountryTaxInfo(nextCountry);
+                          patchCompany({
+                            country: nextCountry,
+                            state: getCountryDefaultState(nextCountry),
+                            defaultTaxRate: taxInf.defaultTaxRate
+                          });
+                        }}
+                        className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-[11px]"
+                      >
+                        {COUNTRIES.map(c => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-600 block mb-0.5">State</span>
+                      {countryStates.length > 0 ? (
+                        <select
+                          value={cDraft.state || getCountryDefaultState(selectedCountry)}
+                          onChange={(e) => patchCompany({ state: e.target.value })}
+                          className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-[11px]"
+                        >
+                          {countryStates.map(s => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={cDraft.state ?? ''}
+                          onChange={(e) => patchCompany({ state: e.target.value })}
+                          className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-[11px]"
+                        />
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-600 block mb-0.5">Financial Year</span>
+                      <input
+                        type="text"
+                        value={cDraft.financialYear ?? '2025-26'}
+                        placeholder="2025-26"
+                        onChange={(e) => patchCompany({ financialYear: e.target.value })}
+                        className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-mono text-[#0f2942] bg-white text-[11px]"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-600 block mb-0.5">GSTIN (Optional)</span>
+                      <input
+                        type="text"
+                        value={cDraft.gstNumber ?? ''}
+                        placeholder="24AAAAA0000A1Z5"
+                        onChange={(e) => patchCompany({ gstNumber: e.target.value.toUpperCase() })}
+                        className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-mono uppercase text-[#0f2942] bg-white text-[11px]"
+                      />
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-slate-700 cursor-pointer pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={cDraft.switchToCompany !== false}
+                      onChange={(e) => patchCompany({ switchToCompany: e.target.checked })}
+                      className="accent-[#0f2942] cursor-pointer"
+                    />
+                    <span>Switch to this company immediately</span>
+                  </label>
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-600">
+                  <div className="font-bold text-[#0f2942]">{cDraft.companyName}</div>
+                  <div>
+                    {cDraft.state ? `${cDraft.state}, ` : ''}{cDraft.country || 'India'} · FY {cDraft.financialYear || '2025-26'}
+                    {cDraft.gstNumber && <> · GSTIN: {cDraft.gstNumber}</>}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {plan.actionType === 'CREATE_BUDGET' && (() => {
+          const fyYr = parseInt(String(activeCompany?.financialYear || '').split('-')[0], 10) || new Date().getFullYear();
+          const bDraft = plan.budgetDraft || {
+            budgetName: '',
+            periodFrom: `${fyYr}-04-01`,
+            periodTo: `${fyYr + 1}-03-31`,
+            notes: '',
+            groupAllocations: [{ targetName: 'Indirect Expenses', type: 'On Nett Transactions' as const, amount: 0 }],
+            ledgerAllocations: [],
+            costCenterAllocations: []
+          };
+
+          type AllocScope = 'group' | 'ledger' | 'costCenter';
+          type UnifiedAllocRow = {
+            scope: AllocScope;
+            targetName: string;
+            type: 'On Nett Transactions' | 'Closing Balance';
+            amount: number;
+          };
+
+          const unifiedRows: UnifiedAllocRow[] = [
+            ...(bDraft.groupAllocations || []).map(a => ({
+              scope: 'group' as const,
+              targetName: a.targetName || '',
+              type: a.type === 'Closing Balance' ? 'Closing Balance' as const : 'On Nett Transactions' as const,
+              amount: Number(a.amount) || 0
+            })),
+            ...(bDraft.ledgerAllocations || []).map(a => ({
+              scope: 'ledger' as const,
+              targetName: a.targetName || '',
+              type: a.type === 'Closing Balance' ? 'Closing Balance' as const : 'On Nett Transactions' as const,
+              amount: Number(a.amount) || 0
+            })),
+            ...(bDraft.costCenterAllocations || []).map(a => ({
+              scope: 'costCenter' as const,
+              targetName: a.targetName || '',
+              type: a.type === 'Closing Balance' ? 'Closing Balance' as const : 'On Nett Transactions' as const,
+              amount: Number(a.amount) || 0
+            }))
+          ];
+
+          const patchBudget = (patch: Partial<typeof bDraft>) => {
+            updateMessageStatus(msg.id, {
+              actionStatus: 'PENDING',
+              actionNote: undefined,
+              plan: {
+                ...plan,
+                budgetDraft: { ...bDraft, ...patch }
+              }
+            });
+          };
+
+          const commitUnifiedRows = (rows: UnifiedAllocRow[]) => {
+            patchBudget({
+              groupAllocations: rows
+                .filter(r => r.scope === 'group')
+                .map(({ targetName, type, amount }) => ({ targetName, type, amount })),
+              ledgerAllocations: rows
+                .filter(r => r.scope === 'ledger')
+                .map(({ targetName, type, amount }) => ({ targetName, type, amount })),
+              costCenterAllocations: rows
+                .filter(r => r.scope === 'costCenter')
+                .map(({ targetName, type, amount }) => ({ targetName, type, amount }))
+            });
+          };
+
+          const totalBudgeted = unifiedRows.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+
+          return (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex items-center justify-between font-bold text-[#0f2942]">
+                <span className="flex items-center gap-1.5">
+                  <Target size={13} /> New Budget
+                </span>
+                <span className="font-mono text-[11px]">
+                  {formatCurrencyUtil(totalBudgeted, currencySymbol)}
+                </span>
+              </div>
+
+              {!isDone && !isCancelled ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Name:</span>
+                    <input
+                      type="text"
+                      value={bDraft.budgetName ?? ''}
+                      placeholder="e.g. Annual Operating Budget"
+                      onChange={(e) => patchBudget({ budgetName: e.target.value })}
+                      className="flex-1 max-w-[195px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-600 block mb-0.5">From</span>
+                      <input
+                        type="date"
+                        value={bDraft.periodFrom || `${fyYr}-04-01`}
+                        onChange={(e) => patchBudget({ periodFrom: e.target.value })}
+                        className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-mono text-[#0f2942] bg-white text-[11px]"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-600 block mb-0.5">To</span>
+                      <input
+                        type="date"
+                        value={bDraft.periodTo || `${fyYr + 1}-03-31`}
+                        onChange={(e) => patchBudget({ periodTo: e.target.value })}
+                        className="w-full px-1.5 py-0.5 border border-slate-300 rounded font-mono text-[#0f2942] bg-white text-[11px]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 pt-1 border-t border-slate-200/80">
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-500">
+                      <span>Allocations ({unifiedRows.length})</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitUnifiedRows([
+                            ...unifiedRows,
+                            { scope: 'ledger', targetName: '', type: 'On Nett Transactions', amount: 0 }
+                          ])
+                        }
+                        className="text-[#0f2942] hover:underline flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <Plus size={11} /> Add Row
+                      </button>
+                    </div>
+                    {unifiedRows.map((row, rIdx) => {
+                      const listId =
+                        row.scope === 'group'
+                          ? 'ai-assistant-groups-list'
+                          : row.scope === 'costCenter'
+                            ? 'ai-assistant-costcenters-list'
+                            : 'ai-assistant-ledgers-list';
+                      return (
+                        <div key={rIdx} className="bg-white border border-slate-200 rounded-lg p-1.5 space-y-1">
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={row.scope}
+                              onChange={(e) => {
+                                const nextScope = e.target.value as AllocScope;
+                                commitUnifiedRows(
+                                  unifiedRows.map((r, i) => (i === rIdx ? { ...r, scope: nextScope } : r))
+                                );
+                              }}
+                              className="px-1 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-slate-50 text-[10px]"
+                            >
+                              <option value="group">Group</option>
+                              <option value="ledger">Ledger</option>
+                              <option value="costCenter">Cost Ctr</option>
+                            </select>
+                            <input
+                              type="text"
+                              list={listId}
+                              value={row.targetName}
+                              placeholder={
+                                row.scope === 'group'
+                                  ? 'Account Group'
+                                  : row.scope === 'costCenter'
+                                    ? 'Cost Centre'
+                                    : 'Ledger Name'
+                              }
+                              onChange={(e) =>
+                                commitUnifiedRows(
+                                  unifiedRows.map((r, i) => (i === rIdx ? { ...r, targetName: e.target.value } : r))
+                                )
+                              }
+                              className="flex-1 min-w-0 px-1.5 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] text-[11px]"
+                            />
+                            {unifiedRows.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => commitUnifiedRows(unifiedRows.filter((_, i) => i !== rIdx))}
+                                className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                title="Remove allocation"
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between gap-1">
+                            <select
+                              value={row.type}
+                              onChange={(e) => {
+                                const nextType = e.target.value as 'On Nett Transactions' | 'Closing Balance';
+                                commitUnifiedRows(
+                                  unifiedRows.map((r, i) => (i === rIdx ? { ...r, type: nextType } : r))
+                                );
+                              }}
+                              className="flex-1 px-1.5 py-0.5 border border-slate-300 rounded text-slate-700 bg-white text-[10px]"
+                            >
+                              <option value="On Nett Transactions">On Nett Transactions</option>
+                              <option value="Closing Balance">Closing Balance</option>
+                            </select>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={row.amount}
+                              onChange={(e) => {
+                                const val = Math.max(0, Number(e.target.value) || 0);
+                                commitUnifiedRows(
+                                  unifiedRows.map((r, i) => (i === rIdx ? { ...r, amount: val } : r))
+                                );
+                              }}
+                              className="w-24 px-1.5 py-0.5 border border-slate-300 rounded font-mono font-bold text-right bg-white text-[11px]"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-600 space-y-0.5">
+                  <div className="font-bold text-[#0f2942]">{bDraft.budgetName}</div>
+                  <div className="font-mono text-[10px]">
+                    {bDraft.periodFrom} to {bDraft.periodTo}
+                  </div>
+                  {unifiedRows.map((r, idx) => (
+                    <div key={idx} className="flex justify-between font-mono text-[10px] text-slate-700">
+                      <span>
+                        [{r.scope === 'group' ? 'Group' : r.scope === 'costCenter' ? 'CC' : 'Ledger'}] {r.targetName}
+                      </span>
+                      <span>{formatCurrencyUtil(Number(r.amount) || 0, currencySymbol)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {plan.actionType === 'CREATE_LEDGER' && plan.ledgerDraft && (
           <>
             <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
@@ -2566,6 +3331,15 @@ export default function AiAssistantWidget() {
               <div className="font-mono">
                 Buy: {formatCurrencyUtil(Number(plan.productDraft.purchasePrice) || 0, currencySymbol)} · Sell: {formatCurrencyUtil(Number(plan.productDraft.salesPrice) || 0, currencySymbol)}
               </div>
+              {Array.isArray(plan.productDraft.openingBatches) && plan.productDraft.openingBatches.length > 0 && (
+                <div className="text-[10px] font-mono text-slate-600 pt-0.5 space-y-0.5">
+                  {plan.productDraft.openingBatches.map((b, bIdx) => (
+                    <div key={bIdx}>
+                      Batch: {b.batchNumber} ({b.quantity}){b.manufacturingDate ? ` · Mfg: ${b.manufacturingDate}` : ''}{b.expiryDate ? ` · Exp: ${b.expiryDate}` : ''}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </>
         )}
@@ -2732,6 +3506,8 @@ export default function AiAssistantWidget() {
                 const label =
                   res?.label ||
                   bItem.summary ||
+                  bItem.companyDraft?.companyName ||
+                  bItem.budgetDraft?.budgetName ||
                   bItem.ledgerDraft?.ledgerName ||
                   bItem.productDraft?.productName ||
                   bItem.godownDraft?.godownName ||
@@ -2810,7 +3586,7 @@ export default function AiAssistantWidget() {
     );
   };
 
-  if (!activeCompany?.id) return null;
+  if (!authService.getUser() && !isDemoMode() && !isElectronEnvironment()) return null;
 
   return (
     <>
@@ -2865,7 +3641,7 @@ export default function AiAssistantWidget() {
               <div className="min-w-0">
                 <h3 className="text-sm font-bold truncate">Smart Accounting Assistant</h3>
                 <p className="text-[11px] text-sky-200 truncate">
-                  {activeCompany.name} · Voice, Text & File Upload
+                  {activeCompany?.name || 'No Company Selected'} · Voice, Text & File Upload
                 </p>
               </div>
             </div>
@@ -3068,6 +3844,11 @@ export default function AiAssistantWidget() {
           <datalist id="ai-assistant-costcenters-list">
             {costCenters.map(cc => (
               <option key={cc.id || cc.name} value={cc.name} />
+            ))}
+          </datalist>
+          <datalist id="ai-assistant-groups-list">
+            {TALLY_GROUPS.map(g => (
+              <option key={g} value={g} />
             ))}
           </datalist>
         </div>

@@ -2744,7 +2744,8 @@ export default function Vouchers() {
   const effectiveShowSeparateQty = showSeparateQty && !isPhysicalStock;
   const effectiveShowDiscount = showDiscount && !isPhysicalStock;
   const effectiveShowGodown = showGodown && (showExtraColumns || formData.type === 'Stock Journal' || formData.type === 'Manufacturing Journal' || isPhysicalStock);
-  const effectiveShowBatch = showBatch && showExtraColumns;
+  const hasBatchDataInItems = (formData.items || []).some((i: any) => Boolean(i.batchNumber || i.manufacturingDate || i.expiryDate));
+  const effectiveShowBatch = (showBatch && showExtraColumns) || hasBatchDataInItems;
   const showItemGstCol = Boolean(
     showGst &&
     formData.mode === 'Invoice' &&

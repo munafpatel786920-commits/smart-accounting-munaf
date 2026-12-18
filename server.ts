@@ -81,9 +81,11 @@ async function startServer() {
 
   mountApiErrorHandler(app);
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const httpServer = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
+  httpServer.requestTimeout = 240000;
+  httpServer.headersTimeout = 245000;
 }
 
 startServer();
