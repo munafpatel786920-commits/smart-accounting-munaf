@@ -175,7 +175,7 @@ async function generateWithFallback(params) {
         if (mapped.code === "UPSTREAM_TIMEOUT") {
           timedOutModels.add(model);
         }
-        console.warn(`Model ${model} round ${attempt + 1} failed: ${mapped.code} - ${err?.message || err}`);
+        console.log(`[AI fallback] ${model} round ${attempt + 1} (${mapped.code})`);
         if (mapped.code === "API_KEY_INVALID" || mapped.code === "PERMISSION_DENIED") {
           throw err;
         }
@@ -1085,7 +1085,7 @@ STRICT INSTRUCTIONS:
        - Then for EVERY row of the requested section (Purchase Order Processing and/or Sales Order Processing), create ALL non-zero voucher stages in strict chronological order:
          1) Purchase Order (if Purchase Order qty > 0): "voucherType": "Purchase Order", "orderNumber": "PO-1", "partyGroup": "Sundry Creditors", "withTax": false. (Or "Sales Order" with "SO-1", "Sundry Debtors".)
          2) Receipt Note (CRITICAL — NEVER SKIP when Receipt Note column has qty > 0!): "voucherType": "Receipt Note", "orderNumber": "RN-1", "referenceOrderNo": "PO-1", "partyGroup": "Sundry Creditors", "withTax": false, "items" with the Receipt Note qty. (Or "Delivery Note" with "DN-1", "referenceOrderNo": "SO-1", "Sundry Debtors" when Delivery Qty > 0.)
-         3) Purchase (if Purchase qty > 0): "voucherType": "Purchase", "referenceOrderNo": "RN-1" (or "PO-1" if no RN), "skipStockUpdate": true (ONLY when a Receipt Note was created above so stock isn't double-counted!), "partyGroup": "Sundry Creditors", "withTax": false, "items" with Purchase qty. (Or "Sales" against "DN-1" with "skipStockUpdate": true.)
+         3) Purchase (if Purchase qty > 0): "voucherType": "Purchase", "referenceOrderNo": "RN-1" (or "PO-1" if no RN), "skipStockUpdate": true (ONLY when a Receipt Note was created above so stock isn't double-counted!), "partyGroup": "Sundry Creditors", "withTax": false, "items" with Purchase qty. (Or "Sales" against "DN-1" with "skipStockUpdate": true. Note: if the Sales table has NO separate Sales Rate column and no selling margin was given, use the item Cost/Purchase Rate and mention in "reply" that Sales used the Purchase Rate so Gross Profit will be 0 unless selling rates are edited.)
          4) Payment (if Pay amount > 0): "voucherType": "Payment", "accountName": "Cash", "counterpartyName": Party Name, "counterpartyGroup": "Sundry Creditors", "amount": Pay amount. (Or "Receipt" with "Sundry Debtors" when Receipt amount > 0.)
      ALWAYS choose actionType="BATCH_ACTIONS" and put EVERY action in "batchActions" in logical order (products/cost centers before vouchers)! NEVER skip Receipt Note or Delivery Note when the sheet has non-zero quantities in those columns!
    - AUTOMATIC EXECUTION ("autoExecute"): Set "autoExecute": true whenever a file is attached AND the user gives an action instruction (or attaches a bill/sheet to process), OR whenever the user asks for automatic/direct execution. Only set "autoExecute": false if actionType is "DELETE_VOUCHER" or if the user explicitly asks to review/preview before saving.
@@ -1146,9 +1146,9 @@ STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching the
 
       const response = await generateWithFallback({
         contents: assistantContents,
-        models: hasFileAttachment ? ["gemini-4-hydrogen", "gemini-3.5-flash-lite"] : ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
         attemptsPerModel: hasFileAttachment ? 2 : 3,
-        timeoutMs: hasFileAttachment ? 45000 : 20000,
+        timeoutMs: hasFileAttachment ? 60000 : 20000,
         config: {
           systemInstruction: systemPrompt,
           responseMimeType: "application/json",

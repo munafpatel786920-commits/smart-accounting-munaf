@@ -1250,7 +1250,7 @@ export default function AiAssistantWidget() {
             }
 
             const qty = Math.max(0.001, Number(it.quantity) || 1);
-            const rate = Math.max(0, Number(it.rate) || (isSalesSide ? prod?.salesPrice : prod?.purchasePrice) || 0);
+            const rate = Math.max(0, Number(it.rate) || (isSalesSide ? (prod?.salesPrice || prod?.purchasePrice) : (prod?.purchasePrice || prod?.salesPrice)) || 0);
             const disc = Math.min(100, Math.max(0, Number(it.discountPercent) || 0));
             const lineAmt = Number((qty * rate * (1 - disc / 100)).toFixed(2));
             const lineTax = applyTax ? Number(((lineAmt * itemGstRate) / 100).toFixed(2)) : 0;

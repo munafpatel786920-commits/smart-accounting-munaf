@@ -3081,7 +3081,7 @@ export default function Reports() {
                           </div>
                         )}
 
-                        {financialData.grossProfit > 0 && (
+                        {financialData.grossProfit >= 0 && (
                           <div className="flex justify-between font-bold text-gray-900 pt-3 mt-4 border-t border-dashed border-gray-300">
                             <span>Gross Profit c/o</span>
                             <span>{formatBalance(financialData.grossProfit)}</span>
@@ -3179,7 +3179,7 @@ export default function Reports() {
                           </div>
                         )}
 
-                        {financialData.netProfit > 0 && (
+                        {financialData.netProfit >= 0 && (
                           <div className="flex justify-between font-bold text-blue-800 pt-3 mt-4 border-t border-dashed border-gray-300">
                             <span>Net Profit</span>
                             <span>{formatBalance(financialData.netProfit)}</span>
@@ -3189,7 +3189,7 @@ export default function Reports() {
 
                       {/* Credit Side - Indirect Incomes */}
                       <div className="p-3 space-y-1">
-                        {financialData.grossProfit > 0 && (
+                        {financialData.grossProfit >= 0 && (
                           <div className="flex justify-between font-medium text-gray-800 mb-2">
                             <span>Gross Profit b/f</span>
                             <span>{formatBalance(financialData.grossProfit)}</span>
@@ -3233,6 +3233,12 @@ export default function Reports() {
                         <span>{formatBalance(totalPlCr)}</span>
                       </div>
                     </div>
+
+                    {Math.abs(financialData.grossProfit) < 0.01 && financialData.salesTotal > 0 && (
+                      <div className="mx-3 mt-3 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-sans text-[11px]">
+                        Note: Gross Profit is {formatBalance(0)} because total Sales + Closing Stock equals Opening Stock + Purchases (Sales rate matches Purchase cost). Update Sales item rates if a selling margin applies.
+                      </div>
+                    )}
                   </div>
                 );
               })()}
