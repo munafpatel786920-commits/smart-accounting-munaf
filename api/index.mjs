@@ -6,7 +6,16 @@ function parseJsonSafe(rawText) {
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
-  return JSON.parse(cleaned);
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    throw new SyntaxError("Invalid JSON response returned by AI.");
+  }
 }
 
 function getConfiguredApiKey() {
@@ -125,7 +134,7 @@ async function generateWithFallback(params) {
     "gemini-4-hydrogen",
   ];
   const baseTimeoutMs = params.timeoutMs || 18000;
-  const attempts = params.attemptsPerModel || 2;
+  const attempts = params.attemptsPerModel || 3;
   const timedOutModels = new Set();
   let lastErr;
   for (let attempt = 0; attempt < attempts; attempt++) {
@@ -170,10 +179,14 @@ async function generateWithFallback(params) {
         if (mapped.code === "API_KEY_INVALID" || mapped.code === "PERMISSION_DENIED") {
           throw err;
         }
+        if (mapped.code === "SERVICE_UNAVAILABLE" || mapped.code === "RESOURCE_EXHAUSTED") {
+          await new Promise((r) => setTimeout(r, 400 + Math.floor(Math.random() * 350)));
+        }
       }
     }
     if (attempt < attempts - 1) {
-      await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+      const backoffMs = 900 * Math.pow(2, attempt) + Math.floor(Math.random() * 400);
+      await new Promise((r) => setTimeout(r, backoffMs));
     }
   }
   throw lastErr || new Error("No response returned from Gemini.");
@@ -899,10 +912,11 @@ STRICT EXTRACTION RULES:
   });
 
   app.post("/api/gemini/assistant", async (req, res) => {
-    const { message, audioBase64, audioMimeType, history, context } = req.body || {};
+    const { message, audioBase64, audioMimeType, attachment, history, context } = req.body || {};
     let resolvedText = String(message || "").trim();
     let transcript = "";
     const ctx = context || {};
+    const hasFileAttachment = Boolean(attachment && (attachment.fileBase64 || attachment.textContent));
 
     try {
       const { apiKey, ai, audioAi } = getAiClients();
@@ -961,11 +975,15 @@ STRICT EXTRACTION RULES:
         }
       }
 
-      if (!resolvedText) {
+      if (!resolvedText && !hasFileAttachment) {
         return res.status(400).json({
-          error: "Could not detect any spoken or typed accounting instruction. Please speak clearly or type your request.",
+          error: "Could not detect any spoken, typed, or attached accounting input. Please type, speak, or attach a file.",
           code: "EMPTY_INPUT",
         });
+      }
+
+      if (!resolvedText && hasFileAttachment) {
+        resolvedText = `Analyze the attached file "${attachment.fileName || "document"}" and prepare the matching voucher, ledger, stock item, or summary answer.`;
       }
 
       const ledgersSummary = Array.isArray(ctx.ledgers)
@@ -1029,14 +1047,14 @@ STRICT INSTRUCTIONS:
    - "ANSWER": User asks a question about balances, profit/loss, sales, purchases, receivables/payables, stock levels, or needs accounting guidance. Give accurate numbers directly from the live context above!
    - "NAVIGATE": User wants to open/view a page or report. Pick exact "route":
      "/dashboard", "/vouchers", "/ledgers", "/groups", "/inventory", "/godowns", "/cost-centers", "/budgets", "/reports", "/reports?type=DAYBOOK", "/reports?type=PL", "/reports?type=BS", "/reports?type=TRIAL", "/reports?type=STOCK", "/reports?type=GST", "/reports?type=BRS", "/reports?type=LEDGER", "/reports?type=OUTSTANDING", "/settings", "/company", "/payroll".
-      Optionally set "voucherType" if navigating to vouchers (e.g. "Sales", "Purchase", "Sales Order", "Purchase Order", "Payment", "Receipt", "Contra", "Journal") and "viewMode" ("entry" or "list").
+      Optionally set "voucherType" if navigating to vouchers (e.g. "Sales", "Purchase", "Sales Order", "Purchase Order", "Receipt Note", "Delivery Note", "Payment", "Receipt", "Contra", "Journal") and "viewMode" ("entry" or "list").
    - "OPEN_SCANNER": User wants to open a document scanner:
      "scannerType": "BILL_SCANNER" (Purchase Bill / Expense Receipt scan), "BANK_SCANNER" (Bank Statement scan), "INVENTORY_SCANNER" (Price List / Stock Sheet scan), or "PARTY_SCANNER" (GST Certificate / Visiting Card scan for Customer or Supplier ledger).
-   - "CREATE_VOUCHER": User wants to create a Sales, Purchase, Sales Order, Purchase Order, Payment, Receipt, Contra, Journal, Credit Note, Debit Note, or Stock Journal (Godown-to-Godown Stock Transfer) entry.
-     - For Sales / Purchase / Sales Order / Purchase Order / Credit Note / Debit Note (Invoice mode):
-       ALWAYS fill ALL of these fields: "voucherType" ("Sales" | "Purchase" | "Sales Order" | "Purchase Order" | "Credit Note" | "Debit Note"), "date" (YYYY-MM-DD), "orderNumber" (optional PO/SO number if user specifies one like "PO-105" or "SO-12"), "partyName" (exact customer/supplier name, matching EXISTING LEDGERS if similar), "partyGroup" ("Sundry Debtors" for Sales/Sales Order/Credit Note, "Sundry Creditors" for Purchase/Purchase Order/Debit Note), "withTax" (boolean — true if GST/tax mentioned or applicable, false if without tax/cash/no-gst specified), "gstRate" (number e.g. 5, 12, 18, 28, or 0), "isInterState" (boolean, true if IGST mentioned), "items" (NON-EMPTY array of line items), "amount" (taxable subtotal or total), and "narration".
-        Use "Sales Order" when the user says "sales order", "SO", "customer order", or "order mila/confirm hua" (booking an order from a customer). Use "Purchase Order" when the user says "purchase order", "PO", or "supplier ko order dena/banao" (placing an order to a vendor).
-        CRITICAL RULE FOR STOCK ITEMS & MULTI-GST & RATE-WISE LEDGERS: You MUST populate "items" with EVERY product/service mentioned by the user! Each item MUST have: { productName (ALWAYS match the exact name from EXISTING STOCK ITEMS if the user says a short/partial name, e.g. user says "Cement" and stock has "Cement Bag" -> use "Cement Bag"), quantity (number, default 1), rate (unit price BEFORE tax; if item has no rate mentioned, use purchasePrice/salesPrice from EXISTING STOCK ITEMS or derive from total), unit (e.g. "Bag", "Pcs", "Kg"), gstRate (item's specific GST% such as 0, 5, 12, 18, 28 — ALWAYS keep per-item GST% distinct when items have different GST rates or use the product's GST% from EXISTING STOCK ITEMS), discountPercent (0 if none) }. If a user gives a Multi-GST bill (e.g. Item A at 5% and Item B at 18%) OR asks for separate rate-wise ledgers (e.g. "Sales 18%, Sales 12%" / "Purchase 18%, Purchase 12%"), set "withTax": true, "useRateWiseLedgers": true, and put each item's exact "gstRate" inside "items" (the app will automatically map/create "Sales 18%", "Sales 12%", "Purchase 18%", etc. per item)! NEVER omit "items" for Sales/Purchase/Orders! Only if the user gave ONLY a lump-sum amount with zero product name (e.g. "Sales 5000 Ramesh ko"), create 1 item with productName matching their description/narration (not generic "Sales Item" unless truly unspecified), quantity=1, rate=amount.
+   - "CREATE_VOUCHER": User wants to create a Sales, Purchase, Sales Order, Purchase Order, Receipt Note, Delivery Note, Rejection In, Rejection Out, Payment, Receipt, Contra, Journal, Credit Note, Debit Note, or Stock Journal (Godown-to-Godown Stock Transfer) entry.
+     - For Sales / Purchase / Sales Order / Purchase Order / Receipt Note / Delivery Note / Rejection In / Rejection Out / Credit Note / Debit Note (Invoice mode):
+       ALWAYS fill ALL of these fields: "voucherType" ("Sales" | "Purchase" | "Sales Order" | "Purchase Order" | "Receipt Note" | "Delivery Note" | "Rejection In" | "Rejection Out" | "Credit Note" | "Debit Note"), "date" (YYYY-MM-DD), "orderNumber" (optional PO/SO/RN/DN tracking number), "referenceOrderNo" (optional linked PO/RN/SO/DN number), "skipStockUpdate" (boolean — true ONLY when Purchase/Sales fulfills a Receipt Note / Delivery Note so stock isn't double-counted), "partyName" (exact customer/supplier name, matching EXISTING LEDGERS if similar), "partyGroup" ("Sundry Debtors" for Sales/Sales Order/Delivery Note/Credit Note/Rejection In, "Sundry Creditors" for Purchase/Purchase Order/Receipt Note/Debit Note/Rejection Out), "withTax" (boolean — true if GST/tax mentioned or applicable, false if without tax/cash/no-gst specified), "gstRate" (number e.g. 5, 12, 18, 28, or 0), "isInterState" (boolean, true if IGST mentioned), "items" (NON-EMPTY array of line items), "amount" (taxable subtotal or total), and "narration".
+        Use "Sales Order" for booking an order from a customer ("sales order", "SO"), "Delivery Note" for dispatching goods against a Sales Order ("delivery note", "DN", "challan"), "Purchase Order" for placing an order to a vendor ("purchase order", "PO"), and "Receipt Note" for receiving goods against a Purchase Order ("receipt note", "RN", "GRN").
+        CRITICAL RULE FOR STOCK ITEMS & MULTI-GST & RATE-WISE LEDGERS: You MUST populate "items" with EVERY product/service mentioned by the user! Each item MUST have: { productName (ALWAYS match the exact name from EXISTING STOCK ITEMS if the user says a short/partial name, e.g. user says "Cement" and stock has "Cement Bag" -> use "Cement Bag"), quantity (number, default 1), rate (unit price BEFORE tax; if item has no rate mentioned, use purchasePrice/salesPrice from EXISTING STOCK ITEMS or derive from total), unit (e.g. "Bag", "Pcs", "Kg"), gstRate (item's specific GST% such as 0, 5, 12, 18, 28 — ALWAYS keep per-item GST% distinct when items have different GST rates or use the product's GST% from EXISTING STOCK ITEMS), discountPercent (0 if none) }. If a user gives a Multi-GST bill (e.g. Item A at 5% and Item B at 18%) OR asks for separate rate-wise ledgers (e.g. "Sales 18%, Sales 12%" / "Purchase 18%, Purchase 12%"), set "withTax": true, "useRateWiseLedgers": true, and put each item's exact "gstRate" inside "items" (the app will automatically map/create "Sales 18%", "Sales 12%", "Purchase 18%", etc. per item)! NEVER omit "items" for Sales/Purchase/Orders/Notes! Only if the user gave ONLY a lump-sum amount with zero product name (e.g. "Sales 5000 Ramesh ko"), create 1 item with productName matching their description/narration (not generic "Sales Item" unless truly unspecified), quantity=1, rate=amount.
      - For Payment / Receipt / Contra (Normal mode): ALWAYS fill ALL of these fields: "voucherType" ("Payment" | "Receipt" | "Contra"), "date" (YYYY-MM-DD, default todayDate), positive numeric "amount" (> 0), "accountName" ("Cash" or matching Bank ledger name), "counterpartyName" (exact expense/income/party name), "counterpartyGroup" ("Indirect Expenses", "Direct Expenses", "Indirect Incomes", "Sundry Creditors", "Sundry Debtors", "Cash-in-Hand", or "Bank Accounts"), and "narration", and leave "items" empty.
        CRITICAL RULE FOR LEDGER NAMING: NEVER substitute "Miscellaneous Expenses" / "Misc Exp" when the user mentions a specific expense, income, or party name! For example, "salary payment kiya 5000" MUST set counterpartyName="Salary", counterpartyGroup="Indirect Expenses", accountName="Cash", amount=5000, voucherType="Payment" — EVEN IF "Salary" is not in EXISTING LEDGERS yet (the app auto-creates it). Same for "Rent", "Electricity Bill", "Fuel & Conveyance", "Tea & Refreshment", "Wages", "Commission", or a party name like "Ramesh Traders". Only use "Miscellaneous Expenses" if the user gives no purpose/party at all.
        If the user did not specify any amount for Payment/Receipt/Contra, use actionType="ANSWER" to politely ask for the amount instead of setting amount=0. Note: In Contra, if withdrawing cash from bank, accountName="Cash" and counterpartyName=<Bank Name>; if depositing cash into bank, accountName=<Bank Name> and counterpartyName="Cash".
@@ -1053,172 +1071,88 @@ STRICT INSTRUCTIONS:
    - Output GST = Total GST (CGST + SGST + IGST) collected on Sales / Credit Notes.
    - Input GST = Total GST (CGST + SGST + IGST) paid on Purchase / Debit Notes.
    - Net GST Payable = Output GST - Input GST (if >= 0, else 0 or Input Tax Credit carry forward).
-   Give the exact breakdown in "reply" with clear numbers so the user gets the precise amount to pay!`;
+   Give the exact breakdown in "reply" with clear numbers so the user gets the precise amount to pay!
+4. ATTACHED FILE HANDLING & AUTOMATIC BATCH ACTIONS (when the user attaches a bill/invoice photo, PDF, GST certificate, visiting card, Excel, CSV, TXT, or bank statement):
+   - Carefully read EVERY row, line item, party, date, and amount from the attached image, PDF, or tabular data.
+   - If the user asks a pure read-only question ("check karo", "total kitna hai", "summary do", "batao"), use actionType="ANSWER" with exact numbers from the file.
+   - If the attached file contains ONE transaction/item (e.g., 1 Purchase Bill -> "CREATE_VOUCHER", 1 GST Card -> "CREATE_LEDGER", 1 Stock Item -> "CREATE_PRODUCT"), use the single matching actionType.
+   - IMPORTANT — MULTI-ROW / BULK FILE INSTRUCTIONS ("BATCH_ACTIONS"): Whenever the attached file OR user instruction involves creating/importing/saving MULTIPLE entries at once — such as:
+     * Multiple stock items from a price list / Excel / CSV ("sabhi items add karo", "stock sheet import karo")
+     * Multiple bank transactions from a bank statement ("bank statement ki saari entries daal do")
+     * Multiple invoices, bills, expenses, parties/ledgers, godowns, or cost centers ("is file me jitne bhi ledgers/vouchers hain bana do")
+     * Tally/ERP Practice Papers or Tabular Order Processing Sheets (with columns like "Item Name | Open Qty | Rate | Amount | Purch. Party / Sales Party | Purchase Order / Sales Order | Receipt Note / Delivery Qty | Purchase / Sales Qty | Pay / Receipt"):
+       - First create each Stock Item via "CREATE_PRODUCT" (include "stockGroup" from "Group:", "unit" from "Unit:", "openingStock" from "Open Qty", "purchasePrice" & "salesPrice" from "Rate", and "gstRate": 0 unless tax is specified; no separate CREATE_LEDGER needed unless asked because vouchers auto-create party ledgers).
+       - Then for EVERY row of the requested section (Purchase Order Processing and/or Sales Order Processing), create ALL non-zero voucher stages in strict chronological order:
+         1) Purchase Order (if Purchase Order qty > 0): "voucherType": "Purchase Order", "orderNumber": "PO-1", "partyGroup": "Sundry Creditors", "withTax": false. (Or "Sales Order" with "SO-1", "Sundry Debtors".)
+         2) Receipt Note (CRITICAL — NEVER SKIP when Receipt Note column has qty > 0!): "voucherType": "Receipt Note", "orderNumber": "RN-1", "referenceOrderNo": "PO-1", "partyGroup": "Sundry Creditors", "withTax": false, "items" with the Receipt Note qty. (Or "Delivery Note" with "DN-1", "referenceOrderNo": "SO-1", "Sundry Debtors" when Delivery Qty > 0.)
+         3) Purchase (if Purchase qty > 0): "voucherType": "Purchase", "referenceOrderNo": "RN-1" (or "PO-1" if no RN), "skipStockUpdate": true (ONLY when a Receipt Note was created above so stock isn't double-counted!), "partyGroup": "Sundry Creditors", "withTax": false, "items" with Purchase qty. (Or "Sales" against "DN-1" with "skipStockUpdate": true.)
+         4) Payment (if Pay amount > 0): "voucherType": "Payment", "accountName": "Cash", "counterpartyName": Party Name, "counterpartyGroup": "Sundry Creditors", "amount": Pay amount. (Or "Receipt" with "Sundry Debtors" when Receipt amount > 0.)
+     ALWAYS choose actionType="BATCH_ACTIONS" and put EVERY action in "batchActions" in logical order (products/cost centers before vouchers)! NEVER skip Receipt Note or Delivery Note when the sheet has non-zero quantities in those columns!
+   - AUTOMATIC EXECUTION ("autoExecute"): Set "autoExecute": true whenever a file is attached AND the user gives an action instruction (or attaches a bill/sheet to process), OR whenever the user asks for automatic/direct execution. Only set "autoExecute": false if actionType is "DELETE_VOUCHER" or if the user explicitly asks to review/preview before saving.
 
-      const userTurn = historyStr
+STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching these keys):
+{
+  "actionType": "ANSWER" | "NAVIGATE" | "OPEN_SCANNER" | "CREATE_VOUCHER" | "CREATE_LEDGER" | "CREATE_PRODUCT" | "CREATE_GODOWN" | "CREATE_COST_CENTER" | "BATCH_ACTIONS" | "DELETE_VOUCHER",
+  "autoExecute": boolean,
+  "reply": "Clear response in user's language",
+  "navigationTarget": { "route": string, "label": string, "voucherType": string, "viewMode": "entry"|"list" } | null,
+  "scannerType": "BILL_SCANNER" | "BANK_SCANNER" | "INVENTORY_SCANNER" | "PARTY_SCANNER" | null,
+  "voucherDraft": {
+    "voucherType": "Sales"|"Purchase"|"Sales Order"|"Purchase Order"|"Receipt Note"|"Delivery Note"|"Rejection In"|"Rejection Out"|"Payment"|"Receipt"|"Contra"|"Journal"|"Credit Note"|"Debit Note"|"Stock Journal",
+    "date": "YYYY-MM-DD",
+    "orderNumber": string,
+    "referenceOrderNo": string,
+    "skipStockUpdate": boolean,
+    "partyName": string,
+    "partyGroup": string,
+    "accountName": string,
+    "counterpartyName": string,
+    "counterpartyGroup": string,
+    "sourceGodown": string,
+    "destinationGodown": string,
+    "amount": number,
+    "withTax": boolean,
+    "isInterState": boolean,
+    "gstRate": number,
+    "useRateWiseLedgers": boolean,
+    "narration": string,
+    "items": [{ "productName": string, "quantity": number, "rate": number, "unit": string, "gstRate": number, "discountPercent": number }],
+    "costCenterAllocations": [{ "costCenterName": string, "categoryName": string, "amount": number }],
+    "journalLines": [{ "ledgerName": string, "side": "Dr"|"Cr", "amount": number, "group": string, "costCenterAllocations": [{ "costCenterName": string, "amount": number }] }]
+  } | null,
+  "ledgerDraft": { "ledgerName": string, "ledgerGroup": string, "openingBalance": number, "balanceType": "Dr"|"Cr", "gstNumber": string, "phone": string, "state": string } | null,
+  "productDraft": { "productName": string, "stockGroup": string, "unit": string, "hsnCode": string, "openingStock": number, "purchasePrice": number, "salesPrice": number, "gstRate": number } | null,
+  "godownDraft": { "godownName": string, "alias": string, "parentGodown": string, "address": string } | null,
+  "costCenterDraft": { "costCenterName": string, "categoryName": string } | null,
+  "batchActions": [{ "actionType": "CREATE_PRODUCT"|"CREATE_LEDGER"|"CREATE_GODOWN"|"CREATE_COST_CENTER"|"CREATE_VOUCHER", "summary": string, "productDraft": ..., "ledgerDraft": ..., "godownDraft": ..., "costCenterDraft": ..., "voucherDraft": ... }] | null,
+  "deleteTarget": { "voucherId": string, "voucherNumber": string, "voucherType": string, "partyName": string, "date": string, "totalAmount": number } | null
+}`;
+
+      const attachedTextSection =
+        hasFileAttachment && attachment.textContent
+          ? `\n\nATTACHED FILE (${attachment.fileName || "document"}, ${attachment.mimeType || "text/plain"}):\n${String(attachment.textContent).slice(0, 120000)}`
+          : hasFileAttachment
+            ? `\n\nATTACHED FILE: "${attachment.fileName || "document"}" (${attachment.mimeType || "binary"}) is attached inline. Inspect it thoroughly.`
+            : "";
+
+      const userTurnText = (historyStr
         ? `RECENT CHAT:\n${historyStr}\n\nCURRENT INSTRUCTION:\n${resolvedText}`
-        : `CURRENT INSTRUCTION:\n${resolvedText}`;
+        : `CURRENT INSTRUCTION:\n${resolvedText}`) + attachedTextSection;
 
-      const assistantSchema = {
-        type: Type.OBJECT,
-        properties: {
-          actionType: { type: Type.STRING },
-          reply: { type: Type.STRING },
-          navigationTarget: {
-            type: Type.OBJECT,
-            properties: {
-              route: { type: Type.STRING },
-              label: { type: Type.STRING },
-              voucherType: { type: Type.STRING },
-              viewMode: { type: Type.STRING },
-            },
-          },
-          scannerType: { type: Type.STRING },
-          voucherDraft: {
-            type: Type.OBJECT,
-            description: "Required whenever actionType is CREATE_VOUCHER. Fill all relevant fields for the voucher type, including items for Sales/Purchase, and costCenterAllocations whenever any cost center/department/branch/project allocation is mentioned.",
-            properties: {
-              voucherType: { type: Type.STRING, description: "Sales, Purchase, Sales Order, Purchase Order, Payment, Receipt, Contra, Journal, Credit Note, Debit Note, or Stock Journal" },
-              date: { type: Type.STRING, description: "YYYY-MM-DD" },
-              orderNumber: { type: Type.STRING, description: "Order number for Sales Order or Purchase Order (e.g. SO-101, PO-45)" },
-              partyName: { type: Type.STRING, description: "Customer/Supplier ledger name for Sales/Purchase/Sales Order/Purchase Order/Credit Note/Debit Note" },
-              partyGroup: { type: Type.STRING },
-              accountName: { type: Type.STRING, description: "Cash or Bank ledger name for Payment/Receipt/Contra (e.g. Cash)" },
-              counterpartyName: { type: Type.STRING, description: "Specific expense/income/party ledger name (e.g. Salary, Rent, Electricity Bill, Ramesh Traders)" },
-              counterpartyGroup: { type: Type.STRING, description: "Ledger group e.g. Indirect Expenses, Direct Expenses, Sundry Creditors, Sundry Debtors" },
-              sourceGodown: { type: Type.STRING, description: "Source godown/warehouse name for Stock Journal transfer (default Main Location)" },
-              destinationGodown: { type: Type.STRING, description: "Destination godown/warehouse name for Stock Journal transfer" },
-              amount: { type: Type.NUMBER, description: "Positive voucher amount in numbers" },
-              withTax: { type: Type.BOOLEAN, description: "true if GST/tax applies on Sales/Purchase invoice, else false" },
-              isInterState: { type: Type.BOOLEAN },
-              gstRate: { type: Type.NUMBER, description: "GST percentage e.g. 5, 12, 18, 28" },
-              useRateWiseLedgers: { type: Type.BOOLEAN, description: "true when different GST rates should post to separate rate-wise Sales/Purchase ledgers like Sales 18%, Sales 12%" },
-              narration: { type: Type.STRING, description: "Short accounting narration" },
-              items: {
-                type: Type.ARRAY,
-                description: "Line items for Sales, Purchase, Credit Note, Debit Note, or Stock Journal.",
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    productName: { type: Type.STRING, description: "Exact stock item name (match EXISTING STOCK ITEMS when possible)" },
-                    quantity: { type: Type.NUMBER, description: "Numeric quantity, default 1" },
-                    rate: { type: Type.NUMBER, description: "Unit price per item before tax" },
-                    unit: { type: Type.STRING, description: "Unit such as Pcs, Bag, Kg, Box, Ltr" },
-                    gstRate: { type: Type.NUMBER, description: "GST % for this item" },
-                    discountPercent: { type: Type.NUMBER },
-                    sourceGodown: { type: Type.STRING, description: "Source godown for this item in Stock Journal" },
-                    destinationGodown: { type: Type.STRING, description: "Destination godown for this item in Stock Journal" },
-                  },
-                  required: ["productName", "quantity", "rate"],
-                },
-              },
-              costCenterAllocations: {
-                type: Type.ARRAY,
-                description: "Cost Center allocations for this voucher (e.g. Marketing 30000, Sales Dept 20000)",
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    costCenterName: { type: Type.STRING },
-                    categoryName: { type: Type.STRING },
-                    amount: { type: Type.NUMBER },
-                  },
-                  required: ["costCenterName", "amount"],
-                },
-              },
-              journalLines: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    ledgerName: { type: Type.STRING },
-                    side: { type: Type.STRING },
-                    amount: { type: Type.NUMBER },
-                    group: { type: Type.STRING },
-                    costCenterAllocations: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          costCenterName: { type: Type.STRING },
-                          categoryName: { type: Type.STRING },
-                          amount: { type: Type.NUMBER },
-                        },
-                        required: ["costCenterName", "amount"],
-                      },
-                    },
-                  },
-                },
-              },
-            },
-            required: ["voucherType", "date", "amount"],
-          },
-          ledgerDraft: {
-            type: Type.OBJECT,
-            properties: {
-              ledgerName: { type: Type.STRING },
-              ledgerGroup: { type: Type.STRING },
-              openingBalance: { type: Type.NUMBER },
-              balanceType: { type: Type.STRING },
-              gstNumber: { type: Type.STRING },
-              phone: { type: Type.STRING },
-              state: { type: Type.STRING },
-            },
-          },
-          productDraft: {
-            type: Type.OBJECT,
-            properties: {
-              productName: { type: Type.STRING },
-              stockGroup: { type: Type.STRING },
-              unit: { type: Type.STRING },
-              hsnCode: { type: Type.STRING },
-              openingStock: { type: Type.NUMBER },
-              purchasePrice: { type: Type.NUMBER },
-              salesPrice: { type: Type.NUMBER },
-              gstRate: { type: Type.NUMBER },
-            },
-          },
-          godownDraft: {
-            type: Type.OBJECT,
-            properties: {
-              godownName: { type: Type.STRING },
-              alias: { type: Type.STRING },
-              parentGodown: { type: Type.STRING },
-              address: { type: Type.STRING },
-            },
-            required: ["godownName"],
-          },
-          costCenterDraft: {
-            type: Type.OBJECT,
-            properties: {
-              costCenterName: { type: Type.STRING },
-              categoryName: { type: Type.STRING },
-            },
-            required: ["costCenterName"],
-          },
-          deleteTarget: {
-            type: Type.OBJECT,
-            properties: {
-              voucherId: { type: Type.STRING },
-              voucherNumber: { type: Type.STRING },
-              voucherType: { type: Type.STRING },
-              partyName: { type: Type.STRING },
-              date: { type: Type.STRING },
-              totalAmount: { type: Type.NUMBER },
-            },
-          },
-        },
-        required: ["actionType", "reply"],
-      };
+      const assistantContents =
+        hasFileAttachment && attachment.fileBase64 && attachment.mimeType
+          ? [{ inlineData: { data: attachment.fileBase64, mimeType: attachment.mimeType } }, { text: userTurnText }]
+          : userTurnText;
 
       const response = await generateWithFallback({
-        contents: userTurn,
-        models: ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
-        attemptsPerModel: 2,
-        timeoutMs: 18000,
+        contents: assistantContents,
+        models: hasFileAttachment ? ["gemini-4-hydrogen", "gemini-3.5-flash-lite"] : ["gemini-3.5-flash-lite", "gemini-4-hydrogen"],
+        attemptsPerModel: hasFileAttachment ? 2 : 3,
+        timeoutMs: hasFileAttachment ? 45000 : 20000,
         config: {
           systemInstruction: systemPrompt,
           responseMimeType: "application/json",
-          responseSchema: assistantSchema,
+          maxOutputTokens: hasFileAttachment ? 16384 : 8192,
         },
       });
 
@@ -1232,6 +1166,7 @@ STRICT INSTRUCTIONS:
       let voucherDraft = parsed?.voucherDraft || null;
       let godownDraft = parsed?.godownDraft || null;
       let costCenterDraft = parsed?.costCenterDraft || null;
+      let batchActions = Array.isArray(parsed?.batchActions) ? parsed.batchActions : null;
 
       const looksLikeStockTransfer =
         (/\b(stock\s*journal|godown[\s-]*to[\s-]*godown)\b/i.test(resolvedText) ||
@@ -1244,7 +1179,7 @@ STRICT INSTRUCTIONS:
         /\b(create|banao|banavo|bana|add|new|naya|nava|banana|karna|karo|chahiye|start)\b/i.test(resolvedText) &&
         !/\b(kholo|open|dikhao|show|list|page|view|report|stock|summary)\b/i.test(resolvedText);
 
-      if (looksLikeCreateGodown && actionType !== "CREATE_GODOWN" && actionType !== "CREATE_VOUCHER") {
+      if (looksLikeCreateGodown && actionType !== "CREATE_GODOWN" && actionType !== "CREATE_VOUCHER" && actionType !== "BATCH_ACTIONS") {
         actionType = "CREATE_GODOWN";
       }
 
@@ -1254,7 +1189,7 @@ STRICT INSTRUCTIONS:
         !/\b(allocate|allocation|split|payment|paid|pay|receipt|received|sales|purchase|journal|contra|voucher|entry|bill|invoice|order|salary|rent|expense|expenses)\b/i.test(resolvedText) &&
         !/\b(kholo|open|dikhao|show|list|page|view|report|breakup|summary)\b/i.test(resolvedText);
 
-      if (looksLikeCreateCostCenter && actionType !== "CREATE_COST_CENTER" && actionType !== "CREATE_VOUCHER") {
+      if (looksLikeCreateCostCenter && actionType !== "CREATE_COST_CENTER" && actionType !== "CREATE_VOUCHER" && actionType !== "BATCH_ACTIONS") {
         actionType = "CREATE_COST_CENTER";
       }
 
@@ -1328,6 +1263,13 @@ STRICT INSTRUCTIONS:
           "purchase",
           "purchases",
           "purchase order",
+          "receipt note",
+          "rn",
+          "grn",
+          "delivery note",
+          "dn",
+          "rejection in",
+          "rejection out",
           "credit note",
           "debit note",
         ].includes(vtLower);
@@ -1511,13 +1453,20 @@ Instruction: ${resolvedText}`;
         if (isInvoiceMode) {
           if (vtLower === "sales order" || vtLower === "sale order") voucherDraft.voucherType = "Sales Order";
           else if (vtLower === "purchase order") voucherDraft.voucherType = "Purchase Order";
+          else if (vtLower === "receipt note" || vtLower === "rn" || vtLower === "grn") voucherDraft.voucherType = "Receipt Note";
+          else if (vtLower === "delivery note" || vtLower === "dn") voucherDraft.voucherType = "Delivery Note";
+          else if (vtLower === "rejection in") voucherDraft.voucherType = "Rejection In";
+          else if (vtLower === "rejection out") voucherDraft.voucherType = "Rejection Out";
 
           const isSalesSide =
             vtLower === "sales" ||
             vtLower === "sale" ||
             vtLower === "credit note" ||
             vtLower === "sales order" ||
-            vtLower === "sale order";
+            vtLower === "sale order" ||
+            vtLower === "delivery note" ||
+            vtLower === "dn" ||
+            vtLower === "rejection in";
 
           // Infer orderNumber if mentioned like PO-105 or SO-12
           if (!voucherDraft.orderNumber && (vtLower.includes("order"))) {
@@ -1811,9 +1760,307 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         }
       }
 
+      // Normalization for BATCH_ACTIONS sub-items
+      if (actionType === "BATCH_ACTIONS" && Array.isArray(batchActions)) {
+        const ccListBatch = Array.isArray(ctx.costCenters) ? ctx.costCenters : [];
+        const stockListBatch = Array.isArray(ctx.products) ? ctx.products : [];
+        const batchProductMeta = new Map();
+        const batchPoNumbers = new Map();
+        const batchSoNumbers = new Map();
+        const batchRnNumbers = new Map();
+        const batchDnNumbers = new Map();
+        let batchPoSeq = 1;
+        let batchSoSeq = 1;
+        let batchRnSeq = 1;
+        let batchDnSeq = 1;
+
+        const subTypeAliases = {
+          CREATE_STOCK_ITEM: "CREATE_PRODUCT",
+          CREATE_ITEM: "CREATE_PRODUCT",
+          ADD_PRODUCT: "CREATE_PRODUCT",
+          ADD_STOCK_ITEM: "CREATE_PRODUCT",
+          CREATE_PARTY: "CREATE_LEDGER",
+          ADD_LEDGER: "CREATE_LEDGER",
+          CREATE_ACCOUNT: "CREATE_LEDGER",
+          ADD_GODOWN: "CREATE_GODOWN",
+          CREATE_WAREHOUSE: "CREATE_GODOWN",
+          ADD_COST_CENTER: "CREATE_COST_CENTER",
+          CREATE_COST_CENTRE: "CREATE_COST_CENTER",
+          ADD_VOUCHER: "CREATE_VOUCHER",
+          VOUCHER: "CREATE_VOUCHER",
+          CREATE_INVOICE: "CREATE_VOUCHER",
+          CREATE_ORDER: "CREATE_VOUCHER",
+        };
+        const vTypeAliases = {
+          sales: "Sales",
+          sale: "Sales",
+          "sales order": "Sales Order",
+          "sale order": "Sales Order",
+          so: "Sales Order",
+          purchase: "Purchase",
+          purchases: "Purchase",
+          "purchase order": "Purchase Order",
+          po: "Purchase Order",
+          "receipt note": "Receipt Note",
+          rn: "Receipt Note",
+          grn: "Receipt Note",
+          "delivery note": "Delivery Note",
+          dn: "Delivery Note",
+          "rejection in": "Rejection In",
+          "rejection out": "Rejection Out",
+          payment: "Payment",
+          payments: "Payment",
+          receipt: "Receipt",
+          receipts: "Receipt",
+          contra: "Contra",
+          journal: "Journal",
+          "credit note": "Credit Note",
+          "debit note": "Debit Note",
+          "stock journal": "Stock Journal",
+          "stock transfer": "Stock Journal",
+          "godown transfer": "Stock Journal",
+        };
+
+        batchActions = batchActions
+          .filter((item) => item && item.actionType)
+          .map((item) => {
+            const rawSub = String(item.actionType || "").trim().toUpperCase();
+            const subType = subTypeAliases[rawSub] || rawSub;
+
+            if (subType === "CREATE_PRODUCT" && item.productDraft) {
+              const pd = { ...item.productDraft };
+              const cleanName = String(pd.productName || pd.name || "").trim();
+              if (!cleanName) return null;
+              let cleanUnit = String(pd.unit || "Pcs").trim();
+              if (cleanUnit.includes("—")) {
+                cleanUnit = cleanUnit.split("—")[0].trim() || "Pcs";
+              }
+              const normalizedPd = {
+                ...pd,
+                productName: cleanName,
+                stockGroup: String(pd.stockGroup || "Primary").trim() || "Primary",
+                unit: cleanUnit || "Pcs",
+                hsnCode: String(pd.hsnCode || "").trim(),
+                openingStock: Math.max(0, Number(pd.openingStock ?? pd.openingQty ?? 0) || 0),
+                purchasePrice: Math.max(0, Number(pd.purchasePrice ?? pd.rate ?? 0) || 0),
+                salesPrice: Math.max(0, Number(pd.salesPrice ?? pd.rate ?? pd.purchasePrice ?? 0) || 0),
+                gstRate: pd.gstRate !== undefined && pd.gstRate !== null ? Math.max(0, Number(pd.gstRate) || 0) : Number(ctx.defaultTaxRate ?? 18),
+              };
+              batchProductMeta.set(cleanName.toLowerCase(), normalizedPd);
+              return { ...item, actionType: "CREATE_PRODUCT", productDraft: normalizedPd };
+            }
+
+            if (subType === "CREATE_LEDGER" && item.ledgerDraft) {
+              const ld = { ...item.ledgerDraft };
+              const cleanName = String(ld.ledgerName || ld.name || "").trim();
+              if (!cleanName) return null;
+              return {
+                ...item,
+                actionType: "CREATE_LEDGER",
+                ledgerDraft: {
+                  ...ld,
+                  ledgerName: cleanName,
+                  ledgerGroup: String(ld.ledgerGroup || "Sundry Debtors").trim() || "Sundry Debtors",
+                  openingBalance: Math.max(0, Number(ld.openingBalance) || 0),
+                  balanceType: ld.balanceType === "Cr" ? "Cr" : "Dr",
+                },
+              };
+            }
+
+            if (subType === "CREATE_VOUCHER" && item.voucherDraft) {
+              const vd = { ...item.voucherDraft };
+              if (!vd.date) vd.date = ctx.todayDate || new Date().toISOString().split("T")[0];
+              const vtLow = String(vd.voucherType || "").trim().toLowerCase();
+              vd.voucherType = vTypeAliases[vtLow] || vd.voucherType || "Payment";
+              const normVtLow = String(vd.voucherType).trim().toLowerCase();
+              const isNormalBatch = ["payment", "receipt", "contra"].includes(normVtLow);
+              const isInvoiceBatch = [
+                "sales",
+                "purchase",
+                "sales order",
+                "purchase order",
+                "receipt note",
+                "delivery note",
+                "rejection in",
+                "rejection out",
+                "credit note",
+                "debit note",
+              ].includes(normVtLow);
+              const isSalesSide = ["sales", "credit note", "sales order", "delivery note", "rejection in"].includes(normVtLow);
+
+              if (isNormalBatch) {
+                if (!vd.accountName) {
+                  vd.accountName = /\b(bank|upi|neft|rtgs|imps|cheque|chq|online)\b/i.test(`${resolvedText} ${vd.narration || ""}`)
+                    ? "Bank"
+                    : "Cash";
+                }
+                vd.counterpartyName = String(vd.counterpartyName || vd.partyName || "").trim();
+                const itemsFallback = Array.isArray(vd.items)
+                  ? vd.items.reduce((s, it) => s + Math.max(0, Number(it?.quantity) || 1) * Math.max(0, Number(it?.rate) || 0), 0)
+                  : 0;
+                const finalAmt = Math.max(0, Number(vd.amount) || itemsFallback || 0);
+                if (finalAmt <= 0) return null;
+                vd.amount = Number(finalAmt.toFixed(2));
+                vd.withTax = false;
+                vd.gstRate = 0;
+              }
+
+              if (isInvoiceBatch && Array.isArray(vd.items)) {
+                const hadItems = vd.items.length > 0;
+                const positiveItems = vd.items.filter((it) => Number(it?.quantity) > 0);
+                if (hadItems && positiveItems.length === 0) {
+                  return null;
+                }
+                vd.items = positiveItems.map((it) => {
+                  const rawName = String(it?.productName || "").trim();
+                  const lowerName = rawName.toLowerCase();
+                  const matchedProd = lowerName
+                    ? stockListBatch.find((p) => String(p.name || "").trim().toLowerCase() === lowerName) ||
+                      batchProductMeta.get(lowerName)
+                    : null;
+                  const fallbackRate = matchedProd ? Number(isSalesSide ? matchedProd.salesPrice : matchedProd.purchasePrice) : 0;
+                  const qty = Math.max(0.001, Number(it?.quantity) || 1);
+                  const rate = Math.max(0, Number(it?.rate) || fallbackRate || 0);
+                  const explicitNoTax = vd.withTax === false;
+                  const itemGst = explicitNoTax
+                    ? 0
+                    : it?.gstRate !== undefined && it?.gstRate !== null
+                      ? Number(it.gstRate)
+                      : Number(vd.gstRate ?? matchedProd?.gstRate ?? ctx.defaultTaxRate ?? 18);
+                  return {
+                    ...it,
+                    productName: matchedProd?.name || matchedProd?.productName || rawName,
+                    quantity: qty,
+                    rate,
+                    unit: String(it?.unit || matchedProd?.unit || "Pcs").trim() || "Pcs",
+                    gstRate: itemGst,
+                  };
+                });
+                const itemsSum = vd.items.reduce((s, it) => s + (Number(it.quantity) || 0) * (Number(it.rate) || 0), 0);
+                if (!Number(vd.amount) || Number(vd.amount) <= 0) {
+                  vd.amount = Number(itemsSum.toFixed(2));
+                }
+                if (vd.withTax === false) {
+                  vd.gstRate = 0;
+                }
+
+                const partyKey = String(vd.partyName || "").trim().toLowerCase();
+                const itemKey = String(vd.items[0]?.productName || "").trim().toLowerCase();
+                const pairKey = `${partyKey}|${itemKey}`;
+
+                if (vd.voucherType === "Purchase Order") {
+                  const poNo = String(vd.orderNumber || "").trim() || `PO-${batchPoSeq}`;
+                  batchPoSeq++;
+                  vd.orderNumber = poNo;
+                  batchPoNumbers.set(pairKey, poNo);
+                  if (!batchPoNumbers.has(partyKey)) batchPoNumbers.set(partyKey, poNo);
+                } else if (vd.voucherType === "Sales Order") {
+                  const soNo = String(vd.orderNumber || "").trim() || `SO-${batchSoSeq}`;
+                  batchSoSeq++;
+                  vd.orderNumber = soNo;
+                  batchSoNumbers.set(pairKey, soNo);
+                  if (!batchSoNumbers.has(partyKey)) batchSoNumbers.set(partyKey, soNo);
+                } else if (vd.voucherType === "Receipt Note") {
+                  const rnNo = String(vd.orderNumber || "").trim() || `RN-${batchRnSeq}`;
+                  batchRnSeq++;
+                  vd.orderNumber = rnNo;
+                  if (!vd.referenceOrderNo) {
+                    vd.referenceOrderNo = batchPoNumbers.get(pairKey) || batchPoNumbers.get(partyKey) || "";
+                  }
+                  batchRnNumbers.set(pairKey, rnNo);
+                  if (!batchRnNumbers.has(partyKey)) batchRnNumbers.set(partyKey, rnNo);
+                } else if (vd.voucherType === "Delivery Note") {
+                  const dnNo = String(vd.orderNumber || "").trim() || `DN-${batchDnSeq}`;
+                  batchDnSeq++;
+                  vd.orderNumber = dnNo;
+                  if (!vd.referenceOrderNo) {
+                    vd.referenceOrderNo = batchSoNumbers.get(pairKey) || batchSoNumbers.get(partyKey) || "";
+                  }
+                  batchDnNumbers.set(pairKey, dnNo);
+                  if (!batchDnNumbers.has(partyKey)) batchDnNumbers.set(partyKey, dnNo);
+                } else if (vd.voucherType === "Purchase") {
+                  const matchedRn = batchRnNumbers.get(pairKey) || batchRnNumbers.get(partyKey);
+                  if (matchedRn) {
+                    if (!vd.referenceOrderNo) vd.referenceOrderNo = matchedRn;
+                    vd.skipStockUpdate = true;
+                  } else if (!vd.referenceOrderNo) {
+                    vd.referenceOrderNo = batchPoNumbers.get(pairKey) || batchPoNumbers.get(partyKey) || undefined;
+                  }
+                } else if (vd.voucherType === "Sales") {
+                  const matchedDn = batchDnNumbers.get(pairKey) || batchDnNumbers.get(partyKey);
+                  if (matchedDn) {
+                    if (!vd.referenceOrderNo) vd.referenceOrderNo = matchedDn;
+                    vd.skipStockUpdate = true;
+                  } else if (!vd.referenceOrderNo) {
+                    vd.referenceOrderNo = batchSoNumbers.get(pairKey) || batchSoNumbers.get(partyKey) || undefined;
+                  }
+                }
+              }
+
+              if (Array.isArray(vd.costCenterAllocations) && vd.costCenterAllocations.length > 0) {
+                vd.costCenterAllocations = vd.costCenterAllocations
+                  .filter((a) => String(a?.costCenterName || "").trim().length > 0)
+                  .map((a) => {
+                    const matched = ccListBatch.find((c) => String(c.name || "").trim().toLowerCase() === String(a.costCenterName || "").trim().toLowerCase());
+                    return {
+                      costCenterName: matched?.name || String(a.costCenterName || "").trim(),
+                      categoryName: String(a.categoryName || matched?.categoryName || "").trim() || undefined,
+                      amount: Number(Number(a.amount || vd.amount || 0).toFixed(2)),
+                    };
+                  });
+              }
+              return { ...item, actionType: "CREATE_VOUCHER", voucherDraft: vd };
+            }
+            if (subType === "CREATE_GODOWN" && item.godownDraft) {
+              const gName = String(item.godownDraft.godownName || "").trim();
+              if (!gName) return null;
+              return {
+                ...item,
+                actionType: "CREATE_GODOWN",
+                godownDraft: {
+                  godownName: gName,
+                  alias: String(item.godownDraft.alias || "").trim(),
+                  parentGodown: String(item.godownDraft.parentGodown || "Primary").trim() || "Primary",
+                  address: String(item.godownDraft.address || "").trim(),
+                },
+              };
+            }
+            if (subType === "CREATE_COST_CENTER" && item.costCenterDraft) {
+              const ccName = String(item.costCenterDraft.costCenterName || "").trim();
+              if (!ccName) return null;
+              return {
+                ...item,
+                actionType: "CREATE_COST_CENTER",
+                costCenterDraft: {
+                  costCenterName: ccName,
+                  categoryName: String(item.costCenterDraft.categoryName || "").trim(),
+                },
+              };
+            }
+            return { ...item, actionType: subType };
+          })
+          .filter(Boolean);
+      }
+
+      const isWriteAction = [
+        "CREATE_VOUCHER",
+        "CREATE_LEDGER",
+        "CREATE_PRODUCT",
+        "CREATE_GODOWN",
+        "CREATE_COST_CENTER",
+        "BATCH_ACTIONS",
+      ].includes(actionType);
+      const explicitPreviewOnly = /\b(preview|sirf\s*batao|only\s*tell|save\s*mat|do\s*not\s*save|mat\s*banao)\b/i.test(resolvedText);
+      const explicitAutoRequested = /\b(automatic|automatically|auto[\s-]*save|seedhe\s*save|direct\s*save)\b/i.test(resolvedText);
+      const autoExecute =
+        isWriteAction &&
+        !explicitPreviewOnly &&
+        (Boolean(parsed?.autoExecute) || hasFileAttachment || explicitAutoRequested);
+
       res.json({
         transcript: transcript || undefined,
         actionType,
+        autoExecute,
         reply: String(parsed?.reply || ""),
         navigationTarget: parsed?.navigationTarget || null,
         scannerType: parsed?.scannerType || null,
@@ -1822,6 +2069,7 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         productDraft: parsed?.productDraft || null,
         godownDraft,
         costCenterDraft,
+        batchActions: actionType === "BATCH_ACTIONS" ? batchActions : null,
         deleteTarget: parsed?.deleteTarget || null,
       });
     } catch (error) {

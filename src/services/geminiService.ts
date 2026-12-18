@@ -1,46 +1,63 @@
 async function postGeminiJson<T>(url: string, payload: unknown, timeoutMs: number = 90000): Promise<T> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = Date.now();
+  const maxRetries = 2;
 
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const elapsed = Date.now() - startedAt;
+    const remaining = Math.max(5000, timeoutMs - elapsed);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), remaining);
 
-    const contentType = (response.headers.get("content-type") || "").toLowerCase();
-    if (!contentType.includes("application/json")) {
-      if (response.status === 404) {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+
+      const contentType = (response.headers.get("content-type") || "").toLowerCase();
+      if (!contentType.includes("application/json")) {
+        if (response.status === 404) {
+          throw new Error(
+            "AI backend endpoint not found (404). Make sure the deployment includes the /api serverless routes or node server.ts."
+          );
+        }
+        if (response.status === 413) {
+          throw new Error(
+            "Uploaded file is too large for the server (max ~3 MB PDF). Please upload a smaller PDF or compressed photo."
+          );
+        }
+        if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxRetries && Date.now() - startedAt + 6000 < timeoutMs) {
+          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+          continue;
+        }
         throw new Error(
-          "AI backend endpoint not found (404). Make sure the deployment includes the /api serverless routes or node server.ts."
+          `AI server returned an unexpected response (${response.status}). Please refresh or check GEMINI_API_KEY in Environment Variables.`
         );
       }
-      if (response.status === 413) {
-        throw new Error(
-          "Uploaded file is too large for the server (max ~3 MB PDF). Please upload a smaller PDF or compressed photo."
-        );
-      }
-      throw new Error(
-        `AI server returned an unexpected response (${response.status}). Please refresh or check GEMINI_API_KEY in Environment Variables.`
-      );
-    }
 
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(data?.error || `AI request failed (${response.status})`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxRetries && Date.now() - startedAt + 6000 < timeoutMs) {
+          await new Promise((r) => setTimeout(r, 1800 * (attempt + 1)));
+          continue;
+        }
+        throw new Error(data?.error || `AI request failed (${response.status})`);
+      }
+      return data as T;
+    } catch (err: any) {
+      if (err?.name === "AbortError") {
+        throw new Error("AI request timed out. Please try again.");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeoutId);
     }
-    return data as T;
-  } catch (err: any) {
-    if (err?.name === "AbortError") {
-      throw new Error("AI request timed out. Please try again.");
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
   }
+
+  throw new Error("AI request failed. Please try again.");
 }
 
 function readBlobAsDataUrl(blob: Blob): Promise<string> {
@@ -280,6 +297,8 @@ export interface AssistantVoucherDraft {
   voucherType: string;
   date?: string;
   orderNumber?: string;
+  referenceOrderNo?: string;
+  skipStockUpdate?: boolean;
   partyName?: string;
   partyGroup?: string;
   accountName?: string;
@@ -362,9 +381,30 @@ export interface AssistantCostCenterDraft {
   categoryName?: string;
 }
 
+export interface AssistantBatchActionItem {
+  actionType: 'CREATE_VOUCHER' | 'CREATE_LEDGER' | 'CREATE_PRODUCT' | 'CREATE_GODOWN' | 'CREATE_COST_CENTER';
+  summary?: string;
+  voucherDraft?: AssistantVoucherDraft | null;
+  ledgerDraft?: AssistantLedgerDraft | null;
+  productDraft?: AssistantProductDraft | null;
+  godownDraft?: AssistantGodownDraft | null;
+  costCenterDraft?: AssistantCostCenterDraft | null;
+}
+
 export interface AssistantActionPlan {
   transcript?: string;
-  actionType: 'ANSWER' | 'NAVIGATE' | 'OPEN_SCANNER' | 'CREATE_VOUCHER' | 'CREATE_LEDGER' | 'CREATE_PRODUCT' | 'CREATE_GODOWN' | 'CREATE_COST_CENTER' | 'DELETE_VOUCHER';
+  actionType:
+    | 'ANSWER'
+    | 'NAVIGATE'
+    | 'OPEN_SCANNER'
+    | 'CREATE_VOUCHER'
+    | 'CREATE_LEDGER'
+    | 'CREATE_PRODUCT'
+    | 'CREATE_GODOWN'
+    | 'CREATE_COST_CENTER'
+    | 'BATCH_ACTIONS'
+    | 'DELETE_VOUCHER';
+  autoExecute?: boolean;
   reply: string;
   navigationTarget?: {
     route: string;
@@ -378,6 +418,7 @@ export interface AssistantActionPlan {
   productDraft?: AssistantProductDraft | null;
   godownDraft?: AssistantGodownDraft | null;
   costCenterDraft?: AssistantCostCenterDraft | null;
+  batchActions?: AssistantBatchActionItem[] | null;
   deleteTarget?: {
     voucherId: string;
     voucherNumber?: string;
@@ -388,10 +429,18 @@ export interface AssistantActionPlan {
   } | null;
 }
 
+export interface AssistantFileAttachment {
+  fileName: string;
+  mimeType: string;
+  fileBase64?: string;
+  textContent?: string;
+}
+
 export async function askAccountingAssistant(payload: {
   message?: string;
   audioBase64?: string;
   audioMimeType?: string;
+  attachment?: AssistantFileAttachment;
   history?: { role: 'user' | 'assistant'; text: string }[];
   context: {
     todayDate: string;
@@ -407,7 +456,8 @@ export async function askAccountingAssistant(payload: {
     recentVouchers: { id: string; voucherNumber: string; type: string; date: string; partyName: string; totalAmount: number }[];
   };
 }): Promise<AssistantActionPlan> {
-  const data = await postGeminiJson<AssistantActionPlan>("/api/gemini/assistant", payload);
+  const timeoutMs = payload.attachment ? 150000 : 90000;
+  const data = await postGeminiJson<AssistantActionPlan>("/api/gemini/assistant", payload, timeoutMs);
   if (!data?.reply) {
     throw new Error("Empty response received from AI Assistant.");
   }

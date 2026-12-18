@@ -17,7 +17,8 @@ import { formatBalance as formatBalanceUtil, formatCurrency as formatCurrencyUti
 import { getCountryCurrency, getCountryTaxInfo } from '../constants';
 import { useCompany } from '../contexts/CompanyContext';
 import { authService, dataService, isDemoMode, isElectronEnvironment } from '../services/dataService';
-import { askAccountingAssistant, AssistantActionPlan } from '../services/geminiService';
+import { askAccountingAssistant, AssistantActionPlan, AssistantFileAttachment, prepareFileForAiUpload } from '../services/geminiService';
+import * as XLSX from 'xlsx';
 import Markdown from 'react-markdown';
 import { toast } from 'sonner';
 import {
@@ -36,16 +37,34 @@ import {
   BookOpen,
   Package,
   Bot,
-  Plus
+  Plus,
+  Paperclip,
+  FileText,
+  Image as ImageIcon
 } from 'lucide-react';
+
+interface PendingAttachment extends AssistantFileAttachment {
+  sizeLabel: string;
+  kind: 'image' | 'pdf' | 'sheet';
+}
+
+interface BatchItemResult {
+  label: string;
+  actionType: string;
+  status: 'DONE' | 'SKIPPED' | 'ERROR';
+  note: string;
+}
 
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  attachmentName?: string;
+  attachmentKind?: 'image' | 'pdf' | 'sheet';
   plan?: AssistantActionPlan;
   actionStatus?: 'PENDING' | 'EXECUTING' | 'DONE' | 'CANCELLED' | 'ERROR';
   actionNote?: string;
+  batchResults?: BatchItemResult[];
 }
 
 const cleanUndefined = (obj: any): any => {
@@ -86,6 +105,10 @@ export default function AiAssistantWidget() {
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
+  const [pendingAttachment, setPendingAttachment] = useState<PendingAttachment | null>(null);
+  const [isPreparingFile, setIsPreparingFile] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [autoExecuteFileActions, setAutoExecuteFileActions] = useState(true);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
@@ -98,6 +121,7 @@ export default function AiAssistantWidget() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -262,20 +286,132 @@ export default function AiAssistantWidget() {
     }
   };
 
-  const sendInstruction = async (opts: { text?: string; audioBase64?: string; audioMimeType?: string }) => {
+  const formatBytesLabel = (bytes: number) => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const handleFileSelected = async (file: File | null | undefined) => {
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp)$/i.test(lower);
+    const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+    const isExcel = /\.(xlsx|xls)$/i.test(lower);
+    const isTextSheet = file.type === 'text/csv' || file.type === 'text/plain' || /\.(csv|txt)$/i.test(lower);
+
+    if (!isImage && !isPdf && !isExcel && !isTextSheet) {
+      toast.error('Please attach an Image (JPG/PNG/WEBP), PDF, Excel (.xlsx/.xls), CSV, or TXT file.');
+      return;
+    }
+
+    setIsPreparingFile(true);
+    try {
+      const sizeLabel = formatBytesLabel(file.size);
+      if (isExcel) {
+        const buffer = await file.arrayBuffer();
+        const workbook = XLSX.read(buffer, { type: 'array' });
+        const sheetBlocks = workbook.SheetNames.map((sheetName) => {
+          const sheet = workbook.Sheets[sheetName];
+          const csv = XLSX.utils.sheet_to_csv(sheet, { blankrows: false });
+          return `--- Sheet: ${sheetName} ---\n${csv}`;
+        });
+        const combined = sheetBlocks.join('\n\n').trim();
+        if (!combined) {
+          toast.error('Attached Excel sheet appears empty.');
+          return;
+        }
+        setPendingAttachment({
+          fileName: file.name,
+          mimeType: 'text/csv',
+          textContent: combined.slice(0, 120000),
+          sizeLabel,
+          kind: 'sheet',
+        });
+        toast.success(`Attached "${file.name}"`);
+      } else if (isTextSheet) {
+        const txt = (await file.text()).trim();
+        if (!txt) {
+          toast.error('Attached file appears empty.');
+          return;
+        }
+        setPendingAttachment({
+          fileName: file.name,
+          mimeType: file.type || 'text/plain',
+          textContent: txt.slice(0, 120000),
+          sizeLabel,
+          kind: 'sheet',
+        });
+        toast.success(`Attached "${file.name}"`);
+      } else if (isPdf) {
+        if (file.size > 3.5 * 1024 * 1024) {
+          toast.error('PDF size is above 3.5 MB. Please upload a smaller PDF.');
+          return;
+        }
+        const prepared = await prepareFileForAiUpload(file, 'application/pdf');
+        setPendingAttachment({
+          fileName: file.name,
+          mimeType: prepared.mimeType || 'application/pdf',
+          fileBase64: prepared.base64,
+          sizeLabel,
+          kind: 'pdf',
+        });
+        toast.success(`Attached "${file.name}"`);
+      } else if (isImage) {
+        const prepared = await prepareFileForAiUpload(file, 'image/jpeg');
+        if (prepared.base64.length > 4.2 * 1024 * 1024) {
+          toast.error('Image is too large even after compression. Please choose a smaller photo.');
+          return;
+        }
+        setPendingAttachment({
+          fileName: file.name,
+          mimeType: prepared.mimeType,
+          fileBase64: prepared.base64,
+          sizeLabel,
+          kind: 'image',
+        });
+        toast.success(`Attached "${file.name}"`);
+      }
+      setTimeout(() => inputRef.current?.focus(), 60);
+    } catch (err: any) {
+      console.error('File attach error:', err);
+      toast.error(err?.message || 'Could not read attached file.');
+    } finally {
+      setIsPreparingFile(false);
+    }
+  };
+
+  const sendInstruction = async (opts: {
+    text?: string;
+    audioBase64?: string;
+    audioMimeType?: string;
+    attachment?: PendingAttachment | null;
+  }) => {
     if (!activeCompany?.id) {
       toast.error('Please select or create a company first.');
       return;
     }
 
+    const activeAtt = opts.attachment ?? null;
     const userMsgId = `u_${Date.now()}`;
-    const displayUserText = opts.text?.trim() || 'Voice instruction...';
+    const displayUserText =
+      opts.text?.trim() ||
+      (activeAtt ? `Analyze attached file: ${activeAtt.fileName}` : 'Voice instruction...');
 
     setMessages(prev => [
       ...prev,
-      { id: userMsgId, role: 'user', text: displayUserText }
+      {
+        id: userMsgId,
+        role: 'user',
+        text: displayUserText,
+        attachmentName: activeAtt?.fileName,
+        attachmentKind: activeAtt?.kind,
+      }
     ]);
     setInputText('');
+    if (activeAtt) {
+      setPendingAttachment(null);
+    }
     setIsLoading(true);
 
     try {
@@ -284,6 +420,14 @@ export default function AiAssistantWidget() {
         message: opts.text,
         audioBase64: opts.audioBase64,
         audioMimeType: opts.audioMimeType,
+        attachment: activeAtt
+          ? {
+              fileName: activeAtt.fileName,
+              mimeType: activeAtt.mimeType,
+              ...(activeAtt.fileBase64 ? { fileBase64: activeAtt.fileBase64 } : {}),
+              ...(activeAtt.textContent ? { textContent: activeAtt.textContent } : {}),
+            }
+          : undefined,
         history,
         context: buildContextPayload()
       });
@@ -303,20 +447,26 @@ export default function AiAssistantWidget() {
         };
       }
 
-      const needsConfirm =
+      const isSafeWriteAction =
         plan.actionType === 'CREATE_VOUCHER' ||
         plan.actionType === 'CREATE_LEDGER' ||
         plan.actionType === 'CREATE_PRODUCT' ||
         plan.actionType === 'CREATE_GODOWN' ||
         plan.actionType === 'CREATE_COST_CENTER' ||
-        plan.actionType === 'DELETE_VOUCHER';
+        plan.actionType === 'BATCH_ACTIONS';
+
+      const shouldAutoExecute =
+        isSafeWriteAction &&
+        (activeAtt ? autoExecuteFileActions && plan.autoExecute !== false : Boolean(plan.autoExecute));
+
+      const needsConfirm = isSafeWriteAction || plan.actionType === 'DELETE_VOUCHER';
 
       const assistantMsg: ChatMessage = {
         id: `a_${Date.now()}`,
         role: 'assistant',
         text: plan.reply,
         plan,
-        actionStatus: needsConfirm ? 'PENDING' : 'DONE'
+        actionStatus: shouldAutoExecute ? 'EXECUTING' : needsConfirm ? 'PENDING' : 'DONE'
       };
       setMessages(prev => [...prev, assistantMsg]);
 
@@ -325,9 +475,12 @@ export default function AiAssistantWidget() {
         navigateWithTarget(plan.navigationTarget);
       } else if (plan.actionType === 'OPEN_SCANNER' && plan.scannerType) {
         openScannerType(plan.scannerType);
+      } else if (shouldAutoExecute) {
+        setIsLoading(false);
+        await executePlan(assistantMsg.id, plan, true);
       }
     } catch (err: any) {
-      console.error('Assistant error:', err);
+      console.warn('Assistant error:', err?.message || err);
       const errMsg = err?.message || 'Could not process instruction.';
       setMessages(prev => [
         ...prev,
@@ -346,8 +499,8 @@ export default function AiAssistantWidget() {
   const handleSubmitText = (e: React.FormEvent) => {
     e.preventDefault();
     const text = inputText.trim();
-    if (!text || isLoading || isRecording) return;
-    sendInstruction({ text });
+    if ((!text && !pendingAttachment) || isLoading || isRecording || isPreparingFile) return;
+    sendInstruction({ text: text || undefined, attachment: pendingAttachment });
   };
 
   const startRecording = async () => {
@@ -424,7 +577,7 @@ export default function AiAssistantWidget() {
     setMessages(prev => prev.map(m => (m.id === msgId ? { ...m, ...patch } : m)));
   };
 
-  const executePlan = async (msgId: string, plan: AssistantActionPlan) => {
+  const executePlan = async (msgId: string, plan: AssistantActionPlan, isAuto: boolean = false) => {
     if (!activeCompany?.id) return;
     updateMessageStatus(msgId, { actionStatus: 'EXECUTING' });
 
@@ -434,8 +587,16 @@ export default function AiAssistantWidget() {
     const uid = currentUser?.uid || 'system';
     const nowIso = new Date().toISOString();
 
+    const workLedgers: Ledger[] = [...ledgers];
+    const workProducts: Product[] = [...products];
+    const workVouchers: Voucher[] = [...vouchers];
+    const workGodowns: any[] = [...godowns];
+    const workStockGroups: any[] = [...stockGroups];
+    const workCostCenters: CostCenter[] = [...costCenters];
+    const workCostCategories: CostCategory[] = [...costCategories];
+
     const getNextVoucherNumber = (vType: string) => {
-      const nums = vouchers
+      const nums = workVouchers
         .filter(v => v.type === vType && /^\d+$/.test(String(v.voucherNumber || '')))
         .map(v => Number(v.voucherNumber));
       return String(nums.length > 0 ? Math.max(...nums) + 1 : 1);
@@ -450,9 +611,9 @@ export default function AiAssistantWidget() {
       const lower = cleanName.toLowerCase();
 
       const matched =
-        ledgers.find(l => l.id && l.name.trim().toLowerCase() === lower) ||
-        ledgers.find(l => l.id && cleanName.length >= 4 && l.name.trim().toLowerCase().includes(lower)) ||
-        (lower === 'cash' ? ledgers.find(l => l.id && l.group === 'Cash-in-Hand') : undefined);
+        workLedgers.find(l => l.id && l.name.trim().toLowerCase() === lower) ||
+        workLedgers.find(l => l.id && cleanName.length >= 4 && l.name.trim().toLowerCase().includes(lower)) ||
+        (lower === 'cash' ? workLedgers.find(l => l.id && l.group === 'Cash-in-Hand') : undefined);
 
       if (matched?.id) return matched.id;
 
@@ -476,6 +637,7 @@ export default function AiAssistantWidget() {
       const created = useLocalStore
         ? await dataService.addDocument('ledgers', payload)
         : await addDoc(collection(db, 'ledgers'), payload);
+      workLedgers.push({ ...payload, id: created.id } as Ledger);
       return created.id;
     };
 
@@ -487,7 +649,7 @@ export default function AiAssistantWidget() {
       if (!cleanCat || cleanCat.toLowerCase() === 'primary') return '';
       const key = cleanCat.toLowerCase();
       if (ccCatCache.has(key)) return ccCatCache.get(key)!;
-      const existing = costCategories.find(c => c.id && (c.name || '').trim().toLowerCase() === key);
+      const existing = workCostCategories.find(c => c.id && (c.name || '').trim().toLowerCase() === key);
       if (existing?.id) {
         ccCatCache.set(key, existing.id);
         return existing.id;
@@ -501,6 +663,7 @@ export default function AiAssistantWidget() {
       const createdCat = useLocalStore
         ? await dataService.addDocument('costCategories', catPayload)
         : await addDoc(collection(db, 'costCategories'), catPayload);
+      workCostCategories.push({ ...catPayload, id: createdCat.id } as CostCategory);
       ccCatCache.set(key, createdCat.id);
       return createdCat.id;
     };
@@ -513,14 +676,14 @@ export default function AiAssistantWidget() {
       const key = cleanName.toLowerCase();
       if (ccCache.has(key)) return ccCache.get(key)!;
 
-      const exact = costCenters.find(cc => cc.id && (cc.name || '').trim().toLowerCase() === key);
+      const exact = workCostCenters.find(cc => cc.id && (cc.name || '').trim().toLowerCase() === key);
       if (exact?.id) {
         const info = { id: exact.id, categoryId: exact.categoryId || '', name: exact.name };
         ccCache.set(key, info);
         return info;
       }
       if (cleanName.length >= 3) {
-        const partial = costCenters.find(cc => {
+        const partial = workCostCenters.find(cc => {
           const cn = (cc.name || '').trim().toLowerCase();
           return cc.id && ((cn && key.includes(cn)) || cn.includes(key));
         });
@@ -542,6 +705,7 @@ export default function AiAssistantWidget() {
       const createdCc = useLocalStore
         ? await dataService.addDocument('costCenters', ccPayload)
         : await addDoc(collection(db, 'costCenters'), ccPayload);
+      workCostCenters.push({ ...ccPayload, id: createdCc.id } as CostCenter);
       const info = { id: createdCc.id, categoryId, name: cleanName };
       ccCache.set(key, info);
       return info;
@@ -574,13 +738,23 @@ export default function AiAssistantWidget() {
       return out;
     };
 
-    try {
-      if (plan.actionType === 'CREATE_LEDGER' && plan.ledgerDraft) {
-        const d = plan.ledgerDraft;
-        const cleanName = d.ledgerName.trim();
+    const executeSingleWrite = async (
+      sub: Pick<AssistantActionPlan, 'actionType' | 'voucherDraft' | 'ledgerDraft' | 'productDraft' | 'godownDraft' | 'costCenterDraft'>,
+      opts: { skipIfDuplicate?: boolean; deferLocalStockSync?: boolean } = {}
+    ): Promise<{ note: string; skipped?: boolean }> => {
+      const { skipIfDuplicate = false, deferLocalStockSync = false } = opts;
+
+      if (sub.actionType === 'CREATE_LEDGER' && sub.ledgerDraft) {
+        const d = sub.ledgerDraft;
+        const cleanName = (d.ledgerName || '').trim();
         if (!cleanName) throw new Error('Ledger name is missing.');
-        const existing = ledgers.find(l => l.name.trim().toLowerCase() === cleanName.toLowerCase());
-        if (existing) throw new Error(`Ledger "${existing.name}" already exists.`);
+        const existing = workLedgers.find(l => l.name.trim().toLowerCase() === cleanName.toLowerCase());
+        if (existing) {
+          if (skipIfDuplicate) {
+            return { note: `Ledger "${existing.name}" already exists (skipped).`, skipped: true };
+          }
+          throw new Error(`Ledger "${existing.name}" already exists.`);
+        }
 
         const bal = Number(d.openingBalance) || 0;
         const bType = d.balanceType === 'Cr' ? 'Cr' : 'Dr';
@@ -599,31 +773,29 @@ export default function AiAssistantWidget() {
           createdBy: uid,
           createdAt: nowIso
         });
-        if (useLocalStore) {
-          await dataService.addDocument('ledgers', payload);
-        } else {
-          await addDoc(collection(db, 'ledgers'), payload);
-        }
-
-        updateMessageStatus(msgId, {
-          actionStatus: 'DONE',
-          actionNote: `Ledger "${cleanName}" (${d.ledgerGroup}) created.`
-        });
-        toast.success(`Ledger "${cleanName}" created!`);
-        return;
+        const created = useLocalStore
+          ? await dataService.addDocument('ledgers', payload)
+          : await addDoc(collection(db, 'ledgers'), payload);
+        workLedgers.push({ ...payload, id: created.id } as Ledger);
+        return { note: `Ledger "${cleanName}" (${d.ledgerGroup || 'Sundry Debtors'}) created.` };
       }
 
-      if (plan.actionType === 'CREATE_PRODUCT' && plan.productDraft) {
-        const d = plan.productDraft;
-        const cleanName = d.productName.trim();
+      if (sub.actionType === 'CREATE_PRODUCT' && sub.productDraft) {
+        const d = sub.productDraft;
+        const cleanName = (d.productName || '').trim();
         if (!cleanName) throw new Error('Stock item name is missing.');
-        const existing = products.find(p => p.name.trim().toLowerCase() === cleanName.toLowerCase());
-        if (existing) throw new Error(`Stock item "${existing.name}" already exists.`);
+        const existing = workProducts.find(p => p.name.trim().toLowerCase() === cleanName.toLowerCase());
+        if (existing) {
+          if (skipIfDuplicate) {
+            return { note: `Stock item "${existing.name}" already exists (skipped).`, skipped: true };
+          }
+          throw new Error(`Stock item "${existing.name}" already exists.`);
+        }
 
         const groupName = (d.stockGroup || '').trim() || 'Primary';
         if (
           groupName.toLowerCase() !== 'primary' &&
-          !stockGroups.some((g: any) => (g.name || '').trim().toLowerCase() === groupName.toLowerCase())
+          !workStockGroups.some((g: any) => (g.name || '').trim().toLowerCase() === groupName.toLowerCase())
         ) {
           const sgPayload = cleanUndefined({
             name: groupName,
@@ -632,12 +804,14 @@ export default function AiAssistantWidget() {
             createdBy: uid,
             createdAt: nowIso
           });
-          if (useLocalStore) await dataService.addDocument('stockGroups', sgPayload);
-          else await addDoc(collection(db, 'stockGroups'), sgPayload);
+          const createdSg = useLocalStore
+            ? await dataService.addDocument('stockGroups', sgPayload)
+            : await addDoc(collection(db, 'stockGroups'), sgPayload);
+          workStockGroups.push({ ...sgPayload, id: createdSg.id });
         }
 
         const openingQty = Math.max(0, Number(d.openingStock) || 0);
-        const gst = Number(d.gstRate) ?? defaultTaxRate;
+        const gst = d.gstRate !== undefined && d.gstRate !== null ? Number(d.gstRate) : defaultTaxRate;
         const payload = cleanUndefined({
           name: cleanName,
           stockGroup: groupName,
@@ -654,37 +828,32 @@ export default function AiAssistantWidget() {
           createdBy: uid,
           createdAt: nowIso
         });
-        if (useLocalStore) await dataService.addDocument('products', payload);
-        else await addDoc(collection(db, 'products'), payload);
-
-        updateMessageStatus(msgId, {
-          actionStatus: 'DONE',
-          actionNote: `Stock Item "${cleanName}" added.`
-        });
-        toast.success(`Stock Item "${cleanName}" added!`);
-        return;
+        const createdProd = useLocalStore
+          ? await dataService.addDocument('products', payload)
+          : await addDoc(collection(db, 'products'), payload);
+        workProducts.push({ ...payload, id: createdProd.id } as Product);
+        return { note: `Stock Item "${cleanName}" added.` };
       }
 
-      if (plan.actionType === 'CREATE_GODOWN') {
-        const d = plan.godownDraft || { godownName: '', alias: '', parentGodown: 'Primary', address: '' };
+      if (sub.actionType === 'CREATE_GODOWN') {
+        const d = sub.godownDraft || { godownName: '', alias: '', parentGodown: 'Primary', address: '' };
         const cleanName = (d.godownName || '').trim();
         if (!cleanName) {
-          const msgText = 'Please enter a Godown name in the card above before confirming.';
-          updateMessageStatus(msgId, {
-            actionStatus: 'ERROR',
-            actionNote: msgText
-          });
-          toast.error(msgText);
-          return;
+          throw new Error('Please enter a Godown name in the card above before confirming.');
         }
-        const existing = godowns.find(g => (g.name || '').trim().toLowerCase() === cleanName.toLowerCase());
-        if (existing) throw new Error(`Godown "${existing.name}" already exists.`);
+        const existing = workGodowns.find(g => (g.name || '').trim().toLowerCase() === cleanName.toLowerCase());
+        if (existing) {
+          if (skipIfDuplicate) {
+            return { note: `Godown "${existing.name}" already exists (skipped).`, skipped: true };
+          }
+          throw new Error(`Godown "${existing.name}" already exists.`);
+        }
 
         const rawParent = (d.parentGodown || '').trim() || 'Primary';
         const matchedParent =
           rawParent.toLowerCase() === 'primary'
             ? null
-            : godowns.find(g => (g.name || '').trim().toLowerCase() === rawParent.toLowerCase());
+            : workGodowns.find(g => (g.name || '').trim().toLowerCase() === rawParent.toLowerCase());
 
         const payload = cleanUndefined({
           name: cleanName,
@@ -698,31 +867,26 @@ export default function AiAssistantWidget() {
           createdBy: uid,
           createdAt: nowIso
         });
-        if (useLocalStore) await dataService.addDocument('godowns', payload);
-        else await addDoc(collection(db, 'godowns'), payload);
-
-        updateMessageStatus(msgId, {
-          actionStatus: 'DONE',
-          actionNote: `Godown "${cleanName}" created.`
-        });
-        toast.success(`Godown "${cleanName}" created!`);
-        return;
+        const createdG = useLocalStore
+          ? await dataService.addDocument('godowns', payload)
+          : await addDoc(collection(db, 'godowns'), payload);
+        workGodowns.push({ ...payload, id: createdG.id });
+        return { note: `Godown "${cleanName}" created.` };
       }
 
-      if (plan.actionType === 'CREATE_COST_CENTER') {
-        const d = plan.costCenterDraft || { costCenterName: '', categoryName: '' };
+      if (sub.actionType === 'CREATE_COST_CENTER') {
+        const d = sub.costCenterDraft || { costCenterName: '', categoryName: '' };
         const cleanName = (d.costCenterName || '').trim();
         if (!cleanName) {
-          const msgText = 'Please enter a Cost Center name in the card above before confirming.';
-          updateMessageStatus(msgId, {
-            actionStatus: 'ERROR',
-            actionNote: msgText
-          });
-          toast.error(msgText);
-          return;
+          throw new Error('Please enter a Cost Center name in the card above before confirming.');
         }
-        const existing = costCenters.find(cc => (cc.name || '').trim().toLowerCase() === cleanName.toLowerCase());
-        if (existing) throw new Error(`Cost Center "${existing.name}" already exists.`);
+        const existing = workCostCenters.find(cc => (cc.name || '').trim().toLowerCase() === cleanName.toLowerCase());
+        if (existing) {
+          if (skipIfDuplicate) {
+            return { note: `Cost Center "${existing.name}" already exists (skipped).`, skipped: true };
+          }
+          throw new Error(`Cost Center "${existing.name}" already exists.`);
+        }
 
         const catName = (d.categoryName || '').trim();
         const categoryId = await resolveOrCreateCostCategory(catName);
@@ -733,62 +897,15 @@ export default function AiAssistantWidget() {
           createdBy: uid,
           createdAt: nowIso
         });
-        if (useLocalStore) await dataService.addDocument('costCenters', payload);
-        else await addDoc(collection(db, 'costCenters'), payload);
-
-        updateMessageStatus(msgId, {
-          actionStatus: 'DONE',
-          actionNote: `Cost Center "${cleanName}"${catName ? ` (${catName})` : ''} created.`
-        });
-        toast.success(`Cost Center "${cleanName}" created!`);
-        return;
+        const createdCc = useLocalStore
+          ? await dataService.addDocument('costCenters', payload)
+          : await addDoc(collection(db, 'costCenters'), payload);
+        workCostCenters.push({ ...payload, id: createdCc.id } as CostCenter);
+        return { note: `Cost Center "${cleanName}"${catName ? ` (${catName})` : ''} created.` };
       }
 
-      if (plan.actionType === 'DELETE_VOUCHER' && plan.deleteTarget?.voucherId) {
-        const target = vouchers.find(v => v.id === plan.deleteTarget?.voucherId);
-        if (!target || !target.id) throw new Error('Voucher no longer exists.');
-
-        const remainingVouchers = vouchers.filter(v => v.id !== target.id);
-        const affectedProductIds = getAffectedProductIdsFromVoucher(target);
-
-        if (useLocalStore) {
-          await dataService.deleteDocument('vouchers', target.id);
-          const { deletedProductIds } = await cleanupOrphanedStockItemsAndGroups({
-            affectedProductIds,
-            products,
-            remainingVouchers,
-            stockGroups,
-            deleteProductFn: (pid) => dataService.deleteDocument('products', pid),
-            deleteStockGroupFn: (gid) => dataService.deleteDocument('stockGroups', gid)
-          });
-          const deletedSet = new Set(deletedProductIds);
-          const remainingProducts = products.filter(p => !p.id || !deletedSet.has(p.id));
-          await syncLocalProductStocks(remainingProducts, remainingVouchers, godowns, (pid, qty) =>
-            dataService.updateDocument('products', pid, { stockQuantity: qty })
-          );
-        } else {
-          await updateBalances(db, target, -1);
-          await deleteDoc(doc(db, 'vouchers', target.id));
-          await cleanupOrphanedStockItemsAndGroups({
-            affectedProductIds,
-            products,
-            remainingVouchers,
-            stockGroups,
-            deleteProductFn: (pid) => deleteDoc(doc(db, 'products', pid)),
-            deleteStockGroupFn: (gid) => deleteDoc(doc(db, 'stockGroups', gid))
-          });
-        }
-
-        updateMessageStatus(msgId, {
-          actionStatus: 'DONE',
-          actionNote: `Voucher #${target.voucherNumber} (${target.type}) deleted.`
-        });
-        toast.success(`Voucher #${target.voucherNumber} deleted!`);
-        return;
-      }
-
-      if (plan.actionType === 'CREATE_VOUCHER' && plan.voucherDraft) {
-        const d = plan.voucherDraft;
+      if (sub.actionType === 'CREATE_VOUCHER' && sub.voucherDraft) {
+        const d = sub.voucherDraft;
         const rawVType = String(d.voucherType || '').trim().toLowerCase();
         const vTypeMap: Record<string, Voucher['type']> = {
           sales: 'Sales',
@@ -800,6 +917,13 @@ export default function AiAssistantWidget() {
           purchases: 'Purchase',
           'purchase order': 'Purchase Order',
           po: 'Purchase Order',
+          'receipt note': 'Receipt Note',
+          rn: 'Receipt Note',
+          grn: 'Receipt Note',
+          'delivery note': 'Delivery Note',
+          dn: 'Delivery Note',
+          'rejection in': 'Rejection In',
+          'rejection out': 'Rejection Out',
           payment: 'Payment',
           payments: 'Payment',
           receipt: 'Receipt',
@@ -826,7 +950,7 @@ export default function AiAssistantWidget() {
             const cacheKey = clean.toLowerCase();
             if (godownCache.has(cacheKey)) return godownCache.get(cacheKey)!;
 
-            const exact = godowns.find(
+            const exact = workGodowns.find(
               g =>
                 (g.name || '').trim().toLowerCase() === cacheKey ||
                 (g.alias || '').trim().toLowerCase() === cacheKey
@@ -836,7 +960,7 @@ export default function AiAssistantWidget() {
               godownCache.set(cacheKey, info);
               return info;
             }
-            const partial = godowns.find(g => {
+            const partial = workGodowns.find(g => {
               const gn = (g.name || '').trim().toLowerCase();
               return (gn && cacheKey.includes(gn)) || (cacheKey.length >= 3 && gn.includes(cacheKey));
             });
@@ -861,6 +985,7 @@ export default function AiAssistantWidget() {
             const createdG = useLocalStore
               ? await dataService.addDocument('godowns', newGodownPayload)
               : await addDoc(collection(db, 'godowns'), newGodownPayload);
+            workGodowns.push({ ...newGodownPayload, id: createdG.id });
             const info = { id: createdG.id, name: clean };
             godownCache.set(cacheKey, info);
             return info;
@@ -874,12 +999,12 @@ export default function AiAssistantWidget() {
           const findMatchingProductForTransfer = (rawName: string): Product | undefined => {
             const clean = (rawName || '').trim().toLowerCase();
             if (!clean) return undefined;
-            const exact = products.find(
+            const exact = workProducts.find(
               p => p.name.trim().toLowerCase() === clean || p.alias?.trim().toLowerCase() === clean
             );
             if (exact) return exact;
             if (clean.length >= 3) {
-              const contained = products
+              const contained = workProducts
                 .filter(p => {
                   const pn = p.name.trim().toLowerCase();
                   return pn.includes(clean) || (pn.length >= 3 && clean.includes(pn));
@@ -894,22 +1019,14 @@ export default function AiAssistantWidget() {
           const resolvedHeaderDst = await resolveOrCreateGodown(d.destinationGodown || rawTransferItems[0]?.destinationGodown);
 
           if (resolvedHeaderSrc.id === resolvedHeaderDst.id && !rawTransferItems.some(it => it.sourceGodown || it.destinationGodown)) {
-            const msgText = 'Source and Destination godown cannot be the same.';
-            updateMessageStatus(msgId, { actionStatus: 'ERROR', actionNote: msgText });
-            toast.error(msgText);
-            return;
+            throw new Error('Source and Destination godown cannot be the same.');
           }
 
           const resolvedTransferItems = [];
-          const newCreatedTransferProds: Product[] = [];
-
           for (const it of rawTransferItems) {
             const itemName = (it.productName || '').trim();
             if (!itemName) {
-              const msgText = 'Please specify a Stock Item name to transfer.';
-              updateMessageStatus(msgId, { actionStatus: 'ERROR', actionNote: msgText });
-              toast.error(msgText);
-              return;
+              throw new Error('Please specify a Stock Item name to transfer.');
             }
             const prod = findMatchingProductForTransfer(itemName);
             let prodId = prod?.id || '';
@@ -937,17 +1054,14 @@ export default function AiAssistantWidget() {
                 ? await dataService.addDocument('products', prodPayload)
                 : await addDoc(collection(db, 'products'), prodPayload);
               prodId = createdP.id;
-              newCreatedTransferProds.push({ ...prodPayload, id: prodId } as Product);
+              workProducts.push({ ...prodPayload, id: prodId } as Product);
             }
 
             const itemSrc = it.sourceGodown ? await resolveOrCreateGodown(it.sourceGodown) : resolvedHeaderSrc;
             const itemDst = it.destinationGodown ? await resolveOrCreateGodown(it.destinationGodown) : resolvedHeaderDst;
 
             if (itemSrc.id === itemDst.id) {
-              const msgText = `Source and Destination godown cannot be the same for "${prod?.name || itemName}".`;
-              updateMessageStatus(msgId, { actionStatus: 'ERROR', actionNote: msgText });
-              toast.error(msgText);
-              return;
+              throw new Error(`Source and Destination godown cannot be the same for "${prod?.name || itemName}".`);
             }
 
             resolvedTransferItems.push({
@@ -989,27 +1103,24 @@ export default function AiAssistantWidget() {
           const saved = useLocalStore
             ? await dataService.addDocument('vouchers', voucherPayload)
             : await addDoc(collection(db, 'vouchers'), voucherPayload);
+          workVouchers.push({ ...voucherPayload, id: saved.id } as Voucher);
 
-          if (useLocalStore) {
+          if (useLocalStore && !deferLocalStockSync) {
             await syncLocalProductStocks(
-              [...products, ...newCreatedTransferProds],
-              [...vouchers, { ...voucherPayload, id: saved.id } as Voucher],
-              godowns,
+              workProducts,
+              workVouchers,
+              workGodowns,
               (pid, qty) => dataService.updateDocument('products', pid, { stockQuantity: qty })
             );
           }
 
-          updateMessageStatus(msgId, {
-            actionStatus: 'DONE',
-            actionNote: `Stock Journal #${vNum} (${resolvedHeaderSrc.name} → ${resolvedHeaderDst.name}) saved.`
-          });
-          toast.success(`Stock Transfer #${vNum} saved!`);
-          return;
+          return { note: `Stock Journal #${vNum} (${resolvedHeaderSrc.name} → ${resolvedHeaderDst.name}) saved.` };
         }
 
-        if (['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Sales Order', 'Purchase Order'].includes(vType)) {
+        if (['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Sales Order', 'Purchase Order', 'Receipt Note', 'Delivery Note', 'Rejection In', 'Rejection Out'].includes(vType)) {
           const isOrderVoucher = vType === 'Sales Order' || vType === 'Purchase Order';
-          const isSalesSide = vType === 'Sales' || vType === 'Credit Note' || vType === 'Sales Order';
+          const isTrackingNote = vType === 'Receipt Note' || vType === 'Delivery Note';
+          const isSalesSide = ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(vType);
           const targetSpGroup = isSalesSide ? 'Sales Accounts' : 'Purchase Accounts';
           const defaultPartyGroup = isSalesSide ? 'Sundry Debtors' : 'Sundry Creditors';
           const partyLedgerId = await resolveOrCreateLedger(
@@ -1020,12 +1131,12 @@ export default function AiAssistantWidget() {
           const findMatchingProduct = (rawName: string): Product | undefined => {
             const clean = (rawName || '').trim().toLowerCase();
             if (!clean) return undefined;
-            const exact = products.find(
+            const exact = workProducts.find(
               p => p.name.trim().toLowerCase() === clean || p.alias?.trim().toLowerCase() === clean
             );
             if (exact) return exact;
             if (clean.length >= 3) {
-              const contained = products
+              const contained = workProducts
                 .filter(p => {
                   const pn = p.name.trim().toLowerCase();
                   return pn.includes(clean) || (pn.length >= 3 && clean.includes(pn));
@@ -1035,7 +1146,7 @@ export default function AiAssistantWidget() {
             }
             const tokens = clean.split(/\s+/).filter(t => t.length >= 2);
             if (tokens.length > 0) {
-              const tokenMatch = products.find(p => {
+              const tokenMatch = workProducts.find(p => {
                 const pn = p.name.trim().toLowerCase();
                 return tokens.every(tok => pn.includes(tok));
               });
@@ -1072,7 +1183,6 @@ export default function AiAssistantWidget() {
           const inter = Boolean(d.isInterState);
           const headerFallbackRate = applyTax ? Number(d.gstRate) || defaultTaxRate : 0;
 
-          // Pre-compute effective GST rates so we know if rate-wise Sales/Purchase ledgers apply
           const precomputedRates = rawItems.map(it => {
             const prod = findMatchingProduct((it.productName || 'Item').trim());
             return applyTax
@@ -1084,7 +1194,7 @@ export default function AiAssistantWidget() {
 
           const resolveRateWiseSpLedger = async (rate: number): Promise<{ id: string; name: string }> => {
             if (rateSpCache.has(rate)) return rateSpCache.get(rate)!;
-            const existing = findRateMatchedLedger(ledgers, isSalesSide, rate, companyId);
+            const existing = findRateMatchedLedger(workLedgers, isSalesSide, rate, companyId);
             if (existing?.id) {
               const info = { id: existing.id, name: existing.name };
               rateSpCache.set(rate, info);
@@ -1098,7 +1208,6 @@ export default function AiAssistantWidget() {
           };
 
           const resolvedItems = [];
-          const newCreatedProds: Product[] = [];
 
           for (const it of rawItems) {
             const itemName = (it.productName || 'Item').trim();
@@ -1131,7 +1240,7 @@ export default function AiAssistantWidget() {
                 ? await dataService.addDocument('products', prodPayload)
                 : await addDoc(collection(db, 'products'), prodPayload);
               prodId = createdP.id;
-              newCreatedProds.push({ ...prodPayload, id: prodId } as Product);
+              workProducts.push({ ...prodPayload, id: prodId } as Product);
             }
 
             let itemSpLedgerId: string | undefined;
@@ -1191,7 +1300,69 @@ export default function AiAssistantWidget() {
 
           const resolvedOrderNumber = isOrderVoucher
             ? ((d.orderNumber || '').trim() || `${vType === 'Sales Order' ? 'SO' : 'PO'}-${vNum}`)
-            : undefined;
+            : isTrackingNote
+              ? ((d.orderNumber || '').trim() || `${vType === 'Delivery Note' ? 'DN' : 'RN'}-${vNum}`)
+              : undefined;
+
+          const requestedRefNo = (d.referenceOrderNo || '').trim();
+          const eligibleSourceTypes: string[] =
+            vType === 'Purchase'
+              ? ['Receipt Note', 'Purchase Order']
+              : vType === 'Receipt Note'
+                ? ['Purchase Order']
+                : vType === 'Sales'
+                  ? ['Delivery Note', 'Sales Order']
+                  : vType === 'Delivery Note'
+                    ? ['Sales Order']
+                    : vType === 'Rejection Out'
+                      ? ['Receipt Note']
+                      : vType === 'Rejection In'
+                        ? ['Delivery Note']
+                        : [];
+
+          let matchedSourceVoucher: Voucher | undefined;
+          if (eligibleSourceTypes.length > 0) {
+            if (requestedRefNo) {
+              for (const sType of eligibleSourceTypes) {
+                matchedSourceVoucher = [...workVouchers]
+                  .reverse()
+                  .find(
+                    pv =>
+                      pv.type === sType &&
+                      pv.ledgerId === partyLedgerId &&
+                      (pv.orderNumber === requestedRefNo ||
+                        pv.voucherNumber === requestedRefNo ||
+                        pv.referenceOrderNo === requestedRefNo)
+                  );
+                if (matchedSourceVoucher) break;
+              }
+            }
+            if (!matchedSourceVoucher) {
+              const primaryItemId = resolvedItems[0]?.productId;
+              for (const sType of eligibleSourceTypes) {
+                matchedSourceVoucher = [...workVouchers]
+                  .reverse()
+                  .find(
+                    pv =>
+                      pv.type === sType &&
+                      pv.ledgerId === partyLedgerId &&
+                      (!primaryItemId || (pv.items || []).some(it => it.productId === primaryItemId))
+                  );
+                if (matchedSourceVoucher) break;
+              }
+            }
+          }
+
+          const resolvedRefOrderNo =
+            requestedRefNo ||
+            matchedSourceVoucher?.orderNumber ||
+            matchedSourceVoucher?.voucherNumber ||
+            undefined;
+          const resolvedRefVoucherId = matchedSourceVoucher?.id || undefined;
+          const isFulfillingTrackingNote =
+            (vType === 'Purchase' || vType === 'Sales') &&
+            (matchedSourceVoucher?.type === 'Receipt Note' || matchedSourceVoucher?.type === 'Delivery Note');
+          const resolvedSkipStock = Boolean(d.skipStockUpdate) || isFulfillingTrackingNote;
 
           const voucherPayload: Omit<Voucher, 'id'> = cleanUndefined({
             type: vType,
@@ -1199,6 +1370,9 @@ export default function AiAssistantWidget() {
             date: vDate,
             voucherNumber: vNum,
             ...(resolvedOrderNumber ? { orderNumber: resolvedOrderNumber } : {}),
+            ...(resolvedRefOrderNo ? { referenceOrderNo: resolvedRefOrderNo } : {}),
+            ...(resolvedRefVoucherId ? { referenceVoucherId: resolvedRefVoucherId } : {}),
+            ...(resolvedSkipStock ? { skipStockUpdate: true } : {}),
             ledgerId: partyLedgerId,
             salesPurchaseLedgerId: spLedgerId,
             amount: taxableAmount,
@@ -1221,15 +1395,18 @@ export default function AiAssistantWidget() {
           const saved = useLocalStore
             ? await dataService.addDocument('vouchers', voucherPayload)
             : await addDoc(collection(db, 'vouchers'), voucherPayload);
+          workVouchers.push({ ...voucherPayload, id: saved.id } as Voucher);
 
           if (!isOrderVoucher) {
             if (useLocalStore) {
-              await syncLocalProductStocks(
-                [...products, ...newCreatedProds],
-                [...vouchers, { ...voucherPayload, id: saved.id } as Voucher],
-                godowns,
-                (pid, qty) => dataService.updateDocument('products', pid, { stockQuantity: qty })
-              );
+              if (!deferLocalStockSync) {
+                await syncLocalProductStocks(
+                  workProducts,
+                  workVouchers,
+                  workGodowns,
+                  (pid, qty) => dataService.updateDocument('products', pid, { stockQuantity: qty })
+                );
+              }
             } else {
               await updateBalances(db, { ...voucherPayload, id: saved.id }, 1);
             }
@@ -1239,12 +1416,9 @@ export default function AiAssistantWidget() {
             ? ` (${Array.from(rateSpCache.values()).map(v => v.name).join(', ')})`
             : '';
 
-          updateMessageStatus(msgId, {
-            actionStatus: 'DONE',
-            actionNote: `${vType} #${resolvedOrderNumber || vNum} (${formatCurrencyUtil(grandTotal, currencySymbol)})${usedRateLedgerNames} saved.`
-          });
-          toast.success(`${vType} #${resolvedOrderNumber || vNum} saved!`);
-          return;
+          return {
+            note: `${vType} #${resolvedOrderNumber || vNum} (${formatCurrencyUtil(grandTotal, currencySymbol)})${usedRateLedgerNames} saved.`
+          };
         }
 
         if (vType === 'Journal' && Array.isArray(d.journalLines) && d.journalLines.length > 0) {
@@ -1295,15 +1469,11 @@ export default function AiAssistantWidget() {
           const saved = useLocalStore
             ? await dataService.addDocument('vouchers', voucherPayload)
             : await addDoc(collection(db, 'vouchers'), voucherPayload);
+          workVouchers.push({ ...voucherPayload, id: saved.id } as Voucher);
           if (!useLocalStore && saved?.id) {
             await updateBalances(db, { ...voucherPayload, id: saved.id }, 1);
           }
-          updateMessageStatus(msgId, {
-            actionStatus: 'DONE',
-            actionNote: `Journal #${vNum} (${formatCurrencyUtil(totalDr, currencySymbol)}) saved.`
-          });
-          toast.success(`Journal #${vNum} saved!`);
-          return;
+          return { note: `Journal #${vNum} (${formatCurrencyUtil(totalDr, currencySymbol)}) saved.` };
         }
 
         // Normal Mode: Payment, Receipt, Contra
@@ -1312,17 +1482,11 @@ export default function AiAssistantWidget() {
           : 0;
         const amount = Math.max(0, Number(d.amount) || fallbackItemsAmt || 0);
         if (amount <= 0) {
-          const msgText = 'Please enter an amount greater than 0 in the card above before confirming.';
-          updateMessageStatus(msgId, {
-            actionStatus: 'ERROR',
-            actionNote: msgText
-          });
-          toast.error(msgText);
-          return;
+          throw new Error('Please enter an amount greater than 0 in the card above before confirming.');
         }
 
-        const firstCashLedger = ledgers.find(l => l.group === 'Cash-in-Hand');
-        const firstBankLedger = ledgers.find(l => ['Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group));
+        const firstCashLedger = workLedgers.find(l => l.group === 'Cash-in-Hand');
+        const firstBankLedger = workLedgers.find(l => ['Bank Accounts', 'Bank OCC A/c', 'Bank OD A/c'].includes(l.group));
         const requestedAccount = (d.accountName || '').trim();
         const wantsBank = /\b(bank|upi|gpay|phonepe|paytm|neft|rtgs|imps|cheque|chq|card|online)\b/i.test(requestedAccount);
         const resolvedAccountInput =
@@ -1387,6 +1551,7 @@ export default function AiAssistantWidget() {
         const saved = useLocalStore
           ? await dataService.addDocument('vouchers', voucherPayload)
           : await addDoc(collection(db, 'vouchers'), voucherPayload);
+        workVouchers.push({ ...voucherPayload, id: saved.id } as Voucher);
         if (!useLocalStore && saved?.id) {
           await updateBalances(db, { ...voucherPayload, id: saved.id }, 1);
         }
@@ -1396,12 +1561,143 @@ export default function AiAssistantWidget() {
             ? ` · Cost Centers: ${d.costCenterAllocations?.map(a => a.costCenterName).filter(Boolean).join(', ')}`
             : '';
 
+        return {
+          note: `${vType} #${vNum} (${formatCurrencyUtil(amount, currencySymbol)})${ccNote} saved.`
+        };
+      }
+
+      throw new Error('Unsupported action payload.');
+    };
+
+    try {
+      if (plan.actionType === 'DELETE_VOUCHER' && plan.deleteTarget?.voucherId) {
+        const target = vouchers.find(v => v.id === plan.deleteTarget?.voucherId);
+        if (!target || !target.id) throw new Error('Voucher no longer exists.');
+
+        const remainingVouchers = vouchers.filter(v => v.id !== target.id);
+        const affectedProductIds = getAffectedProductIdsFromVoucher(target);
+
+        if (useLocalStore) {
+          await dataService.deleteDocument('vouchers', target.id);
+          const { deletedProductIds } = await cleanupOrphanedStockItemsAndGroups({
+            affectedProductIds,
+            products,
+            remainingVouchers,
+            stockGroups,
+            deleteProductFn: (pid) => dataService.deleteDocument('products', pid),
+            deleteStockGroupFn: (gid) => dataService.deleteDocument('stockGroups', gid)
+          });
+          const deletedSet = new Set(deletedProductIds);
+          const remainingProducts = products.filter(p => !p.id || !deletedSet.has(p.id));
+          await syncLocalProductStocks(remainingProducts, remainingVouchers, godowns, (pid, qty) =>
+            dataService.updateDocument('products', pid, { stockQuantity: qty })
+          );
+        } else {
+          await updateBalances(db, target, -1);
+          await deleteDoc(doc(db, 'vouchers', target.id));
+          await cleanupOrphanedStockItemsAndGroups({
+            affectedProductIds,
+            products,
+            remainingVouchers,
+            stockGroups,
+            deleteProductFn: (pid) => deleteDoc(doc(db, 'products', pid)),
+            deleteStockGroupFn: (gid) => deleteDoc(doc(db, 'stockGroups', gid))
+          });
+        }
+
         updateMessageStatus(msgId, {
           actionStatus: 'DONE',
-          actionNote: `${vType} #${vNum} (${formatCurrencyUtil(amount, currencySymbol)})${ccNote} saved.`
+          actionNote: `Voucher #${target.voucherNumber} (${target.type}) deleted.`
         });
-        toast.success(`${vType} #${vNum} saved!`);
+        toast.success(`Voucher #${target.voucherNumber} deleted!`);
+        return;
       }
+
+      if (plan.actionType === 'BATCH_ACTIONS') {
+        const items = Array.isArray(plan.batchActions) ? plan.batchActions : [];
+        if (items.length === 0) {
+          throw new Error('No batch actions found in the plan.');
+        }
+
+        const results: BatchItemResult[] = [];
+        let createdCount = 0;
+        let skippedCount = 0;
+        let errorCount = 0;
+        let touchedVouchers = false;
+
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          const fallbackLabel =
+            item.summary ||
+            item.ledgerDraft?.ledgerName ||
+            item.productDraft?.productName ||
+            item.godownDraft?.godownName ||
+            item.costCenterDraft?.costCenterName ||
+            (item.voucherDraft
+              ? `${item.voucherDraft.voucherType} (${item.voucherDraft.partyName || item.voucherDraft.counterpartyName || item.voucherDraft.amount || ''})`
+              : item.actionType);
+
+          try {
+            const res = await executeSingleWrite(item, { skipIfDuplicate: true, deferLocalStockSync: true });
+            if (item.actionType === 'CREATE_VOUCHER') touchedVouchers = true;
+            if (res.skipped) {
+              skippedCount++;
+              results.push({ label: fallbackLabel, actionType: item.actionType, status: 'SKIPPED', note: res.note });
+            } else {
+              createdCount++;
+              results.push({ label: fallbackLabel, actionType: item.actionType, status: 'DONE', note: res.note });
+            }
+          } catch (subErr: any) {
+            errorCount++;
+            results.push({
+              label: fallbackLabel,
+              actionType: item.actionType,
+              status: 'ERROR',
+              note: subErr?.message || 'Failed'
+            });
+          }
+
+          updateMessageStatus(msgId, {
+            actionStatus: 'EXECUTING',
+            batchResults: [...results],
+            actionNote: `Processing ${i + 1} / ${items.length}...`
+          });
+        }
+
+        if (useLocalStore && touchedVouchers) {
+          await syncLocalProductStocks(workProducts, workVouchers, workGodowns, (pid, qty) =>
+            dataService.updateDocument('products', pid, { stockQuantity: qty })
+          );
+        }
+
+        const parts = [`${createdCount} saved`];
+        if (skippedCount > 0) parts.push(`${skippedCount} skipped`);
+        if (errorCount > 0) parts.push(`${errorCount} failed`);
+        const summaryNote = `${isAuto ? 'Auto-executed' : 'Completed'}: ${parts.join(', ')}.`;
+
+        updateMessageStatus(msgId, {
+          actionStatus: createdCount === 0 && skippedCount === 0 && errorCount > 0 ? 'ERROR' : 'DONE',
+          batchResults: results,
+          actionNote: summaryNote
+        });
+        if (createdCount > 0) {
+          toast.success(summaryNote);
+        } else if (errorCount > 0) {
+          toast.error(summaryNote);
+        } else {
+          toast.info(summaryNote);
+        }
+        return;
+      }
+
+      // Single write action (CREATE_VOUCHER, CREATE_LEDGER, CREATE_PRODUCT, CREATE_GODOWN, CREATE_COST_CENTER)
+      const res = await executeSingleWrite(plan, { skipIfDuplicate: false, deferLocalStockSync: false });
+      const finalNote = isAuto ? `Auto-saved: ${res.note}` : res.note;
+      updateMessageStatus(msgId, {
+        actionStatus: 'DONE',
+        actionNote: finalNote
+      });
+      toast.success(finalNote);
     } catch (err: any) {
       console.error('Action execution error:', err);
       updateMessageStatus(msgId, {
@@ -1448,6 +1744,7 @@ export default function AiAssistantWidget() {
       plan.actionType !== 'CREATE_PRODUCT' &&
       plan.actionType !== 'CREATE_GODOWN' &&
       plan.actionType !== 'CREATE_COST_CENTER' &&
+      plan.actionType !== 'BATCH_ACTIONS' &&
       plan.actionType !== 'DELETE_VOUCHER'
     ) {
       return null;
@@ -1683,11 +1980,11 @@ export default function AiAssistantWidget() {
                   </div>
                 </div>
               );
-            })() : ['sales', 'sale', 'purchase', 'purchases', 'credit note', 'debit note', 'sales order', 'sale order', 'purchase order'].includes(String(plan.voucherDraft.voucherType || '').toLowerCase()) ? (() => {
+            })() : ['sales', 'sale', 'purchase', 'purchases', 'credit note', 'debit note', 'sales order', 'sale order', 'purchase order', 'receipt note', 'delivery note', 'rejection in', 'rejection out'].includes(String(plan.voucherDraft.voucherType || '').toLowerCase()) ? (() => {
               const draft = plan.voucherDraft!;
               const vtLow = String(draft.voucherType || '').toLowerCase();
               const isOrderCard = ['sales order', 'sale order', 'purchase order'].includes(vtLow);
-              const isSalesCard = ['sales', 'sale', 'credit note', 'sales order', 'sale order'].includes(vtLow);
+              const isSalesCard = ['sales', 'sale', 'credit note', 'sales order', 'sale order', 'delivery note', 'rejection in'].includes(vtLow);
               const displayItems =
                 Array.isArray(draft.items) && draft.items.length > 0
                   ? draft.items
@@ -2418,6 +2715,60 @@ export default function AiAssistantWidget() {
           </>
         )}
 
+        {plan.actionType === 'BATCH_ACTIONS' && Array.isArray(plan.batchActions) && (
+          <div className="space-y-1.5 text-[11px]">
+            <div className="flex items-center justify-between font-bold text-[#0f2942]">
+              <span className="flex items-center gap-1.5">
+                <Sparkles size={13} className="text-amber-600" />
+                Batch Actions ({plan.batchActions.length})
+              </span>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
+                {isExecuting ? 'Auto-running...' : isDone ? 'Completed' : 'Ready'}
+              </span>
+            </div>
+            <div className="max-h-44 overflow-y-auto space-y-1 pr-0.5">
+              {plan.batchActions.map((bItem, bIdx) => {
+                const res = msg.batchResults?.[bIdx];
+                const label =
+                  res?.label ||
+                  bItem.summary ||
+                  bItem.ledgerDraft?.ledgerName ||
+                  bItem.productDraft?.productName ||
+                  bItem.godownDraft?.godownName ||
+                  bItem.costCenterDraft?.costCenterName ||
+                  (bItem.voucherDraft
+                    ? `${bItem.voucherDraft.voucherType} · ${bItem.voucherDraft.partyName || bItem.voucherDraft.counterpartyName || ''} ${bItem.voucherDraft.amount ? formatCurrencyUtil(Number(bItem.voucherDraft.amount), currencySymbol) : ''}`
+                    : bItem.actionType);
+                const shortType = bItem.actionType.replace('CREATE_', '');
+                return (
+                  <div
+                    key={bIdx}
+                    className="bg-white border border-slate-200 rounded-lg px-2 py-1 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                        {shortType}
+                      </span>
+                      <span className="truncate font-medium text-[#0f2942]">{label}</span>
+                    </div>
+                    <span className="shrink-0">
+                      {res?.status === 'DONE' ? (
+                        <Check size={12} className="text-emerald-600" />
+                      ) : res?.status === 'SKIPPED' ? (
+                        <span className="text-[9px] font-bold text-amber-600">SKIP</span>
+                      ) : res?.status === 'ERROR' ? (
+                        <AlertTriangle size={12} className="text-rose-600" />
+                      ) : isExecuting && !res ? (
+                        <Loader2 size={11} className="animate-spin text-slate-400" />
+                      ) : null}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {msg.actionNote && (
           <div className={`text-[11px] font-bold ${msg.actionStatus === 'ERROR' ? 'text-rose-700' : 'text-emerald-700'}`}>
             {msg.actionNote}
@@ -2480,8 +2831,31 @@ export default function AiAssistantWidget() {
       {isOpen && (
         <div
           data-global-modal="true"
-          className="fixed bottom-12 right-4 z-[95] w-[420px] max-w-[calc(100vw-24px)] h-[590px] max-h-[82vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden print:hidden"
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isDraggingFile) setIsDraggingFile(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setIsDraggingFile(false);
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDraggingFile(false);
+            const droppedFile = e.dataTransfer?.files?.[0];
+            if (droppedFile) handleFileSelected(droppedFile);
+          }}
+          className="fixed bottom-12 right-4 z-[95] w-[420px] max-w-[calc(100vw-24px)] h-[590px] max-h-[82vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden print:hidden relative"
         >
+          {isDraggingFile && (
+            <div className="absolute inset-0 z-30 bg-[#0f2942]/85 backdrop-blur-xs flex flex-col items-center justify-center text-white p-6 text-center pointer-events-none">
+              <Paperclip size={34} className="text-amber-300 mb-2" />
+              <p className="text-sm font-extrabold text-amber-300">Drop File to Attach</p>
+              <p className="text-xs text-sky-100 mt-1">Bill Photo, PDF, GST Card, Excel or CSV</p>
+            </div>
+          )}
+
           {/* Header */}
           <div className="bg-[#0f2942] px-4 py-3 flex items-center justify-between text-white shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -2491,7 +2865,7 @@ export default function AiAssistantWidget() {
               <div className="min-w-0">
                 <h3 className="text-sm font-bold truncate">Smart Accounting Assistant</h3>
                 <p className="text-[11px] text-sky-200 truncate">
-                  {activeCompany.name} · Hindi, Hinglish, English & Voice
+                  {activeCompany.name} · Voice, Text & File Upload
                 </p>
               </div>
             </div>
@@ -2510,7 +2884,7 @@ export default function AiAssistantWidget() {
             {messages.length === 0 && (
               <div className="space-y-3 py-2">
                 <div className="bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-700 leading-relaxed">
-                  Kisi bhi language me bol kar ya likh kar bataiye — main aapke liye **Vouchers**, **Ledgers**, **Stock Items**, **Reports** aur **Hisab** check kar sakta hoon.
+                  Kisi bhi language me bol kar, likh kar, ya **Bill Photo / PDF / Excel / CSV file attach** karke bataiye — main aapke liye **Vouchers**, **Ledgers**, **Stock Items**, **Reports** aur **Hisab** bana sakta hoon.
                 </div>
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">
@@ -2543,12 +2917,18 @@ export default function AiAssistantWidget() {
                       : 'bg-white border border-slate-200 text-slate-800'
                   }`}
                 >
+                  {msg.role === 'user' && msg.attachmentName && (
+                    <div className="mb-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white/15 text-amber-200 text-[10px] font-semibold max-w-full">
+                      {msg.attachmentKind === 'image' ? <ImageIcon size={11} /> : <FileText size={11} />}
+                      <span className="truncate max-w-[200px]">{msg.attachmentName}</span>
+                    </div>
+                  )}
                   {msg.role === 'assistant' ? (
                     <div className="prose prose-xs max-w-none prose-p:my-1 prose-ul:my-1 prose-li:my-0.5">
                       <Markdown>{msg.text}</Markdown>
                     </div>
                   ) : (
-                    <span>{msg.text}</span>
+                    <div className="whitespace-pre-wrap">{msg.text}</div>
                   )}
                   {msg.role === 'assistant' && renderActionCard(msg)}
                 </div>
@@ -2567,15 +2947,73 @@ export default function AiAssistantWidget() {
             <div ref={messagesEndRef} />
           </div>
 
+          {/* Pending File Attachment Preview */}
+          {pendingAttachment && (
+            <div className="bg-amber-50/90 border-t border-amber-200 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-[#0f2942] text-amber-300 flex items-center justify-center shrink-0">
+                  {pendingAttachment.kind === 'image' ? <ImageIcon size={14} /> : <FileText size={14} />}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold text-[#0f2942] truncate">{pendingAttachment.fileName}</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] text-slate-500 uppercase font-semibold">
+                      {pendingAttachment.kind} · {pendingAttachment.sizeLabel}
+                    </span>
+                    <label className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={autoExecuteFileActions}
+                        onChange={(e) => setAutoExecuteFileActions(e.target.checked)}
+                        className="accent-emerald-700 cursor-pointer"
+                      />
+                      <span>Auto-save entries</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingAttachment(null)}
+                className="p-1 rounded-md hover:bg-amber-200/70 text-slate-600 cursor-pointer shrink-0"
+                title="Remove file"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {/* Input Bar */}
           <form
             onSubmit={handleSubmitText}
-            className="bg-white border-t border-slate-200 p-2.5 flex items-center gap-2 shrink-0"
+            className="bg-white border-t border-slate-200 p-2.5 flex items-center gap-1.5 shrink-0"
           >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,.pdf,.xlsx,.xls,.csv,.txt"
+              className="hidden"
+              onChange={(e) => {
+                const chosen = e.target.files?.[0];
+                e.target.value = '';
+                handleFileSelected(chosen);
+              }}
+            />
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isLoading || isRecording || isPreparingFile}
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0f2942] transition-all cursor-pointer shrink-0 disabled:opacity-40"
+              title="Attach File (Bill Photo, PDF, Excel, CSV)"
+            >
+              {isPreparingFile ? <Loader2 size={16} className="animate-spin" /> : <Paperclip size={16} />}
+            </button>
+
             <button
               type="button"
               onClick={() => (isRecording ? stopRecording(true) : startRecording())}
-              disabled={isLoading}
+              disabled={isLoading || isPreparingFile}
               className={`p-2 rounded-xl transition-all cursor-pointer shrink-0 ${
                 isRecording
                   ? 'bg-rose-600 text-white animate-pulse'
@@ -2592,13 +3030,19 @@ export default function AiAssistantWidget() {
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               disabled={isLoading || isRecording}
-              placeholder={isRecording ? 'Listening... tap stop when done' : 'Type or tap Mic in any language...'}
-              className="flex-1 px-3 py-2 border border-slate-300 rounded-xl text-xs outline-none focus:border-[#0f2942] bg-slate-50 focus:bg-white"
+              placeholder={
+                isRecording
+                  ? 'Listening... tap stop when done'
+                  : pendingAttachment
+                    ? 'Optional instruction (e.g. Purchase entry banao)...'
+                    : 'Type, attach file, or tap Mic...'
+              }
+              className="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-xl text-xs outline-none focus:border-[#0f2942] bg-slate-50 focus:bg-white"
             />
 
             <button
               type="submit"
-              disabled={!inputText.trim() || isLoading || isRecording}
+              disabled={(!inputText.trim() && !pendingAttachment) || isLoading || isRecording || isPreparingFile}
               className="p-2 rounded-xl bg-[#0f2942] hover:bg-[#163d66] text-amber-300 disabled:opacity-40 cursor-pointer shrink-0"
               title="Send"
             >

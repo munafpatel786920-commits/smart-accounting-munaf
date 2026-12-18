@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Ledger, Voucher, Company } from '@/types';
-import { MessageCircle, Download, Copy, Check, X, FileText, ExternalLink } from 'lucide-react';
+import { Ledger, Voucher, Company } from '../types';
+import { MessageCircle, Download, Copy, Check, X, FileText, ExternalLink, Phone, Globe } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '@/lib/utils';
-import { getGroupCategory } from '@/constants';
-import { drawPdfLetterhead, applyPdfPageFooters, formatPdfCurrency, formatPdfBalance, getCompanySafeCurrencySymbol } from '@/lib/printUtils';
+import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
+import { getGroupCategory } from '../constants';
+import { drawPdfLetterhead, applyPdfPageFooters, formatPdfCurrency, formatPdfBalance, getCompanySafeCurrencySymbol } from '../lib/printUtils';
 
 interface WhatsAppStatementModalProps {
   isOpen: boolean;
@@ -23,13 +23,13 @@ export default function WhatsAppStatementModal({
   onClose,
   ledger,
   vouchers,
-  ledgers,
   company,
   dateRange,
 }: WhatsAppStatementModalProps) {
   const [copied, setCopied] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const [message, setMessage] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
 
   const currencySymbol = getCompanySafeCurrencySymbol(company);
   const formatCurrency = (amt: number) => formatCurrencyUtil(amt, currencySymbol);
@@ -111,6 +111,10 @@ export default function WhatsAppStatementModal({
   const drCrStr = closingBal > 0 ? 'Dr' : closingBal < 0 ? 'Cr' : '';
 
   useEffect(() => {
+    setPhoneInput(ledger?.phone || '');
+  }, [ledger?.id, ledger?.phone, isOpen]);
+
+  useEffect(() => {
     if (!ledger) return;
     const defaultMsg = `*STATEMENT OF ACCOUNTS REMINDER*
 Company: *${company?.name || 'Smart Accounting'}*
@@ -133,7 +137,18 @@ Thank you!
 
   if (!isOpen || !ledger) return null;
 
-  const cleanPhone = (ledger.phone || '').replace(/\D/g, '');
+  const rawDigits = phoneInput.replace(/\D/g, '');
+  const formattedPhone = rawDigits.length === 10 ? `91${rawDigits}` : rawDigits;
+  const encodedText = encodeURIComponent(message);
+
+  // Works both with a phone number AND without a phone number (opens Windows WhatsApp contact picker)
+  const windowsWhatsAppUrl = formattedPhone
+    ? `whatsapp://send?phone=${formattedPhone}&text=${encodedText}`
+    : `whatsapp://send?text=${encodedText}`;
+
+  const webWhatsAppUrl = formattedPhone
+    ? `https://api.whatsapp.com/send?phone=${formattedPhone}&text=${encodedText}`
+    : `https://api.whatsapp.com/send?text=${encodedText}`;
 
   const generateStatementPDF = () => {
     setGeneratingPdf(true);
@@ -222,15 +237,6 @@ Thank you!
     setTimeout(() => setCopied(false), 3000);
   };
 
-  const handleOpenWhatsApp = () => {
-    if (!cleanPhone) {
-      toast.error('No valid phone number found for this ledger. Please update ledger contact details.');
-      return;
-    }
-    const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
-    window.open(url, '_blank');
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 animate-fadeIn">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
@@ -246,6 +252,7 @@ Thank you!
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/25 flex items-center justify-center text-white transition-colors cursor-pointer"
           >
@@ -254,24 +261,32 @@ Thank you!
         </div>
 
         {/* Content Body */}
-        <div className="p-6 overflow-y-auto space-y-5 flex-1 text-xs">
+        <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs">
           {/* Summary Box */}
-          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-1 md:grid-cols-4 gap-3">
             <div>
               <p className="text-[10px] uppercase font-bold text-slate-400">Ledger Group</p>
               <p className="text-xs font-bold text-slate-800 mt-0.5 truncate">{ledger.group}</p>
             </div>
-            <div>
-              <p className="text-[10px] uppercase font-bold text-slate-400">Mobile / Phone</p>
-              <p className="text-xs font-bold font-mono text-emerald-700 mt-0.5">{ledger.phone || 'Not Provided'}</p>
+            <div className="md:col-span-1">
+              <label className="text-[10px] uppercase font-bold text-slate-400 flex items-center gap-1">
+                <Phone size={10} /> WhatsApp Number
+              </label>
+              <input
+                type="tel"
+                value={phoneInput}
+                onChange={(e) => setPhoneInput(e.target.value)}
+                placeholder="Optional (pick in app)"
+                className="mt-0.5 w-full px-2 py-1 text-xs font-bold font-mono text-emerald-800 bg-white border border-slate-300 rounded-lg outline-none focus:border-[#0f2942]"
+              />
             </div>
             <div>
               <p className="text-[10px] uppercase font-bold text-slate-400">Period Total</p>
-              <p className="text-xs font-bold font-mono text-slate-800 mt-0.5">{periodVouchers.length} Vouchers</p>
+              <p className="text-xs font-bold font-mono text-slate-800 mt-1">{periodVouchers.length} Vouchers</p>
             </div>
             <div>
               <p className="text-[10px] uppercase font-bold text-slate-400">Net Outstanding</p>
-              <p className={`text-xs font-extrabold font-mono mt-0.5 ${closingBal > 0 ? 'text-blue-800' : closingBal < 0 ? 'text-emerald-700' : 'text-slate-600'}`}>
+              <p className={`text-xs font-extrabold font-mono mt-1 ${closingBal > 0 ? 'text-blue-800' : closingBal < 0 ? 'text-emerald-700' : 'text-slate-600'}`}>
                 {formatBalance(closingBal)}
               </p>
             </div>
@@ -281,11 +296,11 @@ Thank you!
           <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3.5 text-amber-900 text-[11px] leading-relaxed flex items-start gap-2.5">
             <FileText className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold mb-0.5">How to send PDF statement via WhatsApp:</p>
+              <p className="font-bold mb-0.5">How to send PDF statement via Windows WhatsApp:</p>
               <ol className="list-decimal list-inside space-y-0.5 text-amber-800 font-medium">
-                <li>Click <span className="font-bold">"Download Statement PDF"</span> below to save the professional A4 statement PDF.</li>
-                <li>Click <span className="font-bold">"Open WhatsApp"</span> or copy the message text.</li>
-                <li>In WhatsApp chat, paste the message and attach the downloaded PDF file!</li>
+                <li>Click <span className="font-bold">"Download Statement PDF"</span> below to save the A4 statement PDF.</li>
+                <li>Click <span className="font-bold">"Open WhatsApp"</span> (works even without a saved phone number — just select the contact inside Windows WhatsApp).</li>
+                <li>Attach the downloaded PDF file in that WhatsApp chat and send!</li>
               </ol>
             </div>
           </div>
@@ -295,6 +310,7 @@ Thank you!
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-[#0f2942] uppercase">Editable WhatsApp Message</label>
               <button
+                type="button"
                 onClick={handleCopyMessage}
                 className="text-xs font-bold text-blue-700 hover:underline flex items-center gap-1 cursor-pointer"
               >
@@ -303,7 +319,7 @@ Thank you!
               </button>
             </div>
             <textarea
-              rows={9}
+              rows={8}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               className="w-full p-3 font-mono text-xs bg-slate-50 border border-slate-300 rounded-xl text-slate-800 outline-none focus:border-[#0f2942] focus:bg-white transition-all leading-relaxed"
@@ -312,8 +328,9 @@ Thank you!
         </div>
 
         {/* Footer Actions */}
-        <div className="bg-slate-100 px-6 py-3.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="bg-slate-100 px-6 py-3.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <button
+            type="button"
             onClick={generateStatementPDF}
             disabled={generatingPdf}
             className="px-4 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-xl text-xs font-bold flex items-center gap-2 border border-[#0f2942] transition-all cursor-pointer disabled:opacity-50 shadow-sm"
@@ -326,23 +343,41 @@ Thank you!
             <span>Download Statement PDF</span>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold border border-slate-300 transition-all cursor-pointer"
+              className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-bold border border-slate-300 transition-all cursor-pointer"
             >
               Cancel
             </button>
-            <button
-              onClick={handleOpenWhatsApp}
-              disabled={!ledger.phone}
-              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer shadow-sm disabled:opacity-50"
-              title={ledger.phone ? 'Open WhatsApp Chat' : 'Phone number missing'}
+            <a
+              href={webWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => toast.info('Opening WhatsApp Web with statement text...')}
+              className="px-3.5 py-2 bg-white hover:bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold border border-emerald-300 flex items-center gap-1.5 transition-all cursor-pointer"
+              title="Open via WhatsApp Web in browser"
+            >
+              <Globe size={14} />
+              <span>WhatsApp Web</span>
+            </a>
+            <a
+              href={windowsWhatsAppUrl}
+              onClick={() =>
+                toast.success(
+                  formattedPhone
+                    ? 'Launching Windows WhatsApp for this number...'
+                    : 'Launching Windows WhatsApp — select any contact inside the app!'
+                )
+              }
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all cursor-pointer shadow-sm"
+              title={formattedPhone ? `Open Windows WhatsApp (${phoneInput})` : 'Open Windows WhatsApp (select contact inside app)'}
             >
               <MessageCircle size={15} />
-              <span>Open WhatsApp ({ledger.phone || 'No Phone'})</span>
+              <span>{rawDigits ? `Open WhatsApp (${phoneInput})` : 'Open Windows WhatsApp'}</span>
               <ExternalLink size={12} />
-            </button>
+            </a>
           </div>
         </div>
       </div>
