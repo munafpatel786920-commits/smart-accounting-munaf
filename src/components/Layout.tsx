@@ -39,7 +39,9 @@ import {
   Maximize2,
   Minimize2,
   Sun,
-  Moon
+  Moon,
+  Compass,
+  PlayCircle
 } from 'lucide-react';
 import { useCompany } from '../contexts/CompanyContext';
 import { User } from '../types';
@@ -50,6 +52,8 @@ import { useTheme } from '../lib/useTheme';
 import GoToModal from './GoToModal';
 import Calculator from './Calculator';
 import ShortcutsHelp from './ShortcutsHelp';
+import QuickTour from './QuickTour';
+import DemoVideoModal from './DemoVideoModal';
 import AiAssistantWidget from './AiAssistantWidget';
 
 interface LayoutProps {
@@ -66,6 +70,8 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   const [isGoToOpen, setIsGoToOpen] = useState(false);
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [isShortcutsHelpOpen, setIsShortcutsHelpOpen] = useState(false);
+  const [isQuickTourOpen, setIsQuickTourOpen] = useState(false);
+  const [isDemoVideoOpen, setIsDemoVideoOpen] = useState(false);
   const [companyDropdownOpen, setCompanyDropdownOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -140,7 +146,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
           setMobileNavOpen(false);
           return;
         }
-        if (isGoToOpen || isCalculatorOpen || isShortcutsHelpOpen) {
+        if (isGoToOpen || isCalculatorOpen || isShortcutsHelpOpen || isQuickTourOpen || isDemoVideoOpen) {
           return;
         }
         if (location.pathname === '/' || location.pathname === '/dashboard') {
@@ -154,9 +160,17 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       }
     };
 
+    const onOpenTour = () => setIsQuickTourOpen(true);
+    const onOpenDemo = () => setIsDemoVideoOpen(true);
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [navigate, toggleFullscreen, companyDropdownOpen, quickCreateOpen, mobileNavOpen, isGoToOpen, isCalculatorOpen, isShortcutsHelpOpen, location.pathname]);
+    window.addEventListener('open-quick-tour', onOpenTour);
+    window.addEventListener('open-demo-video', onOpenDemo);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('open-quick-tour', onOpenTour);
+      window.removeEventListener('open-demo-video', onOpenDemo);
+    };
+  }, [navigate, toggleFullscreen, companyDropdownOpen, quickCreateOpen, mobileNavOpen, isGoToOpen, isCalculatorOpen, isShortcutsHelpOpen, isQuickTourOpen, isDemoVideoOpen, location.pathname]);
 
   useEffect(() => {
     setQuickCreateOpen(false);
@@ -289,7 +303,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
     }
   ];
 
-  const anyModalOpen = isGoToOpen || isCalculatorOpen || isShortcutsHelpOpen;
+  const anyModalOpen = isGoToOpen || isCalculatorOpen || isShortcutsHelpOpen || isQuickTourOpen || isDemoVideoOpen;
 
   return (
     <div
@@ -299,6 +313,19 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       <GoToModal isOpen={isGoToOpen} onClose={() => setIsGoToOpen(false)} />
       <Calculator isOpen={isCalculatorOpen} onClose={() => setIsCalculatorOpen(false)} />
       <ShortcutsHelp isOpen={isShortcutsHelpOpen} onClose={() => setIsShortcutsHelpOpen(false)} />
+      <QuickTour
+        isOpen={isQuickTourOpen}
+        onClose={() => setIsQuickTourOpen(false)}
+        onOpenGoTo={() => setIsGoToOpen(true)}
+        onOpenCalculator={() => setIsCalculatorOpen(true)}
+        onOpenShortcuts={() => setIsShortcutsHelpOpen(true)}
+        onOpenQuickEntry={() => setQuickCreateOpen(true)}
+      />
+      <DemoVideoModal
+        isOpen={isDemoVideoOpen}
+        onClose={() => setIsDemoVideoOpen(false)}
+        onStartQuickTour={() => setIsQuickTourOpen(true)}
+      />
 
       {/* Top Classic Executive Navy Bar */}
       <header className="bg-gradient-to-r from-[#0b1f35] via-[#0f2942] to-[#163d66] text-white border-b border-amber-400/25 px-3 sm:px-5 h-12 flex items-center justify-between gap-3 shrink-0 shadow-sm z-30 no-print">
@@ -323,7 +350,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
           <div className="h-5 w-px bg-white/15 hidden sm:block shrink-0" />
 
           {/* Active Company Switcher Dropdown */}
-          <div className="relative">
+          <div className="relative" data-tour="company-switcher">
             <button
               type="button"
               onClick={() => setCompanyDropdownOpen(prev => !prev)}
@@ -442,7 +469,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
 
           {/* 1-Click Quick Entry Dropdown */}
-          <div className="relative">
+          <div className="relative" data-tour="quick-entry">
             <button
               type="button"
               onClick={() => setQuickCreateOpen(prev => !prev)}
@@ -490,9 +517,34 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
             )}
           </div>
 
+          {/* Demo Video Button */}
+          <button
+            type="button"
+            data-tour="demo-video-btn"
+            onClick={() => setIsDemoVideoOpen(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-400/15 hover:bg-sky-400 text-sky-100 hover:text-slate-950 text-xs font-bold border border-sky-300/35 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title="Watch Demo Video (How the app works)"
+          >
+            <PlayCircle size={14} />
+            <span className="hidden lg:inline">Demo Video</span>
+          </button>
+
+          {/* Quick Tour Button */}
+          <button
+            type="button"
+            data-tour="quick-tour-btn"
+            onClick={() => setIsQuickTourOpen(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400 text-amber-200 hover:text-slate-950 text-xs font-bold border border-amber-300/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title="Start Quick Tour (How to use the app)"
+          >
+            <Compass size={14} />
+            <span className="hidden md:inline">Quick Tour</span>
+          </button>
+
           {/* Universal Search / Go To (Ctrl+K / Alt+G) */}
           <button
             type="button"
+            data-tour="goto-search"
             onClick={() => setIsGoToOpen(true)}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/15 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             title="Search pages, parties, items (Ctrl+K or Alt+G)"
@@ -680,6 +732,30 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
                 </div>
               ))}
             </nav>
+            <div className="p-2.5 border-t border-white/10 shrink-0 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  setIsDemoVideoOpen(true);
+                }}
+                className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-sky-400/15 hover:bg-sky-400 text-sky-100 hover:text-slate-950 text-xs font-bold border border-sky-300/35 transition-colors cursor-pointer"
+              >
+                <PlayCircle size={14} />
+                <span>Demo</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  setIsQuickTourOpen(true);
+                }}
+                className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-amber-400/20 hover:bg-amber-400 text-amber-200 hover:text-slate-950 text-xs font-bold border border-amber-300/40 transition-colors cursor-pointer"
+              >
+                <Compass size={14} />
+                <span>Tour</span>
+              </button>
+            </div>
           </aside>
         </div>
       )}
@@ -687,6 +763,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       {/* Workspace Shell (Sidebar + Main Canvas) */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <aside
+          data-tour="sidebar-nav"
           className={`hidden lg:flex flex-col shrink-0 bg-gradient-to-b from-[#0b1f35] via-[#0f2942] to-[#091a2d] text-white border-r border-amber-400/20 transition-all duration-200 no-print ${
             sidebarCollapsed ? 'w-16' : 'w-60'
           }`}

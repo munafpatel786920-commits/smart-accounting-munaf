@@ -412,6 +412,14 @@ export interface AssistantBudgetDraft {
   costCenterAllocations?: AssistantBudgetAllocationDraft[];
 }
 
+export interface AssistantScenarioDraft {
+  scenarioName: string;
+  includeActuals?: boolean;
+  includeVoucherTypes?: string[];
+  excludeVoucherTypes?: string[];
+  notes?: string;
+}
+
 export interface AssistantCompanyDraft {
   companyName: string;
   country?: string;
@@ -430,10 +438,11 @@ export interface AssistantCompanyDraft {
 }
 
 export interface AssistantBatchActionItem {
-  actionType: 'CREATE_COMPANY' | 'CREATE_BUDGET' | 'CREATE_VOUCHER' | 'CREATE_LEDGER' | 'CREATE_PRODUCT' | 'CREATE_GODOWN' | 'CREATE_COST_CENTER';
+  actionType: 'CREATE_COMPANY' | 'CREATE_BUDGET' | 'CREATE_SCENARIO' | 'CREATE_VOUCHER' | 'CREATE_LEDGER' | 'CREATE_PRODUCT' | 'CREATE_GODOWN' | 'CREATE_COST_CENTER';
   summary?: string;
   companyDraft?: AssistantCompanyDraft | null;
   budgetDraft?: AssistantBudgetDraft | null;
+  scenarioDraft?: AssistantScenarioDraft | null;
   voucherDraft?: AssistantVoucherDraft | null;
   ledgerDraft?: AssistantLedgerDraft | null;
   productDraft?: AssistantProductDraft | null;
@@ -449,6 +458,7 @@ export interface AssistantActionPlan {
     | 'OPEN_SCANNER'
     | 'CREATE_COMPANY'
     | 'CREATE_BUDGET'
+    | 'CREATE_SCENARIO'
     | 'CREATE_VOUCHER'
     | 'CREATE_LEDGER'
     | 'CREATE_PRODUCT'
@@ -467,6 +477,7 @@ export interface AssistantActionPlan {
   scannerType?: 'BILL_SCANNER' | 'BANK_SCANNER' | 'INVENTORY_SCANNER' | 'PARTY_SCANNER' | null;
   companyDraft?: AssistantCompanyDraft | null;
   budgetDraft?: AssistantBudgetDraft | null;
+  scenarioDraft?: AssistantScenarioDraft | null;
   voucherDraft?: AssistantVoucherDraft | null;
   ledgerDraft?: AssistantLedgerDraft | null;
   productDraft?: AssistantProductDraft | null;
@@ -503,6 +514,7 @@ export async function askAccountingAssistant(payload: {
     financialYear?: string;
     existingCompanies?: string[];
     existingBudgets?: string[];
+    existingScenarios?: string[];
     currencySymbol: string;
     defaultTaxRate?: number;
     totals?: Record<string, number>;

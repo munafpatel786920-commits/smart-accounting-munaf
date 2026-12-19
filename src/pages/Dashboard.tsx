@@ -606,6 +606,7 @@ export default function Dashboard() {
 
           <button
             type="button"
+            data-tour="ai-assistant"
             onClick={() => window.dispatchEvent(new CustomEvent('open-ai-assistant'))}
             className="px-4 py-2.5 rounded-xl bg-[#0b1f33] hover:bg-[#163d66] text-amber-300 border border-amber-400/40 text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
             title="Open AI Assistant (Alt+A)"

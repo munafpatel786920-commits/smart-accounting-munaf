@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { addDoc, collection, deleteDoc, doc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { Budget, BudgetAllocation, Company, CostCategory, CostCenter, CostCenterAllocation, Ledger, Product, Voucher } from '../types';
+import { Budget, BudgetAllocation, Company, CostCategory, CostCenter, CostCenterAllocation, Ledger, Product, Scenario, Voucher } from '../types';
 import {
   buildRateLedgerName,
   calculateFinancialSummary,
@@ -42,7 +42,8 @@ import {
   FileText,
   Image as ImageIcon,
   Building2,
-  Target
+  Target,
+  GitBranch
 } from 'lucide-react';
 
 interface PendingAttachment extends AssistantFileAttachment {
@@ -121,6 +122,7 @@ export default function AiAssistantWidget() {
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
   const [costCategories, setCostCategories] = useState<CostCategory[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -179,6 +181,7 @@ export default function AiAssistantWidget() {
       setCostCenters([]);
       setCostCategories([]);
       setBudgets([]);
+      setScenarios([]);
       return;
     }
 
@@ -193,6 +196,7 @@ export default function AiAssistantWidget() {
     const unsubCC = dataService.onSnapshotCollection<CostCenter>('costCenters', conditions, setCostCenters);
     const unsubCCat = dataService.onSnapshotCollection<CostCategory>('costCategories', conditions, setCostCategories);
     const unsubB = dataService.onSnapshotCollection<Budget>('budgets', conditions, setBudgets);
+    const unsubS = dataService.onSnapshotCollection<Scenario>('scenarios', conditions, setScenarios);
 
     return () => {
       unsubL();
@@ -203,6 +207,7 @@ export default function AiAssistantWidget() {
       unsubCC();
       unsubCCat();
       unsubB();
+      unsubS();
     };
   }, [isOpen, activeCompany?.id]);
 
@@ -231,6 +236,7 @@ export default function AiAssistantWidget() {
       financialYear: activeCompany?.financialYear || '',
       existingCompanies: companies.map(c => c.name),
       existingBudgets: budgets.map(b => b.name),
+      existingScenarios: scenarios.map(s => s.name),
       currencySymbol,
       defaultTaxRate,
       totals: {
@@ -525,9 +531,20 @@ export default function AiAssistantWidget() {
         };
       }
 
+      if (plan.actionType === 'CREATE_SCENARIO' && !plan.scenarioDraft) {
+        plan.scenarioDraft = {
+          scenarioName: '',
+          includeActuals: true,
+          includeVoucherTypes: ['Optional', 'Memorandum', 'Reversing Journal'],
+          excludeVoucherTypes: [],
+          notes: ''
+        };
+      }
+
       const isSafeWriteAction =
         plan.actionType === 'CREATE_COMPANY' ||
         plan.actionType === 'CREATE_BUDGET' ||
+        plan.actionType === 'CREATE_SCENARIO' ||
         plan.actionType === 'CREATE_VOUCHER' ||
         plan.actionType === 'CREATE_LEDGER' ||
         plan.actionType === 'CREATE_PRODUCT' ||
@@ -547,10 +564,14 @@ export default function AiAssistantWidget() {
         plan.actionType === 'CREATE_BUDGET' &&
         (!(plan.budgetDraft?.budgetName || '').trim() || !budgetDraftAllocs.some(a => Number(a?.amount) > 0));
 
+      const missingScenarioNameForAuto =
+        plan.actionType === 'CREATE_SCENARIO' && !(plan.scenarioDraft?.scenarioName || '').trim();
+
       const shouldAutoExecute =
         isSafeWriteAction &&
         !missingCompanyNameForAuto &&
         !missingBudgetDetailsForAuto &&
+        !missingScenarioNameForAuto &&
         (activeCompany?.id || plan.actionType === 'CREATE_COMPANY' || (plan.actionType === 'BATCH_ACTIONS' && Array.isArray(plan.batchActions) && plan.batchActions.some(b => b.actionType === 'CREATE_COMPANY'))) &&
         (activeAtt ? autoExecuteFileActions && plan.autoExecute !== false : Boolean(plan.autoExecute));
 
@@ -699,6 +720,7 @@ export default function AiAssistantWidget() {
     let workCostCenters: CostCenter[] = [...costCenters];
     let workCostCategories: CostCategory[] = [...costCategories];
     let workBudgets: Budget[] = [...budgets];
+    let workScenarios: Scenario[] = [...scenarios];
 
     const getNextVoucherNumber = (vType: string) => {
       const nums = workVouchers
@@ -844,7 +866,7 @@ export default function AiAssistantWidget() {
     };
 
     const executeSingleWrite = async (
-      sub: Pick<AssistantActionPlan, 'actionType' | 'companyDraft' | 'budgetDraft' | 'voucherDraft' | 'ledgerDraft' | 'productDraft' | 'godownDraft' | 'costCenterDraft'>,
+      sub: Pick<AssistantActionPlan, 'actionType' | 'companyDraft' | 'budgetDraft' | 'scenarioDraft' | 'voucherDraft' | 'ledgerDraft' | 'productDraft' | 'godownDraft' | 'costCenterDraft'>,
       opts: { skipIfDuplicate?: boolean; deferLocalStockSync?: boolean } = {}
     ): Promise<{ note: string; skipped?: boolean }> => {
       const { skipIfDuplicate = false, deferLocalStockSync = false } = opts;
@@ -974,6 +996,7 @@ export default function AiAssistantWidget() {
         workCostCenters = [];
         workCostCategories = [];
         workBudgets = [];
+        workScenarios = [];
         ccCatCache.clear();
         ccCache.clear();
 
@@ -1086,6 +1109,53 @@ export default function AiAssistantWidget() {
         workBudgets.push({ ...budgetPayload, id: createdB.id } as Budget);
         return {
           note: `Budget "${cleanName}" (${totalAllocCount} ${totalAllocCount === 1 ? 'allocation' : 'allocations'}, ${formatCurrencyUtil(totalBudgeted, currencySymbol)}) created.`
+        };
+      }
+
+      if (sub.actionType === 'CREATE_SCENARIO') {
+        const d = sub.scenarioDraft || {
+          scenarioName: '',
+          includeActuals: true,
+          includeVoucherTypes: ['Optional', 'Memorandum', 'Reversing Journal'],
+          excludeVoucherTypes: [],
+          notes: ''
+        };
+        const cleanName = (d.scenarioName || '').trim();
+        if (!cleanName) {
+          throw new Error('Please enter a Scenario name in the card above before confirming.');
+        }
+
+        const existingScenario = workScenarios.find(s => (s.name || '').trim().toLowerCase() === cleanName.toLowerCase());
+        if (existingScenario) {
+          if (skipIfDuplicate) {
+            return { note: `Scenario "${existingScenario.name}" already exists (skipped).`, skipped: true };
+          }
+          throw new Error(`Scenario "${existingScenario.name}" already exists.`);
+        }
+
+        const includeVoucherTypes = Array.isArray(d.includeVoucherTypes)
+          ? d.includeVoucherTypes.filter(Boolean)
+          : ['Optional', 'Memorandum', 'Reversing Journal'];
+        const excludeVoucherTypes = Array.isArray(d.excludeVoucherTypes)
+          ? d.excludeVoucherTypes.filter(Boolean)
+          : [];
+
+        const scenarioPayload: Omit<Scenario, 'id'> = cleanUndefined({
+          name: cleanName,
+          includeActuals: d.includeActuals !== false,
+          includeVoucherTypes,
+          excludeVoucherTypes,
+          notes: (d.notes || '').trim(),
+          companyId,
+          createdBy: uid,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        });
+
+        const createdS = await dataService.addDocument('scenarios', scenarioPayload);
+        workScenarios.push({ ...scenarioPayload, id: createdS.id } as Scenario);
+        return {
+          note: `Scenario "${cleanName}" (${d.includeActuals !== false ? 'Actuals + ' : ''}${includeVoucherTypes.length} provisional types) created.`
         };
       }
 
@@ -1995,6 +2065,7 @@ export default function AiAssistantWidget() {
             item.summary ||
             item.companyDraft?.companyName ||
             item.budgetDraft?.budgetName ||
+            item.scenarioDraft?.scenarioName ||
             item.ledgerDraft?.ledgerName ||
             item.productDraft?.productName ||
             item.godownDraft?.godownName ||
@@ -2107,6 +2178,7 @@ export default function AiAssistantWidget() {
     if (
       plan.actionType !== 'CREATE_COMPANY' &&
       plan.actionType !== 'CREATE_BUDGET' &&
+      plan.actionType !== 'CREATE_SCENARIO' &&
       plan.actionType !== 'CREATE_VOUCHER' &&
       plan.actionType !== 'CREATE_LEDGER' &&
       plan.actionType !== 'CREATE_PRODUCT' &&
@@ -3307,6 +3379,174 @@ export default function AiAssistantWidget() {
           );
         })()}
 
+        {plan.actionType === 'CREATE_SCENARIO' && (() => {
+          const sDraft = plan.scenarioDraft || {
+            scenarioName: '',
+            includeActuals: true,
+            includeVoucherTypes: ['Optional', 'Memorandum', 'Reversing Journal'],
+            excludeVoucherTypes: [],
+            notes: ''
+          };
+
+          const provisionalOptions = [
+            'Optional',
+            'Post-Dated',
+            'Memorandum',
+            'Reversing Journal',
+            'Sales Order',
+            'Purchase Order'
+          ];
+          const excludeOptions = [
+            'Sales',
+            'Purchase',
+            'Payment',
+            'Receipt',
+            'Journal',
+            'Contra',
+            'Credit Note',
+            'Debit Note'
+          ];
+
+          const selectedIncludes = Array.isArray(sDraft.includeVoucherTypes) ? sDraft.includeVoucherTypes : [];
+          const selectedExcludes = Array.isArray(sDraft.excludeVoucherTypes) ? sDraft.excludeVoucherTypes : [];
+
+          const patchScenario = (patch: Partial<typeof sDraft>) => {
+            updateMessageStatus(msg.id, {
+              actionStatus: 'PENDING',
+              actionNote: undefined,
+              plan: {
+                ...plan,
+                scenarioDraft: { ...sDraft, ...patch }
+              }
+            });
+          };
+
+          const toggleInclude = (key: string) => {
+            const next = selectedIncludes.includes(key)
+              ? selectedIncludes.filter(k => k !== key)
+              : [...selectedIncludes, key];
+            patchScenario({ includeVoucherTypes: next });
+          };
+
+          const toggleExclude = (key: string) => {
+            const next = selectedExcludes.includes(key)
+              ? selectedExcludes.filter(k => k !== key)
+              : [...selectedExcludes, key];
+            patchScenario({ excludeVoucherTypes: next });
+          };
+
+          return (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex items-center justify-between font-bold text-[#0f2942]">
+                <span className="flex items-center gap-1.5">
+                  <GitBranch size={13} /> New Scenario Projection
+                </span>
+                {isDone && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate('/budgets?tab=scenarios');
+                      setIsOpen(false);
+                    }}
+                    className="text-[10px] font-bold text-[#0f2942] hover:underline flex items-center gap-0.5 cursor-pointer"
+                  >
+                    Open <ExternalLink size={10} />
+                  </button>
+                )}
+              </div>
+
+              {!isDone && !isCancelled ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold shrink-0">Name:</span>
+                    <input
+                      type="text"
+                      value={sDraft.scenarioName ?? ''}
+                      placeholder="e.g. Provisional Q4 Forecast"
+                      onChange={(e) => patchScenario({ scenarioName: e.target.value })}
+                      className="flex-1 max-w-[190px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                    />
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={sDraft.includeActuals !== false}
+                      onChange={(e) => patchScenario({ includeActuals: e.target.checked })}
+                      className="accent-[#0f2942] cursor-pointer"
+                    />
+                    <span>Include Actual posted vouchers</span>
+                  </label>
+
+                  <div className="pt-1 border-t border-slate-200/80 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">Include Provisional</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      {provisionalOptions.map(opt => (
+                        <label
+                          key={opt}
+                          className="flex items-center gap-1 text-[10px] font-medium text-slate-700 cursor-pointer bg-white border border-slate-200 rounded px-1.5 py-0.5"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selectedIncludes.includes(opt)}
+                            onChange={() => toggleInclude(opt)}
+                            className="accent-[#0f2942] cursor-pointer"
+                          />
+                          <span className="truncate">{opt}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-1 border-t border-slate-200/80 space-y-1">
+                    <span className="text-[10px] font-bold uppercase text-slate-500 block">Exclude Vouchers (Optional)</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      {excludeOptions.map(opt => (
+                        <label
+                          key={opt}
+                          className="flex items-center gap-1 text-[10px] font-medium text-slate-700 cursor-pointer bg-white border border-slate-200 rounded px-1.5 py-0.5"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selectedExcludes.includes(opt)}
+                            onChange={() => toggleExclude(opt)}
+                            className="accent-rose-600 cursor-pointer"
+                          />
+                          <span className="truncate">{opt}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="font-semibold shrink-0">Notes:</span>
+                    <input
+                      type="text"
+                      value={sDraft.notes ?? ''}
+                      placeholder="Optional note"
+                      onChange={(e) => patchScenario({ notes: e.target.value })}
+                      className="flex-1 max-w-[190px] px-2 py-0.5 border border-slate-300 rounded text-slate-700 bg-white text-[11px]"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[11px] text-slate-600 space-y-0.5">
+                  <div className="font-bold text-[#0f2942]">{sDraft.scenarioName}</div>
+                  <div>
+                    Actuals: <span className="font-semibold text-slate-800">{sDraft.includeActuals !== false ? 'Included' : 'Excluded'}</span>
+                  </div>
+                  {selectedIncludes.length > 0 && (
+                    <div>Include: <span className="font-semibold text-slate-800">{selectedIncludes.join(', ')}</span></div>
+                  )}
+                  {selectedExcludes.length > 0 && (
+                    <div>Exclude: <span className="font-semibold text-rose-700">{selectedExcludes.join(', ')}</span></div>
+                  )}
+                  {sDraft.notes && <div>Notes: {sDraft.notes}</div>}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
         {plan.actionType === 'CREATE_LEDGER' && plan.ledgerDraft && (
           <>
             <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
@@ -3508,6 +3748,7 @@ export default function AiAssistantWidget() {
                   bItem.summary ||
                   bItem.companyDraft?.companyName ||
                   bItem.budgetDraft?.budgetName ||
+                  bItem.scenarioDraft?.scenarioName ||
                   bItem.ledgerDraft?.ledgerName ||
                   bItem.productDraft?.productName ||
                   bItem.godownDraft?.godownName ||
@@ -3594,6 +3835,7 @@ export default function AiAssistantWidget() {
       {!isOpen && location.pathname !== '/' && location.pathname !== '/dashboard' && location.pathname !== '/reports' && (
         <button
           type="button"
+          data-tour="ai-assistant"
           onClick={() => setIsOpen(true)}
           className="fixed bottom-12 right-5 z-[90] bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-4 py-2.5 rounded-2xl shadow-xl border border-amber-400/40 flex items-center gap-2 font-bold text-xs transition-all cursor-pointer print:hidden"
           title="Open Smart Assistant (Alt+A)"

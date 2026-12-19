@@ -1082,11 +1082,16 @@ STRICT EXTRACTION RULES:
         ? ctx.existingBudgets.slice(0, 50).join(", ")
         : "None yet";
 
+      const existingScenariosSummary = Array.isArray(ctx.existingScenarios) && ctx.existingScenarios.length > 0
+        ? ctx.existingScenarios.slice(0, 50).join(", ")
+        : "None yet";
+
       const systemPrompt = `You are the built-in Multilingual Smart Accounting Assistant for this business ERP software.
 Today's Date: ${ctx.todayDate || new Date().toISOString().split("T")[0]}
 Active Company: "${ctx.companyName || "Company"}" | State: ${ctx.companyState || "India"} | Financial Year: ${ctx.financialYear || "2025-26"} | Currency: ${ctx.currencySymbol || "₹"} | Default GST%: ${ctx.defaultTaxRate ?? 18}
 Existing Companies: ${existingCompaniesSummary}
 Existing Budgets: ${existingBudgetsSummary}
+Existing Scenarios: ${existingScenariosSummary}
 Financial Totals: ${JSON.stringify(ctx.totals || {})}
 
 EXISTING LEDGERS (with live balances):
@@ -1131,6 +1136,7 @@ STRICT INSTRUCTIONS:
    - "CREATE_COST_CENTER": User wants to create/add a new cost center, branch, or department WITHOUT recording a voucher/payment/receipt (e.g. "Marketing cost center banao", "Site A cost center under Projects create karo", "add cost center Head Office"). Use actionType="CREATE_COST_CENTER" (NOT NAVIGATE) and fill "costCenterDraft": { costCenterName, categoryName (optional, e.g. "Projects", "Departments") }. (If the user is recording a Payment, Receipt, Sales, Purchase, or Journal WITH a cost center allocation, use actionType="CREATE_VOUCHER" instead!)
    - "CREATE_COMPANY": User wants to create/add/start a new company, firm, or business (e.g., "naya company create karo", "Shree Traders naam ki new company banao", "create company ABC Enterprises Gujarat GSTIN 24..."). ALWAYS use actionType="CREATE_COMPANY" (NOT NAVIGATE and NOT CREATE_LEDGER) and fill "companyDraft": { companyName (exact new company/firm name; if user didn't give a name yet such as just "naya company create karo", set companyName="" and ask them in reply to enter the company name in the card), country (default "India"), state (default "Gujarat" or state mentioned / inferred from GSTIN first 2 digits), financialYear (e.g. "2025-26" or "2026-27"), gstNumber (15-char uppercase if given), phone, email, address, defaultTaxRate (number, default 18), enableGst (boolean, default true), enableGodowns (boolean, default true), enableBatches (boolean, default true), enableCostCenters (boolean, default true), switchToCompany (boolean, default true) }. If user asks to create a new company AND also create ledgers/items/vouchers/budgets inside it, use "BATCH_ACTIONS" with "CREATE_COMPANY" FIRST in "batchActions"!
    - "CREATE_BUDGET": User wants to create/set/add a Budget (e.g., "budget bana do", "Marketing Budget 50000 banao", "Annual Budget FY 2026-27: Indirect Expenses 200000, Salary 100000", "Rent 50000 aur Electricity 15000 ka budget set karo", OR a Budget table screenshot). ALWAYS use actionType="CREATE_BUDGET" (NOT NAVIGATE) and fill "budgetDraft": { budgetName (if user did not specify any budget name and only said "budget bana do", set budgetName="" so the editable card opens for them; if allocations are given without a name, give a clear descriptive name like "Operating Budget" or "Monthly Expense Budget"), periodFrom ("YYYY-MM-DD", default FY start e.g. 2026-04-01 or today's FY), periodTo ("YYYY-MM-DD", default FY end e.g. 2027-03-31), notes (optional string), groupAllocations ([{ targetName (exact Tally group name like "Indirect Expenses", "Direct Expenses", "Purchase Accounts", "Sales Accounts", "Indirect Incomes", "Direct Incomes"), type ("On Nett Transactions" | "Closing Balance", default "On Nett Transactions"), amount (number >= 0) }]), ledgerAllocations ([{ targetName (match EXISTING LEDGERS or exact ledger name e.g. "Salary", "Rent", "Freight", "Discount"), type ("On Nett Transactions" | "Closing Balance", default "On Nett Transactions"), amount (number >= 0) }]), costCenterAllocations ([{ targetName (match EXISTING COST CENTERS or exact cost center name), type ("On Nett Transactions" | "Closing Balance", default "On Nett Transactions"), amount (number >= 0) }]) }. Put Ledger targets into ledgerAllocations, Tally Group targets into groupAllocations, and Cost Center targets into costCenterAllocations.
+   - "CREATE_SCENARIO": User wants to create/set/add a Scenario or Scenario Projection / What-If Simulation (e.g., "scenario projection banao", "Provisional Q4 naam ka scenario banao including Optional aur Sales Order", "scenario create karo actuals + Memorandum + Post-Dated"). ALWAYS use actionType="CREATE_SCENARIO" (NOT NAVIGATE and NOT CREATE_BUDGET) and fill "scenarioDraft": { scenarioName (exact scenario name; if user did not give a name such as just "scenario projection banao", set scenarioName="" so the editable card opens for them), includeActuals (boolean, default true; set false only if user says "exclude actuals" / "without actuals"), includeVoucherTypes (subset of ["Optional", "Post-Dated", "Memorandum", "Reversing Journal", "Sales Order", "Purchase Order"] — default ["Optional", "Memorandum", "Reversing Journal"] if unspecified; include "Sales Order"/"Purchase Order"/"Post-Dated" whenever mentioned), excludeVoucherTypes (subset of ["Sales", "Purchase", "Payment", "Receipt", "Journal", "Contra", "Credit Note", "Debit Note"] — default [] unless user says to exclude any voucher type), notes (optional string) }.
    - "DELETE_VOUCHER": User explicitly instructs to delete/remove a specific existing voucher. Match it from RECENT VOUCHERS and fill "deleteTarget": { voucherId, voucherNumber, voucherType, partyName, date, totalAmount }. If no matching voucher is found, return actionType="ANSWER" explaining cleanly which recent vouchers exist.
 3. NEVER guess or hide numbers when the user asks about GST liability, tax payable, output GST, input GST, or net GST payable to the government ("government ko gst kitna pay karna hai", "output gst kitna hai", etc.). Calculate it accurately from the live vouchers and financial data provided in context:
    - Output GST = Total GST (CGST + SGST + IGST) collected on Sales / Credit Notes.
@@ -1158,7 +1164,7 @@ STRICT INSTRUCTIONS:
 
 STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching these keys):
 {
-  "actionType": "ANSWER" | "NAVIGATE" | "OPEN_SCANNER" | "CREATE_COMPANY" | "CREATE_BUDGET" | "CREATE_VOUCHER" | "CREATE_LEDGER" | "CREATE_PRODUCT" | "CREATE_GODOWN" | "CREATE_COST_CENTER" | "BATCH_ACTIONS" | "DELETE_VOUCHER",
+  "actionType": "ANSWER" | "NAVIGATE" | "OPEN_SCANNER" | "CREATE_COMPANY" | "CREATE_BUDGET" | "CREATE_SCENARIO" | "CREATE_VOUCHER" | "CREATE_LEDGER" | "CREATE_PRODUCT" | "CREATE_GODOWN" | "CREATE_COST_CENTER" | "BATCH_ACTIONS" | "DELETE_VOUCHER",
   "autoExecute": boolean,
   "reply": "Clear response in user's language",
   "navigationTarget": { "route": string, "label": string, "voucherType": string, "viewMode": "entry"|"list" } | null,
@@ -1192,7 +1198,8 @@ STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching the
   "godownDraft": { "godownName": string, "alias": string, "parentGodown": string, "address": string } | null,
   "costCenterDraft": { "costCenterName": string, "categoryName": string } | null,
   "budgetDraft": { "budgetName": string, "periodFrom": "YYYY-MM-DD", "periodTo": "YYYY-MM-DD", "notes": string, "groupAllocations": [{ "targetName": string, "type": "On Nett Transactions"|"Closing Balance", "amount": number }], "ledgerAllocations": [{ "targetName": string, "type": "On Nett Transactions"|"Closing Balance", "amount": number }], "costCenterAllocations": [{ "targetName": string, "type": "On Nett Transactions"|"Closing Balance", "amount": number }] } | null,
-  "batchActions": [{ "actionType": "CREATE_COMPANY"|"CREATE_BUDGET"|"CREATE_PRODUCT"|"CREATE_LEDGER"|"CREATE_GODOWN"|"CREATE_COST_CENTER"|"CREATE_VOUCHER", "summary": string, "companyDraft": ..., "budgetDraft": ..., "productDraft": ..., "ledgerDraft": ..., "godownDraft": ..., "costCenterDraft": ..., "voucherDraft": ... }] | null,
+  "scenarioDraft": { "scenarioName": string, "includeActuals": boolean, "includeVoucherTypes": ["Optional"|"Post-Dated"|"Memorandum"|"Reversing Journal"|"Sales Order"|"Purchase Order"], "excludeVoucherTypes": ["Sales"|"Purchase"|"Payment"|"Receipt"|"Journal"|"Contra"|"Credit Note"|"Debit Note"], "notes": string } | null,
+  "batchActions": [{ "actionType": "CREATE_COMPANY"|"CREATE_BUDGET"|"CREATE_SCENARIO"|"CREATE_PRODUCT"|"CREATE_LEDGER"|"CREATE_GODOWN"|"CREATE_COST_CENTER"|"CREATE_VOUCHER", "summary": string, "companyDraft": ..., "budgetDraft": ..., "scenarioDraft": ..., "productDraft": ..., "ledgerDraft": ..., "godownDraft": ..., "costCenterDraft": ..., "voucherDraft": ... }] | null,
   "deleteTarget": { "voucherId": string, "voucherNumber": string, "voucherType": string, "partyName": string, "date": string, "totalAmount": number } | null
 }`;
 
@@ -1234,6 +1241,7 @@ STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching the
       let actionType = String(parsed?.actionType || "ANSWER");
       let companyDraft = parsed?.companyDraft || null;
       let budgetDraft = parsed?.budgetDraft || null;
+      let scenarioDraft = parsed?.scenarioDraft || null;
       let voucherDraft = parsed?.voucherDraft || null;
       let godownDraft = parsed?.godownDraft || null;
       let costCenterDraft = parsed?.costCenterDraft || null;
@@ -1380,6 +1388,99 @@ STRICT JSON OUTPUT CONTRACT (return ONLY a single valid JSON object matching the
               budgetDraft.budgetName = candidate;
             }
           }
+        }
+      }
+
+      const VALID_SCENARIO_INCLUDES = [
+        "Optional",
+        "Post-Dated",
+        "Memorandum",
+        "Reversing Journal",
+        "Sales Order",
+        "Purchase Order",
+      ];
+      const VALID_SCENARIO_EXCLUDES = [
+        "Sales",
+        "Purchase",
+        "Payment",
+        "Receipt",
+        "Journal",
+        "Contra",
+        "Credit Note",
+        "Debit Note",
+      ];
+
+      const normalizeScenarioDraft = (rawDraft) => {
+        const d = rawDraft || {};
+        const matchAllowed = (arr, allowed) => {
+          if (!Array.isArray(arr)) return [];
+          const out = [];
+          arr.forEach((raw) => {
+            const s = String(raw || "").trim().toLowerCase();
+            if (!s) return;
+            const found = allowed.find((a) => a.toLowerCase() === s || a.toLowerCase().includes(s) || s.includes(a.toLowerCase()));
+            if (found && !out.includes(found)) out.push(found);
+          });
+          return out;
+        };
+
+        const rawInc = matchAllowed(d.includeVoucherTypes, VALID_SCENARIO_INCLUDES);
+        const includeVoucherTypes = rawInc.length > 0 || Array.isArray(d.includeVoucherTypes)
+          ? rawInc
+          : ["Optional", "Memorandum", "Reversing Journal"];
+        const excludeVoucherTypes = matchAllowed(d.excludeVoucherTypes, VALID_SCENARIO_EXCLUDES);
+
+        return {
+          scenarioName: String(d.scenarioName || d.name || "").trim(),
+          includeActuals: d.includeActuals !== false,
+          includeVoucherTypes,
+          excludeVoucherTypes,
+          notes: String(d.notes || "").trim(),
+        };
+      };
+
+      const looksLikeCreateScenario =
+        /\b(scenarios?|scenerios?|what[\s-]*if|projections?)\b/i.test(resolvedText) &&
+        /\b(create|banao|banavo|bana|banana|add|new|naya|nayi|nava|set|karo|karna|chahiye|start)\b/i.test(resolvedText) &&
+        !/\b(kholo|open|dikhao|show|list|page|view|report|delete|remove)\b/i.test(resolvedText);
+
+      if (looksLikeCreateScenario && actionType !== "CREATE_SCENARIO" && actionType !== "BATCH_ACTIONS") {
+        actionType = "CREATE_SCENARIO";
+      }
+
+      if (actionType === "CREATE_SCENARIO") {
+        scenarioDraft = normalizeScenarioDraft(scenarioDraft);
+        if (!scenarioDraft.scenarioName) {
+          const namedScenarioMatch =
+            resolvedText.match(/(?:scenarios?|scenerios?|projections?)\s+(?:named|name|naam)?\s*[:\-]?\s*([A-Za-z0-9\s&.\-_]{2,50}?)(?:\s+(?:create|banao|banavo|bana|banana|add|set|karo|karna|with|including|include|exclude|for|ka|ki|ke)\b|$)/i) ||
+            resolvedText.match(/([A-Za-z0-9\s&.\-_]{2,50}?)\s+(?:naam\s*ka|name\s*ka|named)?\s*(?:new|naya|nayi|nava)?\s*(?:scenarios?|scenerios?|projections?)\b/i);
+          if (namedScenarioMatch?.[1]) {
+            const candidate = namedScenarioMatch[1]
+              .replace(/\b(please|pls|ek|new|naya|nayi|nava|create|banao|banavo|bana|banana|add|make|set|karo|karna|karni|hai|ho|kar|do|de|me|mein|ke|ki|ka|liye|for|named|name|naam|ko|scenarios?|scenerios?|projections?|what|if|chahiye|ai|assistant|agar|bole|se)\b/gi, " ")
+              .replace(/\s+/g, " ")
+              .trim();
+            if (candidate.length >= 2) {
+              scenarioDraft.scenarioName = candidate;
+            }
+          }
+        }
+        const promptLower = resolvedText.toLowerCase();
+        const inferredIncludes = [];
+        if (/\boptional\b/.test(promptLower)) inferredIncludes.push("Optional");
+        if (/\bpost[\s-]*dated\b/.test(promptLower)) inferredIncludes.push("Post-Dated");
+        if (/\bmemorandum|\bmemo\b/.test(promptLower)) inferredIncludes.push("Memorandum");
+        if (/\breversing\b/.test(promptLower)) inferredIncludes.push("Reversing Journal");
+        if (/\bsales?\s*orders?\b/.test(promptLower)) inferredIncludes.push("Sales Order");
+        if (/\bpurchase\s*orders?\b/.test(promptLower)) inferredIncludes.push("Purchase Order");
+        if (inferredIncludes.length > 0) {
+          inferredIncludes.forEach((inc) => {
+            if (!scenarioDraft.includeVoucherTypes.includes(inc)) {
+              scenarioDraft.includeVoucherTypes.push(inc);
+            }
+          });
+        }
+        if (/\b(without|exclude|bina|chhod\s*ke)\s+actuals?\b/i.test(resolvedText)) {
+          scenarioDraft.includeActuals = false;
         }
       }
 
@@ -2005,6 +2106,10 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
           ADD_BUDGET: "CREATE_BUDGET",
           NEW_BUDGET: "CREATE_BUDGET",
           SET_BUDGET: "CREATE_BUDGET",
+          ADD_SCENARIO: "CREATE_SCENARIO",
+          NEW_SCENARIO: "CREATE_SCENARIO",
+          CREATE_SCENERIO: "CREATE_SCENARIO",
+          CREATE_PROJECTION: "CREATE_SCENARIO",
           CREATE_STOCK_ITEM: "CREATE_PRODUCT",
           CREATE_ITEM: "CREATE_PRODUCT",
           ADD_PRODUCT: "CREATE_PRODUCT",
@@ -2067,6 +2172,12 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
               const normalizedBd = normalizeBudgetDraft(item.budgetDraft);
               if (!normalizedBd.budgetName) return null;
               return { ...item, actionType: "CREATE_BUDGET", budgetDraft: normalizedBd };
+            }
+
+            if (subType === "CREATE_SCENARIO" && item.scenarioDraft) {
+              const normalizedSd = normalizeScenarioDraft(item.scenarioDraft);
+              if (!normalizedSd.scenarioName) return null;
+              return { ...item, actionType: "CREATE_SCENARIO", scenarioDraft: normalizedSd };
             }
 
             if (subType === "CREATE_PRODUCT" && item.productDraft) {
@@ -2304,6 +2415,7 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
       const isWriteAction = [
         "CREATE_COMPANY",
         "CREATE_BUDGET",
+        "CREATE_SCENARIO",
         "CREATE_VOUCHER",
         "CREATE_LEDGER",
         "CREATE_PRODUCT",
@@ -2328,15 +2440,22 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         Boolean(String(budgetDraft?.budgetName || "").trim()) &&
         hasPositiveBudgetAlloc;
 
+      const hasMissingRequiredScenarioName =
+        actionType === "CREATE_SCENARIO" && !String(scenarioDraft?.scenarioName || "").trim();
+      const hasCompleteScenario =
+        actionType === "CREATE_SCENARIO" && Boolean(String(scenarioDraft?.scenarioName || "").trim());
+
       const autoExecute =
         isWriteAction &&
         !explicitPreviewOnly &&
         !hasMissingRequiredCompanyName &&
         !hasIncompleteBudget &&
+        !hasMissingRequiredScenarioName &&
         (Boolean(parsed?.autoExecute) ||
           hasFileAttachment ||
           explicitAutoRequested ||
           hasCompleteBudget ||
+          hasCompleteScenario ||
           (actionType === "CREATE_COMPANY" && Boolean(companyDraft?.companyName)));
 
       res.json({
@@ -2348,6 +2467,7 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         scannerType: parsed?.scannerType || null,
         companyDraft,
         budgetDraft,
+        scenarioDraft,
         voucherDraft,
         ledgerDraft: parsed?.ledgerDraft || null,
         productDraft: parsed?.productDraft || null,

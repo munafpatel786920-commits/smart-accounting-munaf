@@ -2519,6 +2519,7 @@ export default function Reports() {
           </button>
           <button
             type="button"
+            data-tour="ai-assistant"
             onClick={() => window.dispatchEvent(new CustomEvent('open-ai-assistant'))}
             className="flex items-center space-x-2 px-4 py-2 bg-[#0b1f33] hover:bg-[#163d66] text-amber-300 border border-amber-400/40 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
             title="Open AI Assistant (Alt+A)"

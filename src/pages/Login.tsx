@@ -5,10 +5,11 @@ import { auth, db, firebaseConfig } from '../firebase';
 import { doc, getDoc, getDocFromServer, setDoc, updateDoc, query, collection, where, getDocs } from 'firebase/firestore';
 import { authService, isElectronEnvironment } from '../services/dataService';
 import { useTranslation } from 'react-i18next';
-import { LogIn, Mail, Lock, Shield, KeyRound, Eye, EyeOff, ArrowRight, Sun, Moon, CheckCircle2, HardDrive, Cloud } from 'lucide-react';
+import { LogIn, Mail, Lock, Shield, KeyRound, Eye, EyeOff, ArrowRight, Sun, Moon, CheckCircle2, HardDrive, Cloud, PlayCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { ActivationKeyRecord } from '../types';
 import { useTheme } from '../lib/useTheme';
+import DemoVideoModal from '../components/DemoVideoModal';
 import logoUrl from '../assets/images/global_software_logo_1781701883016.jpg';
 
 const LICENSE_PORTAL_URL = 'https://global-software-solutions-website-280090537452.asia-south1.run.app';
@@ -30,6 +31,7 @@ export default function Login() {
 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showDemoVideo, setShowDemoVideo] = useState(false);
   const isOffline = isElectronEnvironment();
 
   // Handle standard login submit
@@ -386,7 +388,15 @@ export default function Login() {
             </div>
           </div>
 
-          <div className="mt-8 pt-4 border-t border-white/15">
+          <div className="mt-8 pt-4 border-t border-white/15 space-y-3">
+            <button
+              type="button"
+              onClick={() => setShowDemoVideo(true)}
+              className="w-full py-2.5 px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
+            >
+              <PlayCircle size={16} />
+              <span>Watch Demo Video (How It Works)</span>
+            </button>
             <div className="flex items-center space-x-2 text-[11px] text-sky-100 tracking-tight font-mono">
               <CheckCircle2 size={13} className="text-emerald-300" />
               <span>Monthly, Yearly &amp; Lifetime Editions Supported</span>
@@ -739,6 +749,7 @@ export default function Login() {
         </div>
 
       </div>
+      <DemoVideoModal isOpen={showDemoVideo} onClose={() => setShowDemoVideo(false)} />
     </div>
   );
 }
