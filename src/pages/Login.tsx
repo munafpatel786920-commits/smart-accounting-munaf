@@ -5,11 +5,12 @@ import { auth, db, firebaseConfig } from '../firebase';
 import { doc, getDoc, getDocFromServer, setDoc, updateDoc, query, collection, where, getDocs } from 'firebase/firestore';
 import { authService, isElectronEnvironment } from '../services/dataService';
 import { useTranslation } from 'react-i18next';
-import { LogIn, Mail, Lock, Shield, KeyRound, Eye, EyeOff, ArrowRight, Sun, Moon, CheckCircle2, HardDrive, Cloud, PlayCircle } from 'lucide-react';
+import { LogIn, Mail, Lock, Shield, KeyRound, Eye, EyeOff, ArrowRight, Sun, Moon, CheckCircle2, HardDrive, Cloud, PlayCircle, Compass, Bot, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { ActivationKeyRecord } from '../types';
 import { useTheme } from '../lib/useTheme';
 import DemoVideoModal from '../components/DemoVideoModal';
+import QuickTour from '../components/QuickTour';
 import logoUrl from '../assets/images/global_software_logo_1781701883016.jpg';
 
 const LICENSE_PORTAL_URL = 'https://global-software-solutions-website-280090537452.asia-south1.run.app';
@@ -32,6 +33,7 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [showDemoVideo, setShowDemoVideo] = useState(false);
+  const [showQuickTour, setShowQuickTour] = useState(false);
   const isOffline = isElectronEnvironment();
 
   // Handle standard login submit
@@ -365,38 +367,63 @@ export default function Login() {
               Smart <br/>
               <span className="text-amber-300">Accounting</span>
             </h1>
-            <p className="text-xs text-sky-100/90 leading-relaxed mb-6">
-              Professional Enterprise License Management &amp; Secure Activation System.
+            <p className="text-xs text-sky-100/90 leading-relaxed mb-5">
+              AI-Powered GST Accounting, Inventory, BRS &amp; Enterprise Billing Workspace.
             </p>
 
             <div className="space-y-3">
-              <div className="flex items-start space-x-3 rounded-xl bg-white/10 border border-white/15 p-3.5">
-                <Shield size={16} className="text-amber-300 shrink-0 mt-0.5" />
+              <div className="flex items-start space-x-3 rounded-xl bg-amber-400/15 border border-amber-300/40 p-3.5 shadow-sm">
+                <div className="w-8 h-8 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 mt-0.5">
+                  <Bot size={17} />
+                </div>
                 <div>
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">Secure License Verification</h4>
-                  <p className="text-[11px] text-sky-100/85 mt-0.5">Real-time device limits, subscription expiry &amp; encrypted server-side validation.</p>
+                  <h4 className="text-xs font-extrabold text-amber-200 uppercase tracking-wider">Smart AI Assistant (Alt+A)</h4>
+                  <p className="text-[11px] text-sky-50/90 mt-0.5 leading-snug">
+                    Type, speak in EN/हिंदी/ગુજ, or attach a bill photo to auto-create companies, budgets, scenarios, batches &amp; full order-to-payment vouchers.
+                  </p>
                 </div>
               </div>
 
-              <div className="flex items-start space-x-3 rounded-xl bg-white/10 border border-white/15 p-3.5">
-                <KeyRound size={16} className="text-sky-300 shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="text-xs font-bold text-white uppercase tracking-wider">Instant Key Activation &amp; Demo Mode</h4>
-                  <p className="text-[11px] text-sky-100/85 mt-0.5">Activate via registered key or evaluate immediately in Demo Mode.</p>
+              <div className="flex items-start space-x-3 rounded-xl bg-emerald-400/15 border border-emerald-300/35 p-3.5 shadow-sm">
+                <div className="w-8 h-8 rounded-lg bg-emerald-400 text-slate-950 flex items-center justify-center shrink-0 mt-0.5">
+                  <Sparkles size={17} />
                 </div>
+                <div>
+                  <h4 className="text-xs font-extrabold text-emerald-200 uppercase tracking-wider">Live AI Insights &amp; Analysis</h4>
+                  <p className="text-[11px] text-sky-50/90 mt-0.5 leading-snug">
+                    Instant plain-language summaries of Profit &amp; Loss, Balance Sheet, GST Payable, Cash Flow, BRS &amp; budget variance alerts.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center space-x-2.5 rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5">
+                <Shield size={14} className="text-sky-300 shrink-0" />
+                <p className="text-[11px] text-sky-100/90">
+                  <strong className="text-white">Secure Licensing &amp; Demo Mode</strong> — Online Cloud or Offline Desktop ready.
+                </p>
               </div>
             </div>
           </div>
 
-          <div className="mt-8 pt-4 border-t border-white/15 space-y-3">
-            <button
-              type="button"
-              onClick={() => setShowDemoVideo(true)}
-              className="w-full py-2.5 px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
-            >
-              <PlayCircle size={16} />
-              <span>Watch Demo Video (How It Works)</span>
-            </button>
+          <div className="mt-8 pt-4 border-t border-white/15 space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowDemoVideo(true)}
+                className="w-full py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer"
+              >
+                <PlayCircle size={15} />
+                <span>Demo Video</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowQuickTour(true)}
+                className="w-full py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-300/40 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer"
+              >
+                <Compass size={15} />
+                <span>Quick Tour</span>
+              </button>
+            </div>
             <div className="flex items-center space-x-2 text-[11px] text-sky-100 tracking-tight font-mono">
               <CheckCircle2 size={13} className="text-emerald-300" />
               <span>Monthly, Yearly &amp; Lifetime Editions Supported</span>
@@ -749,7 +776,16 @@ export default function Login() {
         </div>
 
       </div>
-      <DemoVideoModal isOpen={showDemoVideo} onClose={() => setShowDemoVideo(false)} />
+      <DemoVideoModal
+        isOpen={showDemoVideo}
+        onClose={() => setShowDemoVideo(false)}
+        onStartQuickTour={() => setShowQuickTour(true)}
+      />
+      <QuickTour
+        isOpen={showQuickTour}
+        onClose={() => setShowQuickTour(false)}
+        mode="preview"
+      />
     </div>
   );
 }

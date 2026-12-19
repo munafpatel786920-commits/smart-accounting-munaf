@@ -21,7 +21,7 @@ import {
   getAffectedProductIdsFromVoucher,
   cleanupOrphanedStockItemsAndGroups
 } from '../lib/voucherUtils';
-import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, Pencil, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity, ArrowLeft, Layers, ChevronRight, Upload } from 'lucide-react';
+import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, Pencil, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity, ArrowLeft, Layers, ChevronRight, Upload, QrCode, Bell } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -35,6 +35,18 @@ import ProductSummaryModal from '../components/ProductSummaryModal';
 import VoucherPrint from '../components/VoucherPrint';
 import BankStatementScannerModal from '../components/BankStatementScannerModal';
 import WhatsAppStatementModal from '../components/WhatsAppStatementModal';
+import EInvoiceEwayModal from '../components/EInvoiceEwayModal';
+import PaymentRemindersModal from '../components/PaymentRemindersModal';
+import AuditTrailPanel from '../components/AuditTrailPanel';
+import { recordVoucherAudit } from '../lib/auditLog';
+import { computePartyAgeingAlerts, loadReminderRules } from '../lib/paymentReminders';
+import Gstr2bReconciliationPanel from '../components/Gstr2bReconciliationPanel';
+import {
+  buildGstr1Json,
+  buildGstr3bJson,
+  downloadGstrJson,
+  getFilingPeriod,
+} from '../lib/gstrReturns';
 import {
   drawPdfLetterhead,
   applyPdfPageFooters,
@@ -121,6 +133,14 @@ export default function Reports() {
           deleteStockGroupFn: (gid) => deleteDoc(doc(db, 'stockGroups', gid))
         });
       }
+      await recordVoucherAudit({
+        companyId: activeCompany?.id,
+        action: 'DELETE',
+        voucherId: voucherToDelete.id!,
+        oldVoucher: voucherToDelete,
+        newVoucher: null,
+        ledgers,
+      });
       toast.success('Voucher deleted successfully');
       setIsDeleteModalOpen(false);
       setVoucherToDelete(null);
@@ -137,7 +157,7 @@ export default function Reports() {
   const [aiInsights, setAiInsights] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
-  const [reportType, setReportType] = useState<'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'DAYBOOK' | 'LEDGER' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS'>((searchParams.get('type') as any) || 'DAYBOOK');
+  const [reportType, setReportType] = useState<'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'DAYBOOK' | 'LEDGER' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS' | 'AUDIT_TRAIL'>((searchParams.get('type') as any) || 'DAYBOOK');
   const [selectedLedgerId, setSelectedLedgerId] = useState<string>(searchParams.get('ledgerId') || '');
   const [selectedCostCenterId, setSelectedCostCenterId] = useState<string>('all');
   const [selectedCostCategoryId, setSelectedCostCategoryId] = useState<string>('all');
@@ -148,7 +168,7 @@ export default function Reports() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [outstandingType, setOutstandingType] = useState<'RECEIVABLES' | 'PAYABLES'>('RECEIVABLES');
   const [showOutstandingAging, setShowOutstandingAging] = useState(false);
-  const [gstSubTab, setGstSubTab] = useState<'OVERVIEW' | 'GSTR1' | 'GSTR3B' | 'HSN_SUMMARY' | 'OTHER_TAXES'>('OVERVIEW');
+  const [gstSubTab, setGstSubTab] = useState<'OVERVIEW' | 'GSTR1' | 'GSTR3B' | 'GSTR2B' | 'HSN_SUMMARY' | 'OTHER_TAXES'>('OVERVIEW');
   const [hsnSupplyScope, setHsnSupplyScope] = useState<'OUTWARD' | 'INWARD'>('OUTWARD');
   const [selectedBankLedgerId, setSelectedBankLedgerId] = useState<string>('');
   const [brsClearedDates, setBrsClearedDates] = useState<Record<string, string>>({});
@@ -158,6 +178,7 @@ export default function Reports() {
   const [interestRate, setInterestRate] = useState(12);
   const [interestGraceDays, setInterestGraceDays] = useState(0);
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+  const [isRemindersModalOpen, setIsRemindersModalOpen] = useState(false);
   const [whatsAppTargetLedger, setWhatsAppTargetLedger] = useState<Ledger | null>(null);
   const [dateRange, setDateRange] = useState({
     from: searchParams.get('from') || getLocalDateString(),
@@ -198,6 +219,7 @@ export default function Reports() {
   };
   const [selectedSummaryProduct, setSelectedSummaryProduct] = useState<Product | null>(null);
   const [selectedSummaryVoucher, setSelectedSummaryVoucher] = useState<Voucher | null>(null);
+  const [einvoiceVoucher, setEinvoiceVoucher] = useState<Voucher | null>(null);
 
   // Reset reportType if corresponding features are toggled off
   useEffect(() => {
@@ -392,7 +414,7 @@ export default function Reports() {
     if (scenarioId) setSelectedScenarioId(scenarioId);
   }, [searchParams]);
 
-  const reportTypes: ('DAYBOOK' | 'LEDGER' | 'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS')[] = ['DAYBOOK', 'LEDGER', 'PL', 'BS', 'GST', 'STOCK', 'GODOWN_SUMMARY', 'OUTSTANDING', 'TRIAL_BALANCE', 'CASH_FLOW', 'BRS', 'COST_CENTER', 'POS_REGISTER', 'BUDGET_VARIANCE', 'SCENARIO_REPORT', 'RATIO_ANALYSIS'];
+  const reportTypes: ('DAYBOOK' | 'LEDGER' | 'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS' | 'AUDIT_TRAIL')[] = ['DAYBOOK', 'LEDGER', 'PL', 'BS', 'GST', 'STOCK', 'GODOWN_SUMMARY', 'OUTSTANDING', 'TRIAL_BALANCE', 'CASH_FLOW', 'BRS', 'COST_CENTER', 'POS_REGISTER', 'BUDGET_VARIANCE', 'SCENARIO_REPORT', 'RATIO_ANALYSIS', 'AUDIT_TRAIL'];
 
   const calculatedProductStocks = React.useMemo(
     () => calculateProductStocks(products, vouchers, godowns),
@@ -1821,6 +1843,9 @@ export default function Reports() {
       case 'RATIO_ANALYSIS':
         title = 'Financial Ratio Analysis';
         break;
+      case 'AUDIT_TRAIL':
+        title = 'Audit Trail / Edit Log (MCA)';
+        break;
     }
 
     return {
@@ -2687,6 +2712,14 @@ export default function Reports() {
           }`}
         >
           Ratio Analysis
+        </button>
+        <button
+          onClick={() => { setReportType('AUDIT_TRAIL'); setSelectedIndex(0); }}
+          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'AUDIT_TRAIL' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          }`}
+        >
+          Audit Trail
         </button>
       </div>
 
@@ -3693,6 +3726,16 @@ export default function Reports() {
                   GSTR-3B (Returns)
                 </button>
                 <button
+                  onClick={() => setGstSubTab('GSTR2B')}
+                  className={`px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                    gstSubTab === 'GSTR2B'
+                      ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs'
+                      : 'text-sky-100 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  GSTR-2B (Reconciliation)
+                </button>
+                <button
                   onClick={() => setGstSubTab('HSN_SUMMARY')}
                   className={`px-4 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     gstSubTab === 'HSN_SUMMARY'
@@ -3794,11 +3837,31 @@ export default function Reports() {
 
               {gstSubTab === 'GSTR1' && (
                 <div className="space-y-6 animate-fade-in">
-                  <div className="bg-blue-50 border border-blue-100 p-4 rounded-lg">
-                    <h4 className="text-sm font-bold text-blue-900">GSTR-1 Outward Supplies Summary</h4>
-                    <p className="text-xs text-blue-700 mt-1">
-                      Contains details of outward supplies of goods or services made to registered (B2B) and unregistered (B2C) parties.
-                    </p>
+                  <div className="bg-blue-50 border border-blue-100 p-4 rounded-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-blue-900">GSTR-1 Outward Supplies Summary</h4>
+                      <p className="text-xs text-blue-700 mt-1">
+                        Contains details of outward supplies of goods or services made to registered (B2B) and unregistered (B2C) parties.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const payload = buildGstr1Json({
+                          company: activeCompany || undefined,
+                          vouchers,
+                          ledgers,
+                          products,
+                          dateRange,
+                        });
+                        const fp = getFilingPeriod(dateRange.to || dateRange.from);
+                        downloadGstrJson(`GSTR1_${fp}.json`, payload);
+                        toast.success(`GSTR-1 JSON exported (GSTR1_${fp}.json)`);
+                      }}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#0f2942] hover:bg-[#1a3d5e] text-white text-xs font-bold rounded-lg shadow-sm transition-colors cursor-pointer shrink-0"
+                    >
+                      <Download size={14} />
+                      Download GSTR-1 JSON
+                    </button>
                   </div>
 
                   {/* B2B Invoices Section */}
@@ -3913,11 +3976,29 @@ export default function Reports() {
 
               {gstSubTab === 'GSTR3B' && (
                 <div className="space-y-6 animate-fade-in">
-                  <div className="bg-purple-50 border border-purple-100 p-4 rounded-lg">
-                    <h4 className="text-sm font-bold text-purple-900">GSTR-3B Self-Declaration return</h4>
-                    <p className="text-xs text-purple-700 mt-1">
-                      Contains details of outward taxable supplies and eligible input tax credit (ITC) calculated automatically based on your ledger activity.
-                    </p>
+                  <div className="bg-purple-50 border border-purple-100 p-4 rounded-lg flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-purple-900">GSTR-3B Self-Declaration return</h4>
+                      <p className="text-xs text-purple-700 mt-1">
+                        Contains details of outward taxable supplies and eligible input tax credit (ITC) calculated automatically based on your ledger activity.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const payload = buildGstr3bJson({
+                          company: activeCompany || undefined,
+                          vouchers,
+                          dateRange,
+                        });
+                        const fp = getFilingPeriod(dateRange.to || dateRange.from);
+                        downloadGstrJson(`GSTR3B_${fp}.json`, payload);
+                        toast.success(`GSTR-3B JSON exported (GSTR3B_${fp}.json)`);
+                      }}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold rounded-lg shadow-sm transition-colors cursor-pointer shrink-0"
+                    >
+                      <Download size={14} />
+                      Download GSTR-3B JSON
+                    </button>
                   </div>
 
                   {(() => {
@@ -4061,6 +4142,15 @@ export default function Reports() {
                     );
                   })()}
                 </div>
+              )}
+
+              {gstSubTab === 'GSTR2B' && (
+                <Gstr2bReconciliationPanel
+                  vouchers={vouchers}
+                  ledgers={ledgers}
+                  dateRange={dateRange}
+                  formatCurrency={formatCurrency}
+                />
               )}
 
               {gstSubTab === 'OTHER_TAXES' && (
@@ -4779,6 +4869,11 @@ export default function Reports() {
                 })()}
               </div>
             </div>
+          ) : reportType === 'AUDIT_TRAIL' ? (
+            <AuditTrailPanel
+              company={activeCompany}
+              dateRange={dateRange}
+            />
           ) : reportType === 'OUTSTANDING' ? (
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4">
@@ -4795,6 +4890,29 @@ export default function Reports() {
                     }`}
                   >
                     {showOutstandingAging ? 'Standard View' : 'Show Aging Analysis'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsRemindersModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold uppercase tracking-wider bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs transition-all cursor-pointer"
+                  >
+                    <Bell size={13} />
+                    <span>Payment Reminders</span>
+                    {(() => {
+                      const rules = loadReminderRules(activeCompany?.id || 'default');
+                      const odCount = computePartyAgeingAlerts({
+                        ledgers,
+                        vouchers,
+                        mode: outstandingType,
+                        asOfDate: dateRange.to,
+                        defaultCreditDays: rules.defaultCreditDays,
+                      }).filter((a) => a.overdueAmount > 0).length;
+                      return odCount > 0 ? (
+                        <span className="ml-0.5 px-1.5 py-0.5 bg-amber-400 text-slate-950 rounded-full text-[10px] font-black leading-none">
+                          {odCount}
+                        </span>
+                      ) : null;
+                    })()}
                   </button>
                 </div>
                 <div className="text-sm text-slate-500">
@@ -6171,7 +6289,18 @@ export default function Reports() {
                 <FileText size={16} />
                 Voucher Summary &amp; Bill: {selectedSummaryVoucher.type} #{selectedSummaryVoucher.voucherNumber}
               </h3>
-              <div className="flex items-center space-x-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Sales Order', 'Purchase Order'].includes(
+                  selectedSummaryVoucher.type
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => setEinvoiceVoucher(selectedSummaryVoucher)}
+                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold uppercase tracking-wider rounded-lg flex items-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <QrCode size={13} /> e-Invoice / EWB
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleEditVoucher(selectedSummaryVoucher)}
@@ -6255,6 +6384,29 @@ export default function Reports() {
         ledgers={ledgers}
         company={activeCompany}
         dateRange={dateRange}
+      />
+      <EInvoiceEwayModal
+        isOpen={Boolean(einvoiceVoucher)}
+        onClose={() => setEinvoiceVoucher(null)}
+        voucher={einvoiceVoucher}
+        company={activeCompany}
+        ledgers={ledgers}
+        products={products}
+        onSaved={(updated) => {
+          setVouchers((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
+          setEinvoiceVoucher(updated);
+          if (selectedSummaryVoucher?.id === updated.id) {
+            setSelectedSummaryVoucher(updated);
+          }
+        }}
+      />
+      <PaymentRemindersModal
+        isOpen={isRemindersModalOpen}
+        onClose={() => setIsRemindersModalOpen(false)}
+        company={activeCompany}
+        ledgers={ledgers}
+        vouchers={vouchers}
+        initialMode={outstandingType}
       />
     </div>
   );

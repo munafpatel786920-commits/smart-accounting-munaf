@@ -52,7 +52,8 @@ import {
   CheckCircle2,
   ArrowRight,
   Bot,
-  Loader2
+  Loader2,
+  QrCode
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import Markdown from 'react-markdown';
@@ -78,6 +79,9 @@ import { calculateFinancialSummary, isNonPostingVoucher } from '../lib/voucherUt
 import { dataService } from '../services/dataService';
 import ProductSummaryModal from '../components/ProductSummaryModal';
 import VoucherPrint from '../components/VoucherPrint';
+import EInvoiceEwayModal from '../components/EInvoiceEwayModal';
+import PaymentRemindersModal from '../components/PaymentRemindersModal';
+import { computePartyAgeingAlerts, loadReminderRules } from '../lib/paymentReminders';
 import { triggerScopedPrint } from '../lib/printUtils';
 
 export default function Dashboard() {
@@ -92,11 +96,13 @@ export default function Dashboard() {
 
   const [selectedSummaryProduct, setSelectedSummaryProduct] = useState<Product | null>(null);
   const [selectedSummaryVoucher, setSelectedSummaryVoucher] = useState<Voucher | null>(null);
+  const [einvoiceVoucher, setEinvoiceVoucher] = useState<Voucher | null>(null);
   const [activeDetailModal, setActiveDetailModal] = useState<'income' | 'expenses' | 'profit_loss' | 'cash_bank' | 'receivables' | 'payables' | 'stock_value' | 'gross_profit' | 'cash_in_hand' | 'bank_balance' | null>(null);
   const [modalSearchTerm, setModalSearchTerm] = useState('');
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [aiInsights, setAiInsights] = useState<string | null>(null);
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const [isRemindersModalOpen, setIsRemindersModalOpen] = useState(false);
   
   const [stats, setStats] = useState({
     income: 0,
@@ -1145,12 +1151,36 @@ export default function Dashboard() {
                 <p className="text-[11px] text-sky-200">Debtors with highest outstanding balances</p>
               </div>
             </div>
-            <button
-              onClick={() => { setActiveDetailModal('receivables'); setModalSearchTerm(''); }}
-              className="text-xs font-bold text-amber-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
-            >
-              Audit All
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsRemindersModalOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap"
+              >
+                <Bell size={12} />
+                <span>Reminders</span>
+                {(() => {
+                  const rules = loadReminderRules(activeCompany?.id || 'default');
+                  const odCount = computePartyAgeingAlerts({
+                    ledgers,
+                    vouchers,
+                    mode: 'RECEIVABLES',
+                    defaultCreditDays: rules.defaultCreditDays,
+                  }).filter((a) => a.overdueAmount > 0).length;
+                  return odCount > 0 ? (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black leading-none">
+                      {odCount}
+                    </span>
+                  ) : null;
+                })()}
+              </button>
+              <button
+                onClick={() => { setActiveDetailModal('receivables'); setModalSearchTerm(''); }}
+                className="text-xs font-bold text-amber-300 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Audit All
+              </button>
+            </div>
           </div>
           <div className="p-5 pt-3.5 space-y-2">
             {topDebtors.length > 0 ? (
@@ -1834,7 +1864,18 @@ export default function Dashboard() {
                 <FileText className="text-amber-300" size={18} />
                 Voucher Summary &amp; Bill Invoice: {selectedSummaryVoucher.type} #{selectedSummaryVoucher.voucherNumber}
               </h3>
-              <div className="flex items-center space-x-2 animate-fade-in">
+              <div className="flex flex-wrap items-center gap-2 animate-fade-in">
+                {['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Sales Order', 'Purchase Order'].includes(
+                  selectedSummaryVoucher.type
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => setEinvoiceVoucher(selectedSummaryVoucher)}
+                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <QrCode size={13} /> e-Invoice / EWB
+                  </button>
+                )}
                 <button
                   onClick={() => triggerScopedPrint('voucher')}
                   className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
@@ -1942,6 +1983,29 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+      <EInvoiceEwayModal
+        isOpen={Boolean(einvoiceVoucher)}
+        onClose={() => setEinvoiceVoucher(null)}
+        voucher={einvoiceVoucher}
+        company={activeCompany}
+        ledgers={ledgers}
+        products={products}
+        onSaved={(updated) => {
+          setVouchers((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
+          setEinvoiceVoucher(updated);
+          if (selectedSummaryVoucher?.id === updated.id) {
+            setSelectedSummaryVoucher(updated);
+          }
+        }}
+      />
+      <PaymentRemindersModal
+        isOpen={isRemindersModalOpen}
+        onClose={() => setIsRemindersModalOpen(false)}
+        company={activeCompany}
+        ledgers={ledgers}
+        vouchers={vouchers}
+        initialMode="RECEIVABLES"
+      />
     </div>
   );
 }

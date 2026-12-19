@@ -179,6 +179,34 @@ export interface VoucherItem {
   costCenterAllocations?: CostCenterAllocation[];
 }
 
+export interface EInvoiceDetails {
+  irn: string;
+  ackNo: string;
+  ackDate: string; // ISO date or datetime string
+  qrCodeDataUrl?: string;
+  qrPayload?: string;
+  status: 'DRAFT' | 'VERIFIED' | 'CANCELLED';
+  generatedAt: string;
+}
+
+export interface EWayBillDetails {
+  ewbNo: string;
+  ewbDate: string; // YYYY-MM-DD
+  validUntil: string; // YYYY-MM-DD
+  supplyType: 'Outward' | 'Inward';
+  subType: string;
+  transportMode: 'Road' | 'Rail' | 'Air' | 'Ship';
+  transporterName?: string;
+  transporterId?: string;
+  vehicleNo?: string;
+  vehicleType?: 'Regular' | 'ODC';
+  distanceKm: number;
+  transDocNo?: string;
+  transDocDate?: string;
+  status: 'DRAFT' | 'VERIFIED' | 'CANCELLED';
+  generatedAt: string;
+}
+
 export interface Voucher {
   id?: string;
   type: 'Sales' | 'Purchase' | 'Payment' | 'Receipt' | 'Journal' | 'Contra' | 'Credit Note' | 'Debit Note' | 'Stock Journal' | 'Sales Order' | 'Purchase Order' | 'Delivery Note' | 'Receipt Note' | 'Rejection In' | 'Rejection Out' | 'Manufacturing Journal' | 'Physical Stock' | 'Memorandum' | 'Reversing Journal';
@@ -226,6 +254,33 @@ export interface Voucher {
   manufacturedQuantity?: number;
   manufacturedGodownId?: string;
   additionalCharges?: { ledgerId: string; amount: number }[];
+  eInvoice?: EInvoiceDetails;
+  eWayBill?: EWayBillDetails;
+}
+
+export interface AuditLogFieldChange {
+  field: string;
+  label: string;
+  oldValue: string;
+  newValue: string;
+}
+
+export interface AuditLogEntry {
+  id?: string;
+  companyId: string;
+  entityType: 'Voucher' | 'Ledger' | 'Product';
+  entityId: string;
+  voucherNumber?: string;
+  voucherType?: string;
+  action: 'CREATE' | 'EDIT' | 'CANCEL' | 'DELETE';
+  userId: string;
+  userName: string;
+  userEmail?: string;
+  timestamp: string;
+  summary: string;
+  changes: AuditLogFieldChange[];
+  oldSnapshot?: Record<string, any> | null;
+  newSnapshot?: Record<string, any> | null;
 }
 
 export interface VoucherTemplate {
@@ -267,6 +322,7 @@ export interface Product {
   group?: string;
   stockGroup?: string;
   hsnCode?: string;
+  barcode?: string;
   unit: string;
   openingStock: number;
   openingValue?: number;

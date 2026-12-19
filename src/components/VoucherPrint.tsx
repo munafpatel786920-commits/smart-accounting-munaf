@@ -1502,6 +1502,72 @@ export default function VoucherPrint({
           </div>
         )}
 
+        {/* ==================== e-INVOICE (IRN / QR) & e-WAY BILL DETAILS ==================== */}
+        {(voucher.eInvoice?.irn || voucher.eWayBill?.ewbNo) && (
+          <div className="border-t border-[#0f2942] bg-slate-50/70 px-2.5 py-2 flex flex-wrap items-center justify-between gap-3 text-[9.5px]">
+            <div className="flex-1 min-w-[220px] space-y-1">
+              {voucher.eInvoice?.irn && (
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-extrabold uppercase tracking-wider text-[#0f2942]">
+                      e-Invoice Details
+                    </span>
+                    <span className="text-[8px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 uppercase">
+                      {voucher.eInvoice.status === 'VERIFIED' ? 'Verified' : 'IRP Draft'}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[8.5px] text-slate-800 break-all mt-0.5">
+                    <strong className="font-sans">IRN:</strong> {voucher.eInvoice.irn}
+                  </div>
+                  <div className="font-mono text-[8.5px] text-slate-700 flex flex-wrap gap-x-4 gap-y-0.5 mt-0.5">
+                    <span>
+                      <strong className="font-sans">Ack No:</strong> {voucher.eInvoice.ackNo}
+                    </span>
+                    <span>
+                      <strong className="font-sans">Ack Date:</strong> {voucher.eInvoice.ackDate}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {voucher.eWayBill?.ewbNo && (
+                <div className={voucher.eInvoice?.irn ? 'pt-1 border-t border-slate-200' : ''}>
+                  <span className="font-extrabold uppercase tracking-wider text-[#0f2942] mr-2">
+                    e-Way Bill:
+                  </span>
+                  <span className="font-mono font-bold text-slate-900 mr-3">
+                    {voucher.eWayBill.ewbNo}
+                  </span>
+                  <span className="font-mono text-slate-700 mr-3">
+                    Valid Till: {voucher.eWayBill.validUntil}
+                  </span>
+                  {voucher.eWayBill.vehicleNo && (
+                    <span className="font-mono text-slate-700 mr-3">
+                      Vehicle: {voucher.eWayBill.vehicleNo}
+                    </span>
+                  )}
+                  <span className="font-mono text-slate-700">
+                    {voucher.eWayBill.distanceKm} KM ({voucher.eWayBill.transportMode})
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {voucher.eInvoice?.qrCodeDataUrl && (
+              <div className="shrink-0 flex flex-col items-center">
+                <img
+                  src={voucher.eInvoice.qrCodeDataUrl}
+                  alt="e-Invoice QR"
+                  className="w-[74px] h-[74px] border border-slate-300 bg-white p-0.5"
+                />
+                <span className="text-[7.5px] font-bold text-slate-500 uppercase mt-0.5">
+                  Scan QR
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ==================== BANK DETAILS, DECLARATION & SIGNATORIES ==================== */}
         <div className="grid grid-cols-12 border-t border-[#0f2942]">
           <div className="col-span-7 p-2.5 border-r border-[#0f2942] space-y-2 text-[9.5px] text-slate-700">

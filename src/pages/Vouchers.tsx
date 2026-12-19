@@ -7,7 +7,7 @@ import { updateBalances, calculateLedgerBalances, calculateGodownStock, calculat
 import { Voucher, Ledger, Product, VoucherTemplate, Godown, CostCenter, CostCategory, UnitMaster } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory, getCountryCurrency, getCountryTaxInfo } from '../constants';
-import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, Layers, ArrowLeft, Wrench, Upload } from 'lucide-react';
+import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, Layers, ArrowLeft, Wrench, Upload, QrCode, ScanLine, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import { toPng } from 'html-to-image';
@@ -18,6 +18,11 @@ import ShortcutBar from '../components/ShortcutBar';
 import EasyPicker, { EasyPickerOption } from '../components/EasyPicker';
 import BankStatementScannerModal from '../components/BankStatementScannerModal';
 import BillScannerModal from '../components/BillScannerModal';
+import EInvoiceEwayModal from '../components/EInvoiceEwayModal';
+import CameraBarcodeScannerModal from '../components/CameraBarcodeScannerModal';
+import AuditTrailPanel from '../components/AuditTrailPanel';
+import { recordVoucherAudit } from '../lib/auditLog';
+import { findProductByScan, getProductBarcode, playScanBeep } from '../lib/barcodeUtils';
 import { useCompany } from '../contexts/CompanyContext';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { getNarrationSuggestions } from '../services/geminiService';
@@ -126,6 +131,67 @@ export default function Vouchers() {
   }, [isQuickProductModalOpen]);
   const [searchTerm, setSearchTerm] = useState('');
   const [posSearchTerm, setPosSearchTerm] = useState('');
+  const [invoiceScanInput, setInvoiceScanInput] = useState('');
+  const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
+  const [auditModalVoucher, setAuditModalVoucher] = useState<Voucher | null>(null);
+
+  const handleBarcodeScan = (rawCode: string): boolean => {
+    const matched = findProductByScan(products, rawCode);
+    if (!matched) {
+      toast.error(`No stock item found for barcode: ${rawCode}`);
+      return false;
+    }
+
+    if (formData.isPos && formData.type === 'Sales') {
+      handlePosAddProduct(matched);
+      toast.success(`Added: ${matched.name}`);
+      return true;
+    }
+
+    // Invoice mode (Sales, Purchase, Orders, Notes, etc.)
+    const isSalesSide = ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string);
+    const defaultRate = isSalesSide ? (Number(matched.salesPrice) || 0) : (Number(matched.purchasePrice) || 0);
+    const itemGst = matched.gstRate !== undefined ? Number(matched.gstRate) : (Number(formData.gstRate) || defaultTaxRate);
+    const matchedSp = findRateMatchedLedger(ledgers, ['Sales', 'Credit Note'].includes(formData.type as string), itemGst, activeCompany?.id);
+
+    let updatedQty = 1;
+    setFormData((prev: any) => {
+      const currentItems = [...(prev.items || [])];
+      const existingIndex = currentItems.findIndex((i: any) => i.productId === matched.id);
+      if (existingIndex >= 0) {
+        const existing = { ...currentItems[existingIndex] };
+        updatedQty = (Number(existing.quantity) || 0) + 1;
+        existing.quantity = updatedQty;
+        existing.actualQuantity = updatedQty;
+        existing.billedQuantity = updatedQty;
+        existing.amount = Number((updatedQty * (Number(existing.rate) || 0) * (1 - (Number(existing.discount) || 0) / 100)).toFixed(2));
+        currentItems[existingIndex] = existing;
+      } else {
+        const newRow = {
+          productId: matched.id,
+          productName: matched.name,
+          quantity: 1,
+          actualQuantity: 1,
+          billedQuantity: 1,
+          rate: defaultRate,
+          discount: 0,
+          gstRate: itemGst,
+          ...(matchedSp?.id ? { ledgerId: matchedSp.id } : {}),
+          amount: Number(defaultRate.toFixed(2)),
+        };
+        const emptyIdx = currentItems.findIndex((i: any) => !i.productId);
+        if (emptyIdx >= 0) {
+          currentItems[emptyIdx] = { ...currentItems[emptyIdx], ...newRow };
+        } else {
+          currentItems.push(newRow);
+        }
+      }
+      return { ...prev, items: currentItems };
+    });
+
+    toast.success(`Added: ${matched.name} (Qty: ${updatedQty})`);
+    return true;
+  };
 
   const handlePosAddProduct = (product: Product) => {
     const currentItems = [...(formData.items || [])];
@@ -181,6 +247,7 @@ export default function Vouchers() {
   };
   const [printingVoucher, setPrintingVoucher] = useState<Voucher | null>(null);
   const [showPrintPreview, setShowPrintPreview] = useState(false);
+  const [einvoiceVoucher, setEinvoiceVoucher] = useState<Voucher | null>(null);
   const [printCopyLabel, setPrintCopyLabel] = useState<'ORIGINAL FOR RECIPIENT' | 'DUPLICATE FOR TRANSPORTER' | 'TRIPLICATE FOR SUPPLIER'>('ORIGINAL FOR RECIPIENT');
   const [isEditing, setIsEditing] = useState(false);
   const [costCenterModal, setCostCenterModal] = useState<{ index: number } | null>(null);
@@ -808,6 +875,14 @@ export default function Vouchers() {
             dataService.updateDocument('products', pid, { stockQuantity: qty })
           );
         }
+        await recordVoucherAudit({
+          companyId: activeCompany?.id,
+          action: 'CANCEL',
+          voucherId: v.id!,
+          oldVoucher: v,
+          newVoucher: cancelledVoucher,
+          ledgers,
+        });
         toast.success("Voucher cancelled successfully.");
         setIsEditing(false);
         setEditingId(null);
@@ -1048,6 +1123,14 @@ export default function Vouchers() {
           deleteStockGroupFn: (gid) => deleteDoc(doc(db, 'stockGroups', gid))
         });
       }
+      await recordVoucherAudit({
+        companyId: activeCompany?.id,
+        action: 'DELETE',
+        voucherId: voucherToDelete.id!,
+        oldVoucher: voucherToDelete,
+        newVoucher: null,
+        ledgers,
+      });
       console.log('Voucher document deleted successfully');
       setIsDeleteModalOpen(false);
       setVoucherToDelete(null);
@@ -2046,6 +2129,7 @@ export default function Vouchers() {
 
       let savedId = '';
       if (isEditing && editingId) {
+        const oldVoucherForAudit = vouchers.find(v => v.id === editingId) || editingOriginalRef.current;
         if (useLocalStore) {
           await dataService.updateDocument('vouchers', editingId, cleanVoucherData);
           const nextVouchers = vouchers.map(v => v.id === editingId ? { ...v, ...cleanVoucherData, id: editingId } : v);
@@ -2054,9 +2138,8 @@ export default function Vouchers() {
           );
         } else {
           // Reverse old balances
-          const oldVoucher = vouchers.find(v => v.id === editingId) || editingOriginalRef.current;
-          if (oldVoucher) {
-            await updateBalances(db, oldVoucher, -1);
+          if (oldVoucherForAudit) {
+            await updateBalances(db, oldVoucherForAudit, -1);
           }
 
           // Update voucher
@@ -2064,6 +2147,14 @@ export default function Vouchers() {
           await updateBalances(db, { ...cleanVoucherData, id: editingId }, 1);
         }
         savedId = editingId;
+        await recordVoucherAudit({
+          companyId: activeCompany?.id,
+          action: 'EDIT',
+          voucherId: savedId,
+          oldVoucher: oldVoucherForAudit,
+          newVoucher: { ...cleanVoucherData, id: savedId },
+          ledgers,
+        });
       } else {
         if (useLocalStore) {
           const newVoucherPayload = {
@@ -2085,6 +2176,14 @@ export default function Vouchers() {
           await updateBalances(db, { ...cleanVoucherData, id: docRef.id }, 1);
           savedId = docRef.id;
         }
+        await recordVoucherAudit({
+          companyId: activeCompany?.id,
+          action: 'CREATE',
+          voucherId: savedId,
+          oldVoucher: null,
+          newVoucher: { ...cleanVoucherData, id: savedId },
+          ledgers,
+        });
       }
 
       const isPosSaved = formData.isPos;
@@ -3398,19 +3497,37 @@ export default function Vouchers() {
                         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                         <input
                           type="text"
-                          placeholder="Quick Scan or Search Product by Name/HSN..."
+                          placeholder="Scan Barcode / Search by Name, SKU or HSN (Enter to Add)..."
                           value={posSearchTerm}
                           onChange={(e) => setPosSearchTerm(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const q = posSearchTerm.trim();
+                              if (!q) return;
+                              const ok = handleBarcodeScan(q);
+                              playScanBeep(ok);
+                              if (ok) setPosSearchTerm('');
+                            }
+                          }}
                           className="w-full bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 pl-9 pr-4 py-2 text-xs font-bold font-mono outline-none rounded-lg transition-all shadow-xs"
                         />
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsCameraScannerOpen(true)}
+                        className="p-2 bg-emerald-600 text-white hover:bg-emerald-500 rounded-lg transition-all text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
+                        title="Scan Barcode / QR using Camera"
+                      >
+                        <ScanLine size={14} /> <span className="hidden sm:inline">Scan</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
                           setQuickProductTargetIndex(formData.items?.length || 0);
                           setIsQuickProductModalOpen(true);
                         }}
-                        className="p-2 bg-blue-50 text-blue-700 hover:bg-[#0f2942] hover:text-white rounded-lg border border-blue-200 transition-all text-xs font-bold uppercase tracking-wider flex items-center gap-1 shrink-0"
+                        className="p-2 bg-blue-50 text-blue-700 hover:bg-[#0f2942] hover:text-white rounded-lg border border-blue-200 transition-all text-xs font-bold uppercase tracking-wider flex items-center gap-1 shrink-0 cursor-pointer"
                       >
                         <Plus size={14} /> Add Product
                       </button>
@@ -3420,7 +3537,16 @@ export default function Vouchers() {
                     <div className="px-3 py-2 bg-slate-100 border-b border-gray-200 max-h-36 overflow-y-auto select-none no-print">
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
                         {products
-                          .filter(p => !posSearchTerm || p.name.toLowerCase().includes(posSearchTerm.toLowerCase()) || p.hsnCode?.includes(posSearchTerm))
+                          .filter(p => {
+                            if (!posSearchTerm.trim()) return true;
+                            const q = posSearchTerm.toLowerCase();
+                            return (
+                              p.name.toLowerCase().includes(q) ||
+                              p.hsnCode?.toLowerCase().includes(q) ||
+                              p.barcode?.toLowerCase().includes(q) ||
+                              getProductBarcode(p).toLowerCase().includes(q)
+                            );
+                          })
                           .slice(0, 12)
                           .map(product => {
                             const cartCount = (formData.items || []).find(i => i.productId === product.id)?.quantity || 0;
@@ -4429,6 +4555,54 @@ export default function Vouchers() {
                         <Zap size={13} className="text-amber-300" /> Auto-Balance Difference
                       </button>
                     )}
+                  </div>
+                )}
+
+                {/* Scan-to-Bill Bar for Invoice Mode */}
+                {formData.mode === 'Invoice' && (
+                  <div className="mt-3 px-3 py-2 bg-emerald-50/80 border border-emerald-200 rounded-xl flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1.5 text-emerald-900 text-xs font-extrabold shrink-0">
+                      <ScanLine size={15} className="text-emerald-700" />
+                      <span>Scan-to-Bill</span>
+                    </div>
+                    <input
+                      type="text"
+                      value={invoiceScanInput}
+                      onChange={(e) => setInvoiceScanInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const q = invoiceScanInput.trim();
+                          if (!q) return;
+                          const ok = handleBarcodeScan(q);
+                          playScanBeep(ok);
+                          if (ok) setInvoiceScanInput('');
+                        }
+                      }}
+                      placeholder="USB scan barcode or type SKU / exact name + Enter..."
+                      className="flex-1 min-w-[200px] px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs font-mono font-bold outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const q = invoiceScanInput.trim();
+                        if (!q) return;
+                        const ok = handleBarcodeScan(q);
+                        playScanBeep(ok);
+                        if (ok) setInvoiceScanInput('');
+                      }}
+                      className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-extrabold cursor-pointer shrink-0"
+                    >
+                      Add Item
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsCameraScannerOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold cursor-pointer shrink-0 shadow-xs"
+                    >
+                      <ScanLine size={13} />
+                      <span>Camera Scan</span>
+                    </button>
                   </div>
                 )}
 
@@ -5554,6 +5728,31 @@ export default function Vouchers() {
                           Cancel Voucher (Alt+X)
                         </button>
                       )}
+                      {editingId && ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Sales Order', 'Purchase Order'].includes(formData.type) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const v = vouchers.find(x => x.id === editingId);
+                            if (v) setEinvoiceVoucher(v);
+                          }}
+                          className="px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg active:scale-95 transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer shadow-xs"
+                        >
+                          <QrCode size={14} /> e-Invoice / EWB
+                        </button>
+                      )}
+                      {editingId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const v = vouchers.find(x => x.id === editingId);
+                            if (v) setAuditModalVoucher(v);
+                          }}
+                          className="px-3.5 py-2 text-xs font-bold text-[#0f2942] bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg active:scale-95 transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                          title="View MCA Edit History / Audit Trail for this voucher"
+                        >
+                          <ShieldCheck size={14} /> Edit History
+                        </button>
+                      )}
                     </>
                   )}
                   <button
@@ -5819,14 +6018,14 @@ export default function Vouchers() {
             {filteredVouchers[selectedIndex] ? (
               <div className="max-w-4xl mx-auto">
                 {/* Action Toolbar */}
-                <div className="mb-4 flex justify-between items-center bg-gradient-to-r from-[#0f2942] to-[#163d66] p-2.5 px-4 rounded-xl border border-slate-700/60 text-white shadow-sm">
+                <div className="mb-4 flex flex-wrap justify-between items-center gap-2 bg-gradient-to-r from-[#0f2942] to-[#163d66] p-2.5 px-4 rounded-xl border border-slate-700/60 text-white shadow-sm">
                   <div className="flex items-center gap-4">
                     <h3 className="text-xs font-bold text-amber-300 uppercase tracking-wider flex items-center gap-2">
                       <FileText size={14} className="text-amber-300" />
                       {t('voucher_details')}
                     </h3>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       onClick={() => {
                         const v = filteredVouchers[selectedIndex];
@@ -5845,15 +6044,35 @@ export default function Vouchers() {
                           toast.info(`Duplicating ${v.type} #${v.voucherNumber}`);
                         }
                       }}
-                      className="flex items-center gap-1.5 px-3 py-1 bg-indigo-600 text-white hover:bg-indigo-500 rounded-lg text-xs font-bold transition-all shadow-sm"
+                      className="flex items-center gap-1.5 px-3 py-1 bg-indigo-600 text-white hover:bg-indigo-500 rounded-lg text-xs font-bold transition-all shadow-sm cursor-pointer"
                     >
                       <Copy size={12} /> {t('duplicate')}
                     </button>
                     <button
                       onClick={() => handleEdit(filteredVouchers[selectedIndex])}
-                      className="flex items-center gap-1.5 px-3 py-1 bg-amber-400 text-[#0f2942] hover:bg-amber-300 rounded-lg text-xs font-bold transition-all shadow-sm"
+                      className="flex items-center gap-1.5 px-3 py-1 bg-amber-400 text-[#0f2942] hover:bg-amber-300 rounded-lg text-xs font-bold transition-all shadow-sm cursor-pointer"
                     >
                       <Edit2 size={12} /> {t('edit')}
+                    </button>
+                    {['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Sales Order', 'Purchase Order'].includes(
+                      filteredVouchers[selectedIndex].type
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={() => setEinvoiceVoucher(filteredVouchers[selectedIndex])}
+                        className="flex items-center gap-1.5 px-3 py-1 bg-emerald-600 text-white hover:bg-emerald-500 rounded-lg text-xs font-bold transition-all shadow-sm cursor-pointer whitespace-nowrap"
+                        title="Generate e-Invoice (IRN / QR) or e-Way Bill"
+                      >
+                        <QrCode size={12} /> e-Invoice / EWB
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setAuditModalVoucher(filteredVouchers[selectedIndex])}
+                      className="flex items-center gap-1.5 px-3 py-1 bg-amber-400/20 text-amber-200 hover:bg-amber-400/30 border border-amber-300/40 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap"
+                      title="View MCA Edit History / Audit Trail"
+                    >
+                      <ShieldCheck size={12} /> History
                     </button>
                     <button
                       onClick={() => {
@@ -6305,6 +6524,18 @@ export default function Vouchers() {
                     <option value="TRIPLICATE FOR SUPPLIER" className="text-slate-900">Triplicate for Supplier</option>
                   </select>
                 )}
+                {['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note'].includes(
+                  printingVoucher.type
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => setEinvoiceVoucher(printingVoucher)}
+                    className="bg-blue-600 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold hover:bg-blue-500 flex items-center space-x-1.5 shadow-sm cursor-pointer"
+                  >
+                    <QrCode size={14} />
+                    <span>e-Invoice / EWB</span>
+                  </button>
+                )}
                 <button
                   onClick={handleDownloadPDF}
                   className="bg-emerald-600 text-white px-4 py-1.5 rounded-lg text-xs font-bold hover:bg-emerald-700 flex items-center space-x-1.5 shadow-sm cursor-pointer"
@@ -6660,6 +6891,54 @@ export default function Vouchers() {
             vouchers={vouchers}
             enableGodowns={activeCompany.enableGodowns}
           />
+          <EInvoiceEwayModal
+            isOpen={Boolean(einvoiceVoucher)}
+            onClose={() => setEinvoiceVoucher(null)}
+            voucher={einvoiceVoucher}
+            company={activeCompany}
+            ledgers={ledgers}
+            products={products}
+            onSaved={(updated) => {
+              setVouchers((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
+              setEinvoiceVoucher(updated);
+              if (printingVoucher?.id === updated.id) {
+                setPrintingVoucher(updated);
+              }
+            }}
+          />
+          <CameraBarcodeScannerModal
+            isOpen={isCameraScannerOpen}
+            onClose={() => setIsCameraScannerOpen(false)}
+            onScan={handleBarcodeScan}
+            title={formData.isPos ? 'POS Barcode / QR Scanner' : `Scan Item into ${formData.type}`}
+          />
+          {auditModalVoucher && (
+            <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/65 backdrop-blur-sm p-4" data-global-modal="true">
+              <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
+                <div className="bg-[#0f2942] text-white px-5 py-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck size={18} className="text-amber-300" />
+                    <h3 className="text-sm font-extrabold">
+                      Edit History: {auditModalVoucher.type} #{auditModalVoucher.voucherNumber}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAuditModalVoucher(null)}
+                    className="p-1 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="flex-1 overflow-y-auto p-4 bg-slate-50">
+                  <AuditTrailPanel
+                    company={activeCompany}
+                    filterVoucherId={auditModalVoucher.id}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

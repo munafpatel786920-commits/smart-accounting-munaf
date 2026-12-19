@@ -508,6 +508,7 @@ const TOUR_STEPS: TourStep[] = [
 interface QuickTourProps {
   isOpen: boolean;
   onClose: () => void;
+  mode?: 'app' | 'preview';
   onOpenGoTo?: () => void;
   onOpenCalculator?: () => void;
   onOpenShortcuts?: () => void;
@@ -524,6 +525,7 @@ interface SpotRect {
 export default function QuickTour({
   isOpen,
   onClose,
+  mode = 'app',
   onOpenGoTo,
   onOpenCalculator,
   onOpenShortcuts,
@@ -559,16 +561,16 @@ export default function QuickTour({
     }
   }, [isOpen]);
 
-  // Navigate if step specifies a route
+  // Navigate if step specifies a route (app mode only)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || mode === 'preview') return;
     if (currentStep.route) {
       navigate(currentStep.route);
     }
-  }, [isOpen, currentStep.route, navigate]);
+  }, [isOpen, mode, currentStep.route, navigate]);
 
   const measureTarget = useCallback(() => {
-    if (!isOpen || currentStep.mode !== 'spotlight' || !currentStep.target) {
+    if (!isOpen || mode === 'preview' || currentStep.mode !== 'spotlight' || !currentStep.target) {
       setSpotRect(null);
       return;
     }
@@ -589,7 +591,7 @@ export default function QuickTour({
       width: Math.min(window.innerWidth - 8, rect.width + pad * 2),
       height: Math.min(window.innerHeight - 8, rect.height + pad * 2)
     });
-  }, [isOpen, currentStep]);
+  }, [isOpen, mode, currentStep]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -889,7 +891,7 @@ export default function QuickTour({
               </ul>
             )}
 
-            {currentStep.action && text.actionLabel && (
+            {mode !== 'preview' && currentStep.action && text.actionLabel && (
               <div className="pt-1">
                 <button
                   type="button"

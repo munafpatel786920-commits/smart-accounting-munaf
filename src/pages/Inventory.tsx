@@ -6,13 +6,15 @@ import { db, auth } from '../firebase';
 import { Product, Voucher, Godown, UnitMaster } from '../types';
 import { formatCurrency } from '../lib/utils';
 import { calculateProductStocks } from '../lib/voucherUtils';
-import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye, Check, ArrowLeft, Layers, ChevronRight, Sparkles } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye, Check, ArrowLeft, Layers, ChevronRight, Sparkles, Barcode } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { useCompany } from '../contexts/CompanyContext';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import ProductSummaryModal from '../components/ProductSummaryModal';
 import InventoryScannerModal from '../components/InventoryScannerModal';
+import BarcodeLabelModal from '../components/BarcodeLabelModal';
+import { generateUniqueBarcode, getProductBarcode } from '../lib/barcodeUtils';
 
 const DEFAULT_UNIT_OPTIONS = [
   { symbol: 'Pcs', formalName: 'Pieces', decimalPlaces: 0 },
@@ -53,6 +55,8 @@ export default function Inventory() {
   const [selectedSummaryProduct, setSelectedSummaryProduct] = useState<Product | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
+  const [isBarcodeModalOpen, setIsBarcodeModalOpen] = useState(false);
+  const [barcodeModalProductId, setBarcodeModalProductId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -134,6 +138,8 @@ export default function Inventory() {
     return (
       p.name.toLowerCase().includes(term) ||
       p.hsnCode?.toLowerCase().includes(term) ||
+      p.barcode?.toLowerCase().includes(term) ||
+      getProductBarcode(p).toLowerCase().includes(term) ||
       groupName.toLowerCase().includes(term)
     );
   });
@@ -275,6 +281,7 @@ export default function Inventory() {
   const [formData, setFormData] = useState<Partial<Product>>({
     name: '',
     hsnCode: '',
+    barcode: '',
     unit: 'Pcs',
     openingStock: 0,
     stockQuantity: 0,
@@ -498,6 +505,7 @@ export default function Inventory() {
             const product: Omit<Product, 'id'> = {
               name: String(row['Product Name'] || row['name'] || '').trim(),
               hsnCode: String(row['HSN Code'] || row['hsnCode'] || ''),
+              barcode: String(row['Barcode'] || row['barcode'] || row['SKU'] || '').trim(),
               unit: row['Unit'] || row['unit'] || 'Pcs',
               openingStock: Number(row['Opening Stock'] || row['openingStock'] || 0),
               stockQuantity: Number(row['Current Stock'] || row['stockQuantity'] || row['openingStock'] || 0),
@@ -553,6 +561,7 @@ export default function Inventory() {
       {
         'Product Name': 'Sample Product',
         'HSN Code': '123456',
+        'Barcode': '8901234567890',
         'Unit': 'Pcs',
         'Opening Stock': 100,
         'Current Stock': 100,
@@ -632,7 +641,7 @@ export default function Inventory() {
       }
       setIsModalOpen(false);
       setEditingId(null);
-      setFormData({ name: '', stockGroup: 'Primary', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
+      setFormData({ name: '', stockGroup: 'Primary', hsnCode: '', barcode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
       toast.success(editingId ? 'Product updated successfully' : 'Product created successfully');
     } catch (error) {
       console.error('Error saving product:', error);
@@ -744,6 +753,19 @@ export default function Inventory() {
                 <span>{t('import')}</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setBarcodeModalProductId(null);
+                setIsBarcodeModalOpen(true);
+              }}
+              className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+              title="Print Barcode / QR Sticker Labels"
+            >
+              <Barcode size={14} />
+              <span>Print Barcodes</span>
+            </button>
 
             <button
               type="button"
@@ -915,7 +937,10 @@ export default function Inventory() {
                         <td className="py-2.5 px-4">
                           <div className="flex flex-col">
                             <span className="font-bold text-slate-900">{product.name}</span>
-                            <span className="text-[11px] text-slate-500 mt-0.5 font-mono">{product.hsnCode || t('no_hsn')}</span>
+                            <span className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                              {product.hsnCode || t('no_hsn')}
+                              {product.barcode ? ` · ${product.barcode}` : ''}
+                            </span>
                           </div>
                         </td>
                         <td className="py-2.5 px-4">
@@ -942,6 +967,17 @@ export default function Inventory() {
                           {formatCurrency(product.salesPrice, activeCompany?.currencySymbol)}
                         </td>
                         <td className="py-2.5 px-4 text-right space-x-1.5 text-xs whitespace-nowrap">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setBarcodeModalProductId(product.id || null);
+                              setIsBarcodeModalOpen(true);
+                            }}
+                            className="px-2 py-1 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md font-bold inline-flex items-center gap-1 cursor-pointer"
+                            title="Print Barcode / QR Label"
+                          >
+                            <Barcode size={12} />
+                          </button>
                           <button onClick={(e) => { e.stopPropagation(); setSelectedSummaryProduct(product); }} className="px-2 py-1 text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold inline-flex items-center gap-1 cursor-pointer">
                             <Eye size={12} /> Summary
                           </button>
@@ -1146,6 +1182,40 @@ export default function Inventory() {
                   value={formData.hsnCode}
                   onChange={(e) => setFormData({ ...formData, hsnCode: e.target.value })}
                   placeholder="e.g. 8471"
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-700">Barcode / SKU</label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, barcode: generateUniqueBarcode(products) })}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold text-[#0f2942] bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded transition-colors cursor-pointer"
+                    >
+                      <Barcode size={11} />
+                      <span>Auto Generate</span>
+                    </button>
+                    {editingId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBarcodeModalProductId(editingId);
+                          setIsBarcodeModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded transition-colors cursor-pointer"
+                      >
+                        <span>Print Label</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={formData.barcode || ''}
+                  onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
+                  placeholder="Scan or click Auto Generate"
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
@@ -1462,6 +1532,26 @@ export default function Inventory() {
           stockGroups={stockGroups}
           units={units}
           defaultGroupName={selectedStockGroup}
+        />
+      )}
+      {activeCompany?.id && (
+        <BarcodeLabelModal
+          isOpen={isBarcodeModalOpen}
+          onClose={() => {
+            setIsBarcodeModalOpen(false);
+            setBarcodeModalProductId(null);
+          }}
+          products={products}
+          initialSelectedProductId={barcodeModalProductId}
+          company={activeCompany}
+          onSaveBarcode={async (productId, barcode) => {
+            const useLocalStore = isDemoMode() || isElectronEnvironment();
+            if (useLocalStore) {
+              await dataService.updateDocument('products', productId, { barcode });
+            } else {
+              await updateDoc(doc(db, 'products', productId), { barcode });
+            }
+          }}
         />
       )}
     </div>
