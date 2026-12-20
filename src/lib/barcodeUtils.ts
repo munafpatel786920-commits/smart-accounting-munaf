@@ -132,14 +132,29 @@ export const findProductByScan = (products: Product[], rawCode: string): Product
   }
 
   const upper = candidate.toUpperCase();
+  const compact = upper.replace(/[\s-]+/g, '');
+  const noLeadingZeros = compact.replace(/^0+/, '');
   const lower = candidate.toLowerCase();
 
-  // 1. Exact saved barcode match
-  const bySavedBarcode = products.find((p) => (p.barcode || '').trim().toUpperCase() === upper);
+  const codeMatches = (value?: string) => {
+    const clean = (value || '').trim().toUpperCase();
+    if (!clean) return false;
+    if (clean === upper) return true;
+    const cleanCompact = clean.replace(/[\s-]+/g, '');
+    if (cleanCompact === compact) return true;
+    // Normalize UPC-A (12) vs EAN-13 (13) leading zero differences
+    if (noLeadingZeros && cleanCompact.replace(/^0+/, '') === noLeadingZeros && noLeadingZeros.length >= 6) {
+      return true;
+    }
+    return false;
+  };
+
+  // 1. Exact/normalized saved barcode match
+  const bySavedBarcode = products.find((p) => codeMatches(p.barcode));
   if (bySavedBarcode) return bySavedBarcode;
 
-  // 2. Exact generated fallback barcode match
-  const byGeneratedBarcode = products.find((p) => getProductBarcode(p).toUpperCase() === upper);
+  // 2. Exact/normalized generated fallback barcode match
+  const byGeneratedBarcode = products.find((p) => codeMatches(getProductBarcode(p)));
   if (byGeneratedBarcode) return byGeneratedBarcode;
 
   // 3. Exact product ID match
@@ -147,7 +162,7 @@ export const findProductByScan = (products: Product[], rawCode: string): Product
   if (byId) return byId;
 
   // 4. Exact alias match
-  const byAlias = products.find((p) => (p.alias || '').trim().toUpperCase() === upper);
+  const byAlias = products.find((p) => codeMatches(p.alias));
   if (byAlias) return byAlias;
 
   // 5. Exact name match (case-insensitive)
@@ -155,7 +170,7 @@ export const findProductByScan = (products: Product[], rawCode: string): Product
   if (byExactName) return byExactName;
 
   // 6. Exact HSN match only if unique
-  const byHsn = products.filter((p) => (p.hsnCode || '').trim().toUpperCase() === upper);
+  const byHsn = products.filter((p) => codeMatches(p.hsnCode));
   if (byHsn.length === 1) return byHsn[0];
 
   return undefined;

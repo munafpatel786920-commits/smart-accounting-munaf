@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Html5Qrcode } from 'html5-qrcode';
-import { X, Camera, ScanLine, Keyboard, AlertCircle, CheckCircle2, ImagePlus, RefreshCw } from 'lucide-react';
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
+import { X, Camera, ScanLine, Keyboard, AlertCircle, CheckCircle2, ImagePlus, RefreshCw, Upload } from 'lucide-react';
 import { playScanBeep } from '../lib/barcodeUtils';
 
 interface CameraBarcodeScannerModalProps {
@@ -10,11 +10,75 @@ interface CameraBarcodeScannerModalProps {
   title?: string;
 }
 
+const SUPPORTED_FORMATS: Html5QrcodeSupportedFormats[] = [
+  Html5QrcodeSupportedFormats.EAN_13,
+  Html5QrcodeSupportedFormats.EAN_8,
+  Html5QrcodeSupportedFormats.UPC_A,
+  Html5QrcodeSupportedFormats.UPC_E,
+  Html5QrcodeSupportedFormats.CODE_128,
+  Html5QrcodeSupportedFormats.CODE_39,
+  Html5QrcodeSupportedFormats.CODE_93,
+  Html5QrcodeSupportedFormats.CODABAR,
+  Html5QrcodeSupportedFormats.ITF,
+  Html5QrcodeSupportedFormats.QR_CODE,
+  Html5QrcodeSupportedFormats.DATA_MATRIX,
+  Html5QrcodeSupportedFormats.PDF_417,
+];
+
 const isInsideIframe = () => {
   try {
     return window.self !== window.top;
   } catch {
     return true;
+  }
+};
+
+/** Try browser-native BarcodeDetector (hardware-accelerated) on an image file */
+const tryNativeBarcodeDetect = async (file: File): Promise<string | null> => {
+  const Detector = (window as any).BarcodeDetector;
+  if (!Detector) return null;
+  try {
+    const detector = new Detector({
+      formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'code_93', 'codabar', 'itf', 'qr_code', 'data_matrix'],
+    });
+    const bitmap = await createImageBitmap(file);
+    const hits = await detector.detect(bitmap);
+    bitmap.close?.();
+    const raw = hits?.[0]?.rawValue;
+    return raw ? String(raw).trim() : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Add a white quiet-zone border around an image to help 1D barcode decoders */
+const createPaddedImageFile = async (file: File): Promise<File | null> => {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const pad = Math.max(40, Math.round(Math.max(bitmap.width, bitmap.height) * 0.1));
+    const maxDim = 1400;
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+    const w = Math.round(bitmap.width * scale);
+    const h = Math.round(bitmap.height * scale);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w + pad * 2;
+    canvas.height = h + pad * 2;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      bitmap.close?.();
+      return null;
+    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, pad, pad, w, h);
+    bitmap.close?.();
+
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) return null;
+    return new File([blob], 'padded-barcode.png', { type: 'image/png' });
+  } catch {
+    return null;
   }
 };
 
@@ -28,15 +92,17 @@ export default function CameraBarcodeScannerModal({
   const readerId = `barcode-reader-${uniqueId}`;
   const fileReaderId = `barcode-file-reader-${uniqueId}`;
   const scannerRef = useRef<Html5Qrcode | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
   const lastScanRef = useRef<{ code: string; time: number }>({ code: '', time: 0 });
+  const requestedCameraIdRef = useRef<string>('');
 
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [continuousMode, setContinuousMode] = useState(true);
   const [manualCode, setManualCode] = useState('');
-  const [lastFeedback, setLastFeedback] = useState<{ ok: boolean; code: string } | null>(null);
-  const [retryCount, setRetryCount] = useState(0);
+  const [lastFeedback, setLastFeedback] = useState<{ ok: boolean; code: string; msg: string } | null>(null);
+  const [sessionNonce, setSessionNonce] = useState(0);
   const [scanningFile, setScanningFile] = useState(false);
   const [availableCameras, setAvailableCameras] = useState<{ id: string; label: string }[]>([]);
   const [selectedCameraId, setSelectedCameraId] = useState<string>('');
@@ -57,45 +123,57 @@ export default function CameraBarcodeScannerModal({
     onCloseRef.current = onClose;
   }, [onClose]);
 
-  const stopScanner = async () => {
-    const instance = scannerRef.current;
-    scannerRef.current = null;
-    if (instance) {
-      try {
-        if (instance.isScanning) {
-          await instance.stop();
-        }
-        instance.clear();
-      } catch {
-        // Ignore teardown errors
+  const stopInstance = async (instance: Html5Qrcode | null) => {
+    if (!instance) return;
+    try {
+      if (instance.isScanning) {
+        await instance.stop();
       }
+    } catch {
+      // Ignore stop errors if already stopped
     }
-    setCameraActive(false);
+    try {
+      instance.clear();
+    } catch {
+      // Ignore clear errors
+    }
   };
 
   useEffect(() => {
     if (!isOpen) {
-      stopScanner();
+      const prev = scannerRef.current;
+      scannerRef.current = null;
+      stopInstance(prev);
+      setCameraActive(false);
       setLastFeedback(null);
       setCameraError(null);
       setManualCode('');
+      requestedCameraIdRef.current = '';
       return;
     }
 
-    let mounted = true;
+    let cancelled = false;
+    let localInstance: Html5Qrcode | null = null;
+
     const handleDecoded = (decodedText: string) => {
-      if (!mounted) return;
+      if (cancelled) return;
       const now = Date.now();
       const clean = decodedText.trim();
       if (!clean) return;
-      if (lastScanRef.current.code === clean && now - lastScanRef.current.time < 1400) {
+      if (lastScanRef.current.code === clean && now - lastScanRef.current.time < 1500) {
         return;
       }
       lastScanRef.current = { code: clean, time: now };
 
       const matched = onScanRef.current(clean);
       playScanBeep(matched);
-      setLastFeedback({ ok: matched, code: clean });
+      setLastFeedback({
+        ok: matched,
+        code: clean,
+        msg: matched
+          ? `Added: ${clean}`
+          : `Scanned "${clean}" — kisi stock item se match nahi hua. Inventory mein yeh Barcode save karein.`,
+      });
 
       if (matched && !continuousRef.current) {
         onCloseRef.current();
@@ -106,55 +184,98 @@ export default function CameraBarcodeScannerModal({
       setCameraError(null);
       setCameraActive(false);
 
+      // Ensure previous scanner fully released before starting a new stream
+      if (scannerRef.current) {
+        const old = scannerRef.current;
+        scannerRef.current = null;
+        await stopInstance(old);
+      }
+
+      if (cancelled) return;
+
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        if (mounted) {
+        if (!cancelled) {
           setCameraError(
-            'Is browser ya HTTP preview mein live camera API available nahi hai. Neeche "Scan Photo" button ya USB/manual barcode box use karein.'
+            'Is browser ya HTTP preview mein live camera API available nahi hai. Neeche "Take Photo" ya "Upload Image" use karein.'
           );
         }
         return;
       }
 
-      const config = {
-        fps: 10,
-        qrbox: { width: 240, height: 140 },
+      const scanConfig: any = {
+        fps: 12,
+        aspectRatio: 1.5,
+        qrbox: (vw: number, vh: number) => ({
+          width: Math.max(180, Math.floor(vw * 0.88)),
+          height: Math.max(100, Math.floor(Math.min(vh * 0.65, vw * 0.45))),
+        }),
+        disableFlip: false,
       };
 
-      const html5Qr = new Html5Qrcode(readerId);
-      scannerRef.current = html5Qr;
+      localInstance = new Html5Qrcode(readerId, {
+        formatsToSupport: SUPPORTED_FORMATS,
+        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+        verbose: false,
+      });
+      scannerRef.current = localInstance;
 
       try {
-        let target: string | MediaTrackConstraints = selectedCameraId || { facingMode: 'environment' };
+        let cameraTarget: string | MediaTrackConstraints = requestedCameraIdRef.current;
 
-        if (!selectedCameraId) {
+        if (!cameraTarget) {
           try {
             const cams = await Html5Qrcode.getCameras();
-            if (mounted && cams.length > 0) {
+            if (cancelled) {
+              await stopInstance(localInstance);
+              return;
+            }
+            if (cams.length > 0) {
               setAvailableCameras(cams);
               const rearCam = cams.find((c) => /back|rear|environment/i.test(c.label));
               const chosen = rearCam || cams[0];
-              target = chosen.id;
+              cameraTarget = chosen.id;
+              // Update dropdown label ONLY — do NOT put selectedCameraId in effect deps (prevents double-start kill bug!)
               setSelectedCameraId(chosen.id);
+            } else {
+              cameraTarget = { facingMode: 'environment' };
             }
           } catch {
-            // Fall back to facingMode constraint
+            cameraTarget = { facingMode: 'environment' };
           }
+        }
+
+        if (cancelled) {
+          await stopInstance(localInstance);
+          return;
         }
 
         try {
-          await html5Qr.start(target, config, handleDecoded, () => {});
+          await localInstance.start(cameraTarget, scanConfig, handleDecoded, () => {});
         } catch (firstErr) {
-          // Retry with any available/front camera if rear facingMode failed
-          if (typeof target !== 'string') {
-            await html5Qr.start({ facingMode: 'user' }, config, handleDecoded, () => {});
+          if (cancelled) {
+            await stopInstance(localInstance);
+            return;
+          }
+          // Fallback to generic front/default camera if rear/deviceId failed
+          if (typeof cameraTarget !== 'string') {
+            await localInstance.start({ facingMode: 'user' }, scanConfig, handleDecoded, () => {});
           } else {
-            throw firstErr;
+            await localInstance.start({ facingMode: 'environment' }, scanConfig, handleDecoded, () => {}).catch(async () => {
+              throw firstErr;
+            });
           }
         }
 
-        if (mounted) setCameraActive(true);
+        if (cancelled) {
+          await stopInstance(localInstance);
+          return;
+        }
+        setCameraActive(true);
       } catch (err: any) {
-        if (!mounted) return;
+        if (cancelled) return;
+        await stopInstance(localInstance);
+        scannerRef.current = null;
+
         const rawMsg = String(err?.message || err || '');
         const lower = rawMsg.toLowerCase();
         const inFrame = isInsideIframe();
@@ -162,50 +283,101 @@ export default function CameraBarcodeScannerModal({
         if (lower.includes('notallowed') || lower.includes('permission') || lower.includes('denied')) {
           setCameraError(
             inFrame
-              ? 'Preview frame ne live camera block kiya hai. App ko naye tab mein kholein (ya page refresh karein), ya abhi turant "Scan Photo" button se camera/image scan karein.'
-              : 'Camera permission blocked hai. Address bar ke lock icon se Camera Allow karke "Retry Camera" dabayein, ya "Scan Photo" use karein.'
+              ? 'Preview frame ne live camera block kiya hai. App ko naye tab mein kholein, ya neeche "Take Photo" / "Upload Image" button se turant barcode scan karein.'
+              : 'Camera permission blocked hai. Address bar ke lock icon se Camera Allow karke "Retry Camera" dabayein.'
           );
         } else if (lower.includes('notfound') || lower.includes('requested device not found')) {
-          setCameraError('Device par koi camera nahi mila. USB scanner, "Scan Photo", ya neeche manual barcode box use karein.');
+          setCameraError('Device par koi camera nahi mila. USB scanner, "Upload Image", ya manual box use karein.');
         } else if (lower.includes('notreadable') || lower.includes('in use') || lower.includes('could not start')) {
           setCameraError('Camera kisi aur app/tab mein chal raha hai. Usse band karke "Retry Camera" dabayein.');
         } else {
-          setCameraError('Live camera start nahi ho saka. "Retry Camera" dabayein ya "Scan Photo" se barcode scan karein.');
+          setCameraError('Live camera start nahi ho saka. "Retry Camera" dabayein ya "Take Photo" / "Upload Image" use karein.');
         }
         setCameraActive(false);
       }
     };
 
-    const timer = window.setTimeout(startScanner, 150);
+    const timer = window.setTimeout(startScanner, 180);
     return () => {
-      mounted = false;
+      cancelled = true;
       window.clearTimeout(timer);
-      stopScanner();
+      const inst = scannerRef.current || localInstance;
+      scannerRef.current = null;
+      stopInstance(inst);
     };
-  }, [isOpen, readerId, retryCount, selectedCameraId]);
+  }, [isOpen, readerId, sessionNonce]);
+
+  const handleCameraSwitch = (camId: string) => {
+    setSelectedCameraId(camId);
+    requestedCameraIdRef.current = camId;
+    setSessionNonce((n) => n + 1);
+  };
 
   const handleFileScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+    if (galleryInputRef.current) galleryInputRef.current.value = '';
     if (!file) return;
 
     setScanningFile(true);
     try {
-      const fileScanner = new Html5Qrcode(fileReaderId);
-      const decoded = await fileScanner.scanFile(file, false);
-      fileScanner.clear();
-      const clean = decoded.trim();
+      let decodedText = await tryNativeBarcodeDetect(file);
+
+      if (!decodedText) {
+        const padded = await createPaddedImageFile(file);
+        if (padded) decodedText = await tryNativeBarcodeDetect(padded);
+
+        if (!decodedText) {
+          const fileScanner = new Html5Qrcode(fileReaderId, {
+            formatsToSupport: SUPPORTED_FORMATS,
+            experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+            verbose: false,
+          });
+          try {
+            decodedText = await fileScanner.scanFile(padded || file, false);
+          } catch {
+            if (padded) {
+              decodedText = await fileScanner.scanFile(file, false);
+            }
+          } finally {
+            try {
+              fileScanner.clear();
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+
+      const clean = (decodedText || '').trim();
       if (clean) {
         const matched = onScanRef.current(clean);
         playScanBeep(matched);
-        setLastFeedback({ ok: matched, code: clean });
+        setLastFeedback({
+          ok: matched,
+          code: clean,
+          msg: matched
+            ? `Added: ${clean}`
+            : `Scanned "${clean}" — kisi stock item se match nahi hua. Inventory mein yeh Barcode save karein.`,
+        });
         if (matched && !continuousRef.current) {
           onCloseRef.current();
         }
+      } else {
+        playScanBeep(false);
+        setLastFeedback({
+          ok: false,
+          code: '',
+          msg: 'Photo mein clear barcode/QR nahi mila. Seedhi roshni mein barcode ko close & sharp capture karein.',
+        });
       }
     } catch {
       playScanBeep(false);
-      setLastFeedback({ ok: false, code: 'Photo mein clear barcode/QR nahi mila' });
+      setLastFeedback({
+        ok: false,
+        code: '',
+        msg: 'Photo mein clear barcode/QR nahi mila. Seedhi roshni mein barcode ko close & sharp capture karein.',
+      });
     } finally {
       setScanningFile(false);
     }
@@ -217,7 +389,13 @@ export default function CameraBarcodeScannerModal({
     if (!clean) return;
     const matched = onScanRef.current(clean);
     playScanBeep(matched);
-    setLastFeedback({ ok: matched, code: clean });
+    setLastFeedback({
+      ok: matched,
+      code: clean,
+      msg: matched
+        ? `Added: ${clean}`
+        : `Code "${clean}" — kisi stock item se match nahi hua.`,
+    });
     if (matched) {
       setManualCode('');
       if (!continuousRef.current) onCloseRef.current();
@@ -229,13 +407,20 @@ export default function CameraBarcodeScannerModal({
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4" data-global-modal="true">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden font-sans">
-        {/* Hidden target for photo/file barcode scanning */}
-        <div id={fileReaderId} className="hidden" />
+        {/* Offscreen (not display:none) target for photo/file barcode scanning */}
+        <div id={fileReaderId} className="fixed -left-[9999px] top-0 w-px h-px overflow-hidden pointer-events-none" />
         <input
-          ref={fileInputRef}
+          ref={cameraInputRef}
           type="file"
           accept="image/*"
           capture="environment"
+          onChange={handleFileScan}
+          className="hidden"
+        />
+        <input
+          ref={galleryInputRef}
+          type="file"
+          accept="image/*"
           onChange={handleFileScan}
           className="hidden"
         />
@@ -260,7 +445,7 @@ export default function CameraBarcodeScannerModal({
           {availableCameras.length > 1 && (
             <select
               value={selectedCameraId}
-              onChange={(e) => setSelectedCameraId(e.target.value)}
+              onChange={(e) => handleCameraSwitch(e.target.value)}
               className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-800 outline-none focus:border-blue-600"
             >
               {availableCameras.map((cam, idx) => (
@@ -271,9 +456,12 @@ export default function CameraBarcodeScannerModal({
             </select>
           )}
 
-          {/* Camera viewport */}
-          <div className="relative bg-slate-950 rounded-xl overflow-hidden min-h-[210px] flex items-center justify-center border border-slate-800">
-            <div id={readerId} className="w-full" />
+          {/* Live Camera viewport */}
+          <div className="relative bg-slate-950 rounded-xl overflow-hidden min-h-[220px] flex items-center justify-center border border-slate-800">
+            <div
+              id={readerId}
+              className="w-full [&_video]:w-full [&_video]:h-auto [&_video]:max-h-[300px] [&_video]:object-cover"
+            />
             {!cameraActive && !cameraError && (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-sky-200 text-xs gap-2">
                 <Camera size={28} className="animate-pulse text-amber-300" />
@@ -284,55 +472,64 @@ export default function CameraBarcodeScannerModal({
               <div className="absolute inset-0 bg-slate-900/95 p-4 flex flex-col items-center justify-center text-center gap-3 text-slate-200">
                 <AlertCircle size={28} className="text-amber-400 shrink-0" />
                 <p className="text-xs font-medium leading-relaxed">{cameraError}</p>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setRetryCount((c) => c + 1)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-lg text-xs font-bold cursor-pointer"
-                  >
-                    <RefreshCw size={13} />
-                    <span>Retry Camera</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={scanningFile}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                  >
-                    <ImagePlus size={13} />
-                    <span>{scanningFile ? 'Scanning...' : 'Scan Photo'}</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    requestedCameraIdRef.current = '';
+                    setSessionNonce((n) => n + 1);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  <RefreshCw size={13} />
+                  <span>Retry Camera</span>
+                </button>
               </div>
             )}
           </div>
 
-          {/* Scan Photo shortcut always available */}
-          <div className="flex items-center gap-2">
+          {cameraActive && (
+            <p className="text-[11px] text-center text-slate-500 font-medium">
+              Barcode ko seedha &amp; 10–15 cm door rakhein (EAN-13, Code 128, UPC, QR supported)
+            </p>
+          )}
+
+          {/* Photo / Image scan buttons */}
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={scanningFile}
-              onClick={() => fileInputRef.current?.click()}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50"
+              onClick={() => cameraInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50"
             >
               <ImagePlus size={14} />
-              <span>{scanningFile ? 'Reading barcode...' : 'Capture / Upload Barcode Photo'}</span>
+              <span>{scanningFile ? 'Scanning...' : 'Take Photo'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={scanningFile}
+              onClick={() => galleryInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-50 hover:bg-blue-100 text-[#0f2942] border border-blue-200 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50"
+            >
+              <Upload size={14} />
+              <span>{scanningFile ? 'Scanning...' : 'Upload Image'}</span>
             </button>
           </div>
 
           {/* Last scan feedback */}
           {lastFeedback && (
             <div
-              className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2 ${
+              className={`px-3 py-2 rounded-lg text-xs font-bold flex items-start gap-2 ${
                 lastFeedback.ok
                   ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                   : 'bg-rose-50 text-rose-800 border border-rose-200'
               }`}
             >
-              {lastFeedback.ok ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
-              <span className="truncate">
-                {lastFeedback.ok ? `Added: ${lastFeedback.code}` : lastFeedback.code}
-              </span>
+              {lastFeedback.ok ? (
+                <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle size={15} className="shrink-0 mt-0.5" />
+              )}
+              <span className="leading-snug break-words">{lastFeedback.msg}</span>
             </div>
           )}
 
