@@ -4,10 +4,10 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { collection, addDoc, doc, updateDoc, increment, deleteDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { updateBalances, calculateLedgerBalances, calculateGodownStock, calculateProductStocks, syncLocalProductStocks, getAffectedProductIdsFromVoucher, cleanupOrphanedStockItemsAndGroups, findRateMatchedLedger, buildRateLedgerName } from '../lib/voucherUtils';
-import { Voucher, Ledger, Product, VoucherTemplate, Godown, CostCenter, CostCategory, UnitMaster } from '../types';
+import { Voucher, Ledger, Product, VoucherTemplate, Godown, CostCenter, CostCategory, UnitMaster, PriceList } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory, getCountryCurrency, getCountryTaxInfo } from '../constants';
-import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, Layers, ArrowLeft, Wrench, Upload, QrCode, ScanLine, ShieldCheck } from 'lucide-react';
+import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, Layers, ArrowLeft, Wrench, Upload, QrCode, ScanLine, ShieldCheck, Tag } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import { toPng } from 'html-to-image';
@@ -22,10 +22,26 @@ import EInvoiceEwayModal from '../components/EInvoiceEwayModal';
 import CameraBarcodeScannerModal from '../components/CameraBarcodeScannerModal';
 import AuditTrailPanel from '../components/AuditTrailPanel';
 import { recordVoucherAudit } from '../lib/auditLog';
-import { findProductByScan, getProductBarcode, playScanBeep } from '../lib/barcodeUtils';
+import {
+  findDuplicateSkuOrBarcode,
+  findProductByScan,
+  generateUniqueSku,
+  getAllProductBarcodes,
+  getProductBarcode,
+  matchesProductSearch,
+  playScanBeep,
+} from '../lib/barcodeUtils';
 import { useCompany } from '../contexts/CompanyContext';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { getNarrationSuggestions } from '../services/geminiService';
+import {
+  applyPriceListToVoucherItems,
+  getActivePriceListForVoucher,
+  getApplicablePriceLists,
+  isPriceListSupportedVoucherType,
+  isSalesSideVoucherType,
+  resolvePriceListItemRate,
+} from '../lib/priceListUtils';
 
 const DEFAULT_UNIT_OPTIONS = [
   { symbol: 'Pcs', formalName: 'Pieces', decimalPlaces: 0 },
@@ -96,6 +112,9 @@ export default function Vouchers() {
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
   const [costCategories, setCostCategories] = useState<CostCategory[]>([]);
   const [templates, setTemplates] = useState<VoucherTemplate[]>([]);
+  const [priceLists, setPriceLists] = useState<PriceList[]>([]);
+  const [priceListClearedByUser, setPriceListClearedByUser] = useState(false);
+  const activePriceListRef = useRef<PriceList | null>(null);
   const ledgerBalances = calculateLedgerBalances(ledgers, vouchers);
   const [error, setError] = useState<string | null>(null);
   const [isQuickLedgerModalOpen, setIsQuickLedgerModalOpen] = useState(false);
@@ -133,38 +152,100 @@ export default function Vouchers() {
   const [posSearchTerm, setPosSearchTerm] = useState('');
   const [invoiceScanInput, setInvoiceScanInput] = useState('');
   const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
+  const [scannerInitialUnmatchedCode, setScannerInitialUnmatchedCode] = useState<string | null>(null);
   const [auditModalVoucher, setAuditModalVoucher] = useState<Voucher | null>(null);
+  const [lastScannedFlash, setLastScannedFlash] = useState<{
+    productId: string;
+    name: string;
+    sku?: string;
+    barcode: string;
+    qty: number;
+    rate: number;
+    amount: number;
+    unit: string;
+    ts: number;
+  } | null>(null);
+  const [highlightedProductId, setHighlightedProductId] = useState<string | null>(null);
+  const highlightTimeoutRef = useRef<number | null>(null);
+  const formItemsRef = useRef<any[]>([]);
+  const invoiceScanInputRef = useRef<HTMLInputElement>(null);
+  const posSearchInputRef = useRef<HTMLInputElement>(null);
 
-  const handleBarcodeScan = (rawCode: string): boolean => {
-    const matched = findProductByScan(products, rawCode);
-    if (!matched) {
-      toast.error(`No stock item found for barcode: ${rawCode}`);
-      return false;
+  const refocusScanInput = () => {
+    window.setTimeout(() => {
+      if (formData.isPos && formData.type === 'Sales') {
+        posSearchInputRef.current?.focus();
+      } else if (formData.mode === 'Invoice') {
+        invoiceScanInputRef.current?.focus();
+      }
+    }, 30);
+  };
+
+  const triggerScannedFlash = (matched: Product, nextQty: number, rate: number) => {
+    const pid = matched.id || '';
+    setLastScannedFlash({
+      productId: pid,
+      name: matched.name,
+      sku: matched.sku || '',
+      barcode: matched.barcode || getProductBarcode(matched),
+      qty: nextQty,
+      rate,
+      amount: Number((nextQty * rate).toFixed(2)),
+      unit: matched.unit || 'Pcs',
+      ts: Date.now(),
+    });
+    setHighlightedProductId(pid || matched.name);
+    if (highlightTimeoutRef.current) {
+      window.clearTimeout(highlightTimeoutRef.current);
     }
+    highlightTimeoutRef.current = window.setTimeout(() => {
+      setHighlightedProductId(null);
+    }, 3800);
+    window.setTimeout(() => {
+      if (!pid) return;
+      const rowEl = document.querySelector(`[data-scanned-row="${pid}"]`) as HTMLElement | null;
+      rowEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 60);
+  };
 
+  const addMatchedProductToBill = (matched: Product) => {
     if (formData.isPos && formData.type === 'Sales') {
       handlePosAddProduct(matched);
       toast.success(`Added: ${matched.name}`);
-      return true;
+      return;
     }
 
     // Invoice mode (Sales, Purchase, Orders, Notes, etc.)
-    const isSalesSide = ['Sales', 'Credit Note', 'Sales Order', 'Delivery Note', 'Rejection In'].includes(formData.type as string);
-    const defaultRate = isSalesSide ? (Number(matched.salesPrice) || 0) : (Number(matched.purchasePrice) || 0);
+    const isSalesSide = isSalesSideVoucherType(formData.type as string);
+    const activePl = activePriceListRef.current;
     const itemGst = matched.gstRate !== undefined ? Number(matched.gstRate) : (Number(formData.gstRate) || defaultTaxRate);
     const matchedSp = findRateMatchedLedger(ledgers, ['Sales', 'Credit Note'].includes(formData.type as string), itemGst, activeCompany?.id);
 
-    let updatedQty = 1;
+    const existingItem = formItemsRef.current.find((i: any) => i.productId === matched.id);
+    const updatedQty = existingItem ? (Number(existingItem.quantity) || 0) + 1 : 1;
+    const initialResolved = resolvePriceListItemRate(activePl, matched, updatedQty, isSalesSide);
+    const effectiveRate = existingItem
+      ? (initialResolved.source === 'slab' ? initialResolved.rate : (Number(existingItem.rate) || initialResolved.rate))
+      : initialResolved.rate;
+    const effectiveDisc = existingItem
+      ? (initialResolved.source === 'slab' ? initialResolved.discount : (Number(existingItem.discount) || 0))
+      : initialResolved.discount;
+
     setFormData((prev: any) => {
       const currentItems = [...(prev.items || [])];
       const existingIndex = currentItems.findIndex((i: any) => i.productId === matched.id);
       if (existingIndex >= 0) {
         const existing = { ...currentItems[existingIndex] };
-        updatedQty = (Number(existing.quantity) || 0) + 1;
-        existing.quantity = updatedQty;
-        existing.actualQuantity = updatedQty;
-        existing.billedQuantity = updatedQty;
-        existing.amount = Number((updatedQty * (Number(existing.rate) || 0) * (1 - (Number(existing.discount) || 0) / 100)).toFixed(2));
+        const nextQty = (Number(existing.quantity) || 0) + 1;
+        const slabCheck = resolvePriceListItemRate(activePl, matched, nextQty, isSalesSide);
+        const nextRate = slabCheck.source === 'slab' ? slabCheck.rate : (Number(existing.rate) || slabCheck.rate);
+        const nextDisc = slabCheck.source === 'slab' ? slabCheck.discount : (Number(existing.discount) || 0);
+        existing.quantity = nextQty;
+        existing.actualQuantity = nextQty;
+        existing.billedQuantity = nextQty;
+        existing.rate = nextRate;
+        existing.discount = nextDisc;
+        existing.amount = Number((nextQty * nextRate * (1 - nextDisc / 100)).toFixed(2));
         currentItems[existingIndex] = existing;
       } else {
         const newRow = {
@@ -173,11 +254,11 @@ export default function Vouchers() {
           quantity: 1,
           actualQuantity: 1,
           billedQuantity: 1,
-          rate: defaultRate,
-          discount: 0,
+          rate: initialResolved.rate,
+          discount: initialResolved.discount,
           gstRate: itemGst,
           ...(matchedSp?.id ? { ledgerId: matchedSp.id } : {}),
-          amount: Number(defaultRate.toFixed(2)),
+          amount: Number((initialResolved.rate * (1 - initialResolved.discount / 100)).toFixed(2)),
         };
         const emptyIdx = currentItems.findIndex((i: any) => !i.productId);
         if (emptyIdx >= 0) {
@@ -189,59 +270,104 @@ export default function Vouchers() {
       return { ...prev, items: currentItems };
     });
 
-    toast.success(`Added: ${matched.name} (Qty: ${updatedQty})`);
+    triggerScannedFlash(matched, updatedQty, effectiveRate);
+    toast.success(`Added: ${matched.name} (Qty: ${updatedQty})${effectiveDisc > 0 ? ` · ${effectiveDisc}% off` : ''}`);
+    refocusScanInput();
+  };
+
+  const handleBarcodeScan = (rawCode: string, openLinkerIfUnmatched = false): boolean => {
+    const matched = findProductByScan(products, rawCode);
+    if (!matched) {
+      if (openLinkerIfUnmatched) {
+        setScannerInitialUnmatchedCode(rawCode);
+        setIsCameraScannerOpen(true);
+      } else {
+        toast.error(`Product Not Found for barcode: ${rawCode}`);
+      }
+      return false;
+    }
+    addMatchedProductToBill(matched);
     return true;
   };
 
+  const handleBarcodeScanRef = useRef(handleBarcodeScan);
+  useEffect(() => {
+    handleBarcodeScanRef.current = handleBarcodeScan;
+  });
+
   const handlePosAddProduct = (product: Product) => {
-    const currentItems = [...(formData.items || [])];
-    const existingIndex = currentItems.findIndex((i: any) => i.productId === product.id);
-    
-    if (existingIndex >= 0) {
-      const item = { ...currentItems[existingIndex] };
-      const newQty = (item.quantity !== undefined ? item.quantity : 0) + 1;
-      item.quantity = newQty;
-      item.actualQuantity = newQty;
-      item.billedQuantity = newQty;
-      item.amount = Number((newQty * (item.rate || 0) * (1 - (item.discount || 0) / 100)).toFixed(2));
-      currentItems[existingIndex] = item;
-    } else {
-      const newQty = 1;
-      const rate = product.salesPrice || 0;
-      const itemGst = product.gstRate !== undefined ? Number(product.gstRate) : (Number(formData.gstRate) || defaultTaxRate);
-      const matchedSp = findRateMatchedLedger(ledgers, true, itemGst, activeCompany?.id);
-      currentItems.push({
-        productId: product.id,
-        productName: product.name,
-        quantity: newQty,
-        actualQuantity: newQty,
-        billedQuantity: newQty,
-        rate,
-        discount: 0,
-        gstRate: itemGst,
-        ...(matchedSp?.id ? { ledgerId: matchedSp.id } : {}),
-        amount: Number((newQty * rate).toFixed(2))
-      });
-    }
-    
-    const filteredItems = currentItems.filter((i: any) => i.productId !== '');
-    setFormData((prev: any) => ({
-      ...prev,
-      items: filteredItems.length > 0 ? filteredItems : [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }]
-    }));
+    const activePl = activePriceListRef.current;
+    const itemGst = product.gstRate !== undefined ? Number(product.gstRate) : (Number(formData.gstRate) || defaultTaxRate);
+    const matchedSp = findRateMatchedLedger(ledgers, true, itemGst, activeCompany?.id);
+
+    const existingItem = formItemsRef.current.find((i: any) => i.productId === product.id);
+    const nextQty = existingItem ? (Number(existingItem.quantity) || 0) + 1 : 1;
+    const resolved = resolvePriceListItemRate(activePl, product, nextQty, true);
+    const effectiveRate = existingItem
+      ? (resolved.source === 'slab' ? resolved.rate : (Number(existingItem.rate) || resolved.rate))
+      : resolved.rate;
+
+    setFormData((prev: any) => {
+      const currentItems = [...(prev.items || [])];
+      const existingIndex = currentItems.findIndex((i: any) => i.productId === product.id);
+
+      if (existingIndex >= 0) {
+        const item = { ...currentItems[existingIndex] };
+        const newQty = (item.quantity !== undefined ? Number(item.quantity) : 0) + 1;
+        const slabCheck = resolvePriceListItemRate(activePl, product, newQty, true);
+        const nextRate = slabCheck.source === 'slab' ? slabCheck.rate : (Number(item.rate) || slabCheck.rate);
+        const nextDisc = slabCheck.source === 'slab' ? slabCheck.discount : (Number(item.discount) || 0);
+        item.quantity = newQty;
+        item.actualQuantity = newQty;
+        item.billedQuantity = newQty;
+        item.rate = nextRate;
+        item.discount = nextDisc;
+        item.amount = Number((newQty * nextRate * (1 - nextDisc / 100)).toFixed(2));
+        currentItems[existingIndex] = item;
+      } else {
+        currentItems.push({
+          productId: product.id,
+          productName: product.name,
+          quantity: 1,
+          actualQuantity: 1,
+          billedQuantity: 1,
+          rate: resolved.rate,
+          discount: resolved.discount,
+          gstRate: itemGst,
+          ...(matchedSp?.id ? { ledgerId: matchedSp.id } : {}),
+          amount: Number((resolved.rate * (1 - resolved.discount / 100)).toFixed(2))
+        });
+      }
+
+      const filteredItems = currentItems.filter((i: any) => i.productId !== '');
+      return {
+        ...prev,
+        items: filteredItems.length > 0 ? filteredItems : [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }]
+      };
+    });
+
+    triggerScannedFlash(product, nextQty, effectiveRate);
   };
 
   const handlePosAdjustQuantity = (index: number, delta: number) => {
     const currentItems = [...(formData.items || [])];
     const item = { ...currentItems[index] };
     if (!item.productId) return;
-    
+
     const newQty = Math.max(1, (item.quantity !== undefined ? item.quantity : 0) + delta);
+    const product = products.find(p => p.id === item.productId);
+    const slabCheck = product
+      ? resolvePriceListItemRate(activePriceListRef.current, product, newQty, true)
+      : null;
+    const nextRate = slabCheck && slabCheck.source === 'slab' ? slabCheck.rate : (Number(item.rate) || 0);
+    const nextDisc = slabCheck && slabCheck.source === 'slab' ? slabCheck.discount : (Number(item.discount) || 0);
     item.quantity = newQty;
     item.actualQuantity = newQty;
     item.billedQuantity = newQty;
-    item.amount = Number((newQty * (item.rate || 0) * (1 - (item.discount || 0) / 100)).toFixed(2));
-    
+    item.rate = nextRate;
+    item.discount = nextDisc;
+    item.amount = Number((newQty * nextRate * (1 - nextDisc / 100)).toFixed(2));
+
     currentItems[index] = item;
     setFormData((prev: any) => ({ ...prev, items: currentItems }));
   };
@@ -391,6 +517,8 @@ export default function Vouchers() {
     cgst: 0,
     sgst: 0,
     igst: 0,
+    priceListId: '',
+    priceLevel: '',
     totalAmount: 0,
     narration: '',
     items: [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }],
@@ -491,8 +619,11 @@ export default function Vouchers() {
       totalAmount: 0,
       narration: '',
       items: defaultItems,
-      isInterState: false
+      isInterState: false,
+      priceListId: '',
+      priceLevel: ''
     } as any);
+    setPriceListClearedByUser(false);
     setIsEditing(false);
     setEditingId(null);
     setViewMode('entry');
@@ -1291,6 +1422,15 @@ export default function Vouchers() {
       }
     );
 
+    const unsubscribePL = dataService.onSnapshotCollection<PriceList>(
+      'priceLists',
+      conditions,
+      (fetchedPL) => {
+        setPriceLists(fetchedPL || []);
+      },
+      () => {}
+    );
+
     return () => {
       unsubscribeV();
       unsubscribeL();
@@ -1301,8 +1441,84 @@ export default function Vouchers() {
       unsubscribeT();
       unsubscribeU();
       unsubscribeSG();
+      unsubscribePL();
     };
   }, [activeCompany?.id]);
+
+  const applicablePriceLists = useMemo(
+    () => getApplicablePriceLists(priceLists, formData.type as string),
+    [priceLists, formData.type]
+  );
+
+  const selectedPartyLedger = useMemo(
+    () => ledgers.find((l) => l.id === formData.ledgerId) || null,
+    [ledgers, formData.ledgerId]
+  );
+
+  const activePriceList = useMemo(
+    () =>
+      getActivePriceListForVoucher(
+        priceLists,
+        formData.priceListId || null,
+        selectedPartyLedger,
+        formData.type as string,
+        priceListClearedByUser
+      ),
+    [priceLists, formData.priceListId, selectedPartyLedger, formData.type, priceListClearedByUser]
+  );
+
+  useEffect(() => {
+    activePriceListRef.current = activePriceList;
+  }, [activePriceList]);
+
+  const handleSelectPriceList = (nextId: string) => {
+    const isSalesSide = isSalesSideVoucherType(formData.type as string);
+    const useSeparate = Boolean(formData.useSeparateQtyColumns || activeCompany?.useSeparateQtyColumns) && formData.type !== 'Physical Stock';
+    if (!nextId) {
+      setPriceListClearedByUser(true);
+      setFormData((prev) => ({
+        ...prev,
+        priceListId: '',
+        priceLevel: '',
+        items: applyPriceListToVoucherItems(prev.items || [], null, products, isSalesSide, useSeparate),
+      }));
+      return;
+    }
+    const chosen = applicablePriceLists.find((pl) => pl.id === nextId) || null;
+    setPriceListClearedByUser(false);
+    setFormData((prev) => ({
+      ...prev,
+      priceListId: chosen?.id || '',
+      priceLevel: chosen?.name || '',
+      items: applyPriceListToVoucherItems(prev.items || [], chosen, products, isSalesSide, useSeparate),
+    }));
+  };
+
+  const handlePartyLedgerChange = (nextLedgerId: string) => {
+    const party = ledgers.find((l) => l.id === nextLedgerId) || null;
+    const isSupported = isPriceListSupportedVoucherType(formData.type as string) && formData.mode === 'Invoice';
+    if (!isSupported) {
+      setFormData((prev) => ({ ...prev, ledgerId: nextLedgerId }));
+      return;
+    }
+    const isSalesSide = isSalesSideVoucherType(formData.type as string);
+    const useSeparate = Boolean(formData.useSeparateQtyColumns || activeCompany?.useSeparateQtyColumns) && formData.type !== 'Physical Stock';
+    const partyPl = getActivePriceListForVoucher(priceLists, null, party, formData.type as string, false);
+    const hasCustomPriceLevel = Boolean(party?.priceListId || party?.priceLevel);
+    setPriceListClearedByUser(false);
+    setFormData((prev) => {
+      const hasPricedRows = (prev.items || []).some((it) => Boolean(it.productId));
+      return {
+        ...prev,
+        ledgerId: nextLedgerId,
+        priceListId: hasCustomPriceLevel ? (partyPl?.id || '') : (prev.priceListId || ''),
+        priceLevel: hasCustomPriceLevel ? (partyPl?.name || '') : (prev.priceLevel || ''),
+        ...(hasCustomPriceLevel && hasPricedRows
+          ? { items: applyPriceListToVoucherItems(prev.items || [], partyPl, products, isSalesSide, useSeparate) }
+          : {}),
+      };
+    });
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1450,6 +1666,9 @@ export default function Vouchers() {
 
       // Entry Mode Shortcuts
       const activeElement = document.activeElement;
+      if ((activeElement as HTMLElement)?.hasAttribute?.('data-scan-input') || (e.target as HTMLElement)?.hasAttribute?.('data-scan-input')) {
+        return;
+      }
       const isFormInput = activeElement && 
         (activeElement.tagName === 'INPUT' || activeElement.tagName === 'SELECT' || activeElement.tagName === 'TEXTAREA' || activeElement.tagName === 'BUTTON') &&
         !activeElement.classList.contains('search-input');
@@ -1720,6 +1939,69 @@ export default function Vouchers() {
       window.removeEventListener('keydown', handleKeyDown, { capture: true });
     };
   }, [activeCompany?.id, isDeleteModalOpen, isQuickLedgerModalOpen, isQuickProductModalOpen, isCreatingUnitInline, isCreatingStockGroupInline, showPrintPreview, filteredVouchers, selectedIndex, formData, navigate, handleDelete, handleEdit, setPrintingVoucher, setShowPrintPreview, setQuickLedgerTarget, setIsQuickLedgerModalOpen, setIsEditing, setEditingId, setFormData, setSelectedIndex, confirmDelete, vouchers, isEditing, editingId, viewMode, isOtherVouchersOpen, selectedOtherIdx, filteredOtherList, otherVoucherSearch, returnToPath]);
+
+  // Keep latest items snapshot synced for instant scan feedback
+  useEffect(() => {
+    formItemsRef.current = formData.items || [];
+    const hasFilled = (formData.items || []).some((i: any) => Boolean(i.productId));
+    if (viewMode !== 'entry' || !hasFilled) {
+      setLastScannedFlash(null);
+      setHighlightedProductId(null);
+    }
+  }, [viewMode, formData.items]);
+
+  // Global Hardware Barcode-Wedge Listener (mall USB / Bluetooth scanner gun works anywhere on billing screen)
+  useEffect(() => {
+    if (viewMode !== 'entry' || (!formData.isPos && formData.mode !== 'Invoice')) return;
+
+    let buffer = '';
+    let lastKeyAt = 0;
+
+    const handleHardwareWedge = (e: KeyboardEvent) => {
+      if (isCameraScannerOpen || isQuickProductModalOpen || isQuickLedgerModalOpen || isDeleteModalOpen || showPrintPreview) return;
+      if (document.querySelector('[data-global-modal="true"]') || document.querySelector('[data-easy-picker-dropdown="true"]')) return;
+
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable) return;
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+      const now = Date.now();
+      if (now - lastKeyAt > 90) {
+        buffer = '';
+      }
+
+      if (e.key === 'Enter') {
+        if (buffer.trim().length >= 4 && now - lastKeyAt <= 120) {
+          e.preventDefault();
+          e.stopPropagation();
+          const scanned = buffer.trim();
+          buffer = '';
+          lastKeyAt = 0;
+          const ok = handleBarcodeScanRef.current(scanned, true);
+          playScanBeep(ok);
+        } else {
+          buffer = '';
+        }
+        return;
+      }
+
+      if (e.key.length === 1) {
+        buffer += e.key;
+        lastKeyAt = now;
+      }
+    };
+
+    window.addEventListener('keydown', handleHardwareWedge, { capture: true });
+    return () => {
+      window.removeEventListener('keydown', handleHardwareWedge, { capture: true });
+    };
+  }, [viewMode, formData.isPos, formData.mode, isCameraScannerOpen, isQuickProductModalOpen, isQuickLedgerModalOpen, isDeleteModalOpen, showPrintPreview]);
 
   useEffect(() => {
     if (filteredVouchers.length > 0 && selectedIndex >= filteredVouchers.length) {
@@ -2392,8 +2674,9 @@ export default function Vouchers() {
         const newItems = [...(formData.items || [])];
         const currentItem = newItems[quickProductTargetIndex] || { quantity: 1, rate: 0, amount: 0 };
         const qty = currentItem.quantity !== undefined && currentItem.quantity > 0 ? Number(currentItem.quantity) : 1;
-        const rate = (formData.type === 'Sales' || formData.type === 'Credit Note') ? (createdProd.salesPrice || 0) : (createdProd.purchasePrice || 0);
-        const disc = currentItem.discount !== undefined ? Number(currentItem.discount) : 0;
+        const resolved = resolvePriceListItemRate(activePriceListRef.current, createdProd, qty, isSalesSideVoucherType(formData.type as string));
+        const rate = resolved.rate;
+        const disc = resolved.discount || (currentItem.discount !== undefined ? Number(currentItem.discount) : 0);
         newItems[quickProductTargetIndex] = {
           ...currentItem,
           productId: resolvedId,
@@ -2603,7 +2886,9 @@ export default function Vouchers() {
       const product = products.find(p => p.id === value);
       if (product) {
         item.productName = product.name;
-        item.rate = (formData.type === 'Sales' || formData.type === 'Credit Note') ? product.salesPrice : product.purchasePrice;
+        const qtyForPrice = item.quantity !== undefined ? (Number(item.quantity) || 1) : 1;
+        const resolved = resolvePriceListItemRate(activePriceList, product, qtyForPrice, isSalesSideVoucherType(formData.type as string));
+        item.rate = resolved.rate;
         item.gstRate = product.gstRate !== undefined ? Number(product.gstRate) : (Number(formData.gstRate) || defaultTaxRate);
         if (isSpRateType && formData.mode === 'Invoice') {
           const matchedSp = findRateMatchedLedger(ledgers, isSalesSideType, Number(item.gstRate) || 0, activeCompany?.id);
@@ -2620,7 +2905,7 @@ export default function Vouchers() {
           item.amount = Number((physQty * (item.rate || 0)).toFixed(2));
         } else {
           const qty = item.quantity !== undefined ? Number(item.quantity) : 1;
-          const disc = item.discount !== undefined ? Number(item.discount) : 0;
+          const disc = resolved.source !== 'standard' ? resolved.discount : (item.discount !== undefined ? Number(item.discount) : 0);
           item.quantity = qty;
           item.actualQuantity = qty;
           item.billedQuantity = qty;
@@ -2674,7 +2959,21 @@ export default function Vouchers() {
       }
       
       const calcQty = ((formData.useSeparateQtyColumns || activeCompany?.useSeparateQtyColumns) && formData.type !== 'Physical Stock') ? billQty : (item.quantity || 0);
-      item.amount = Number((calcQty * rate * (1 - disc / 100)).toFixed(2));
+      let effectiveRate = rate;
+      let effectiveDisc = disc;
+      if ((field === 'quantity' || field === 'billedQuantity' || field === 'actualQuantity') && item.productId && activePriceList) {
+        const prod = products.find(p => p.id === item.productId);
+        if (prod) {
+          const slabCheck = resolvePriceListItemRate(activePriceList, prod, calcQty, isSalesSideVoucherType(formData.type as string));
+          if (slabCheck.source === 'slab') {
+            effectiveRate = slabCheck.rate;
+            effectiveDisc = slabCheck.discount;
+            item.rate = slabCheck.rate;
+            item.discount = slabCheck.discount;
+          }
+        }
+      }
+      item.amount = Number((calcQty * effectiveRate * (1 - effectiveDisc / 100)).toFixed(2));
     }
     
     newItems[index] = item;
@@ -2776,6 +3075,7 @@ export default function Vouchers() {
       const dataUrl = await toPng(element, {
         quality: 0.98,
         pixelRatio: 2.5,
+        skipFonts: true,
         backgroundColor: '#ffffff'
       });
 
@@ -3091,11 +3391,13 @@ export default function Vouchers() {
       .map((p) => {
         const rate = isBuy ? (p.purchasePrice || 0) : (p.salesPrice || 0);
         const liveQty = (p.id && liveProductStocks[p.id] !== undefined) ? liveProductStocks[p.id] : (p.stockQuantity || 0);
+        const allBarcodes = getAllProductBarcodes(p);
         return {
           value: p.id!,
           label: p.name,
-          subLabel: `Stock: ${liveQty} ${p.unit || 'PCS'}${p.hsnCode ? ` · HSN ${p.hsnCode}` : ''}`,
-          meta: formatCurrency(rate)
+          subLabel: `Stock: ${liveQty} ${p.unit || 'PCS'}${p.sku ? ` · SKU: ${p.sku}` : ''}${p.hsnCode ? ` · HSN ${p.hsnCode}` : ''}`,
+          meta: formatCurrency(rate),
+          keywords: [p.sku, p.barcode, getProductBarcode(p), p.hsnCode, ...allBarcodes].filter(Boolean).join(' ')
         };
       });
   }, [products, liveProductStocks, formData.type, currencySymbol]);
@@ -3181,12 +3483,12 @@ export default function Vouchers() {
                 )}
               </div>
 
-              {activeCompany?.enablePosInvoice && formData.type === 'Sales' && (
+              {formData.type === 'Sales' && (
                 <div className="flex items-center bg-[#0b1f33] p-0.5 rounded-md border border-white/15 gap-0.5 select-none">
                   <button
                     type="button"
                     onClick={() => setFormData(prev => ({ ...prev, isPos: false }))}
-                    className={`px-2.5 py-1 font-semibold text-[11px] transition-all rounded whitespace-nowrap ${!formData.isPos ? 'bg-amber-400 text-[#0f2942]' : 'text-slate-300 hover:text-white'}`}
+                    className={`px-2.5 py-1 font-semibold text-[11px] transition-all rounded whitespace-nowrap cursor-pointer ${!formData.isPos ? 'bg-amber-400 text-[#0f2942]' : 'text-slate-300 hover:text-white'}`}
                   >
                     Standard Bill
                   </button>
@@ -3204,9 +3506,9 @@ export default function Vouchers() {
                         items: prev.items && prev.items.length > 1 || (prev.items?.[0]?.productId) ? prev.items : [{ productId: '', productName: '', quantity: 1, rate: 0, amount: 0 }]
                       }));
                     }}
-                    className={`px-2.5 py-1 font-semibold text-[11px] transition-all rounded whitespace-nowrap flex items-center gap-1 ${formData.isPos ? 'bg-amber-400 text-[#0f2942]' : 'text-slate-300 hover:text-white'}`}
+                    className={`px-2.5 py-1 font-semibold text-[11px] transition-all rounded whitespace-nowrap flex items-center gap-1 cursor-pointer ${formData.isPos ? 'bg-amber-400 text-[#0f2942]' : 'text-slate-300 hover:text-white'}`}
                   >
-                    <Zap size={12} /> POS Mode
+                    <Zap size={12} /> POS Invoice
                   </button>
                 </div>
               )}
@@ -3496,26 +3798,47 @@ export default function Vouchers() {
                       <div className="flex-1 relative">
                         <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                         <input
+                          ref={posSearchInputRef}
                           type="text"
+                          data-scan-input="true"
                           placeholder="Scan Barcode / Search by Name, SKU or HSN (Enter to Add)..."
                           value={posSearchTerm}
                           onChange={(e) => setPosSearchTerm(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault();
+                              e.stopPropagation();
                               const q = posSearchTerm.trim();
                               if (!q) return;
-                              const ok = handleBarcodeScan(q);
-                              playScanBeep(ok);
-                              if (ok) setPosSearchTerm('');
+                              const ok = handleBarcodeScan(q, false);
+                              if (ok) {
+                                playScanBeep(true);
+                                setPosSearchTerm('');
+                                refocusScanInput();
+                                return;
+                              }
+                              const partialMatches = products.filter((p) => matchesProductSearch(p, q));
+                              if (partialMatches.length === 1) {
+                                addMatchedProductToBill(partialMatches[0]);
+                                playScanBeep(true);
+                                setPosSearchTerm('');
+                                refocusScanInput();
+                              } else {
+                                playScanBeep(false);
+                                setScannerInitialUnmatchedCode(q);
+                                setIsCameraScannerOpen(true);
+                              }
                             }
                           }}
-                          className="w-full bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 pl-9 pr-4 py-2 text-xs font-bold font-mono outline-none rounded-lg transition-all shadow-xs"
+                          className="search-input w-full bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 pl-9 pr-4 py-2 text-xs font-bold font-mono outline-none rounded-lg transition-all shadow-xs"
                         />
                       </div>
                       <button
                         type="button"
-                        onClick={() => setIsCameraScannerOpen(true)}
+                        onClick={() => {
+                          setScannerInitialUnmatchedCode(null);
+                          setIsCameraScannerOpen(true);
+                        }}
                         className="p-2 bg-emerald-600 text-white hover:bg-emerald-500 rounded-lg transition-all text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
                         title="Scan Barcode / QR using Camera"
                       >
@@ -3537,16 +3860,7 @@ export default function Vouchers() {
                     <div className="px-3 py-2 bg-slate-100 border-b border-gray-200 max-h-36 overflow-y-auto select-none no-print">
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
                         {products
-                          .filter(p => {
-                            if (!posSearchTerm.trim()) return true;
-                            const q = posSearchTerm.toLowerCase();
-                            return (
-                              p.name.toLowerCase().includes(q) ||
-                              p.hsnCode?.toLowerCase().includes(q) ||
-                              p.barcode?.toLowerCase().includes(q) ||
-                              getProductBarcode(p).toLowerCase().includes(q)
-                            );
-                          })
+                          .filter(p => matchesProductSearch(p, posSearchTerm))
                           .slice(0, 12)
                           .map(product => {
                             const cartCount = (formData.items || []).find(i => i.productId === product.id)?.quantity || 0;
@@ -3563,7 +3877,12 @@ export default function Vouchers() {
                                     </span>
                                   )}
                                   <span className="text-[10px] font-bold text-slate-800 line-clamp-1 group-hover:text-[#0f2942] leading-tight uppercase font-mono">{product.name}</span>
-                                  <span className="text-[9px] text-[#0f2942] font-black font-mono mt-0.5">{formatCurrency(product.salesPrice || 0)}</span>
+                                  <span className="text-[9px] text-[#0f2942] font-black font-mono mt-0.5 flex items-center gap-1">
+                                    <span>{formatCurrency(resolvePriceListItemRate(activePriceList, product, 1, true).rate)}</span>
+                                    {resolvePriceListItemRate(activePriceList, product, 1, true).source !== 'standard' && (
+                                      <span className="text-[7.5px] px-1 rounded bg-emerald-100 text-emerald-800 font-bold">PL</span>
+                                    )}
+                                  </span>
                                 </button>
                               );
                             })}
@@ -3572,6 +3891,43 @@ export default function Vouchers() {
                           )}
                         </div>
                       </div>
+
+                      {/* Mall Last-Scanned Item Banner */}
+                      {lastScannedFlash && (
+                        <div className="px-3 py-2 bg-emerald-950 text-white border-b border-emerald-700 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 rounded-lg bg-emerald-500 text-emerald-950 flex items-center justify-center shrink-0">
+                              <CheckCircle2 size={16} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[9px] uppercase tracking-wider font-black text-emerald-300">Just Scanned</span>
+                                {lastScannedFlash.sku && (
+                                  <span className="text-[10px] font-mono text-amber-200">SKU: {lastScannedFlash.sku}</span>
+                                )}
+                                <span className="text-[10px] font-mono text-emerald-200/80">{lastScannedFlash.barcode}</span>
+                              </div>
+                              <p className="text-xs font-extrabold text-white truncate">{lastScannedFlash.name}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3 shrink-0">
+                            <div className="text-right font-mono">
+                              <p className="text-[10px] text-emerald-200">
+                                {lastScannedFlash.qty} {lastScannedFlash.unit} × {formatCurrency(lastScannedFlash.rate)}
+                              </p>
+                              <p className="text-xs font-black text-amber-300">{formatCurrency(lastScannedFlash.amount)}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setLastScannedFlash(null)}
+                              className="p-1 text-emerald-300 hover:text-white rounded cursor-pointer"
+                              aria-label="Dismiss scanned ticker"
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Active Cart/Invoice Table Container */}
                       <div className="flex-1 overflow-y-auto">
@@ -3591,16 +3947,36 @@ export default function Vouchers() {
                             {(formData.items || []).map((item: any, index: number) => {
                               const isPlaceholder = !item.productId;
                               const product = products.find(p => p.id === item.productId);
+                              const isJustScanned = Boolean(item.productId && highlightedProductId === item.productId);
                               return (
-                                <tr key={index} className={`even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors ${isPlaceholder ? 'opacity-40' : ''}`}>
+                                <tr
+                                  key={index}
+                                  data-scanned-row={item.productId || ''}
+                                  className={`transition-colors ${
+                                    isJustScanned
+                                      ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-400'
+                                      : 'even:bg-slate-50/70 hover:bg-blue-50/60'
+                                  } ${isPlaceholder ? 'opacity-40' : ''}`}
+                                >
                                   <td className="py-1.5 px-3 font-semibold text-slate-400 text-center">{index + 1}</td>
                                   <td className="py-1.5 px-2 font-bold text-slate-800">
                                     {isPlaceholder ? (
                                       <span className="text-slate-400 italic font-medium">Select a product or tap above...</span>
                                     ) : (
                                       <div className="flex flex-col">
-                                        <span>{item.productName || product?.name}</span>
-                                        <span className="text-[9px] text-slate-400 font-normal">{product?.hsnCode ? `HSN: ${product.hsnCode}` : ''}</span>
+                                        <div className="flex items-center gap-1.5">
+                                          <span>{item.productName || product?.name}</span>
+                                          {isJustScanned && (
+                                            <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-black uppercase tracking-wider">
+                                              Scanned
+                                            </span>
+                                          )}
+                                        </div>
+                                        <span className="text-[9px] text-slate-400 font-normal">
+                                          {product?.sku ? `SKU: ${product.sku} · ` : ''}
+                                          {product ? `Code: ${product.barcode || getProductBarcode(product)}` : ''}
+                                          {product?.hsnCode ? ` · HSN: ${product.hsnCode}` : ''}
+                                        </span>
                                       </div>
                                     )}
                                   </td>
@@ -3718,7 +4094,7 @@ export default function Vouchers() {
                           <select
                             required
                             value={formData.ledgerId || ''}
-                            onChange={(e) => setFormData(prev => ({ ...prev, ledgerId: e.target.value }))}
+                            onChange={(e) => handlePartyLedgerChange(e.target.value)}
                             className="w-full bg-slate-800 text-white font-bold text-xs p-2.5 rounded-lg border border-slate-700 outline-none focus:border-amber-400 focus:bg-slate-700 cursor-pointer"
                           >
                           <option value="">Select Customer / walk-in ledger</option>
@@ -3729,6 +4105,24 @@ export default function Vouchers() {
                               <option key={l.id} value={l.id}>{l.name} ({l.group})</option>
                             ))}
                         </select>
+                        {applicablePriceLists.length > 0 && (
+                          <div className="pt-1.5 flex items-center gap-2">
+                            <Tag size={11} className="text-amber-300 shrink-0" />
+                            <select
+                              value={activePriceList?.id || ''}
+                              onChange={(e) => handleSelectPriceList(e.target.value)}
+                              className="flex-1 bg-slate-800 text-amber-200 font-bold text-[10.5px] px-2 py-1 rounded border border-slate-700 outline-none focus:border-amber-400 cursor-pointer"
+                              title="Price Level for this POS bill"
+                            >
+                              <option value="">Standard Rate</option>
+                              {applicablePriceLists.map((pl) => (
+                                <option key={pl.id} value={pl.id}>
+                                  {pl.name}{pl.isDefault ? ' (Default)' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
@@ -3967,9 +4361,9 @@ export default function Vouchers() {
                       <button
                         type="button"
                         onClick={() => setFormData(prev => ({ ...prev, isPos: false }))}
-                        className="px-3 bg-slate-800 hover:bg-slate-700 outline-none font-bold text-[10px] uppercase rounded-md text-slate-300 transition-colors shrink-0"
+                        className="px-3 bg-slate-800 hover:bg-slate-700 outline-none font-bold text-[10px] uppercase rounded-md text-slate-300 transition-colors shrink-0 cursor-pointer"
                       >
-                        Standard Mode
+                        Standard Bill
                       </button>
                       <button
                         type="submit"
@@ -4026,7 +4420,7 @@ export default function Vouchers() {
                           <div className="flex-1 min-w-0">
                             <EasyPicker
                               value={formData.ledgerId || ''}
-                              onChange={(val) => setFormData({ ...formData, ledgerId: val })}
+                              onChange={(val) => handlePartyLedgerChange(val)}
                               options={partyPickerOptions}
                               placeholder={voucherGuide.partyPlaceholder}
                               tallyField="ledgerId"
@@ -4091,7 +4485,7 @@ export default function Vouchers() {
                                 <button
                                   key={chip.id}
                                   type="button"
-                                  onClick={() => setFormData({ ...formData, ledgerId: chip.id! })}
+                                  onClick={() => handlePartyLedgerChange(chip.id!)}
                                   className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-all border whitespace-nowrap cursor-pointer ${
                                     isSelected
                                       ? 'bg-[#0f2942] text-white border-[#0f2942]'
@@ -4225,6 +4619,42 @@ export default function Vouchers() {
                         </div>
                       )}
                     </div>
+
+                    {/* Price Level Selector (Invoice Mode, Sales/Purchase Side) */}
+                    {formData.mode === 'Invoice' && isPriceListSupportedVoucherType(formData.type as string) && (applicablePriceLists.length > 0 || activePriceList) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200/80">
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0f2942]">
+                            <Tag size={12} className="text-blue-600" />
+                            Price Level:
+                          </span>
+                          <select
+                            value={activePriceList?.id || ''}
+                            onChange={(e) => handleSelectPriceList(e.target.value)}
+                            className="bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 rounded-lg px-2.5 py-1 text-xs font-bold text-slate-800 outline-none cursor-pointer"
+                          >
+                            <option value="">Standard Item Rate</option>
+                            {applicablePriceLists.map((pl) => (
+                              <option key={pl.id} value={pl.id}>
+                                {pl.name}{pl.isDefault ? ' (Default)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                          {activePriceList && (
+                            <span className="text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-md">
+                              Auto-pricing active
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => navigate('/price-lists')}
+                          className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
+                        >
+                          Manage Price Lists →
+                        </button>
+                      </div>
+                    )}
 
                     {/* Optional Order / Delivery Note Linking (Hidden unless Orders or Extra Fields enabled) */}
                     {formData.mode === 'Invoice' && (['Sales Order', 'Purchase Order'].includes(formData.type as string) || showExtraColumns || !!formData.referenceOrderNo) && (
@@ -4566,30 +4996,65 @@ export default function Vouchers() {
                       <span>Scan-to-Bill</span>
                     </div>
                     <input
+                      ref={invoiceScanInputRef}
                       type="text"
+                      data-scan-input="true"
                       value={invoiceScanInput}
                       onChange={(e) => setInvoiceScanInput(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
                           e.preventDefault();
+                          e.stopPropagation();
                           const q = invoiceScanInput.trim();
                           if (!q) return;
-                          const ok = handleBarcodeScan(q);
-                          playScanBeep(ok);
-                          if (ok) setInvoiceScanInput('');
+                          if (handleBarcodeScan(q, false)) {
+                            playScanBeep(true);
+                            setInvoiceScanInput('');
+                            refocusScanInput();
+                            return;
+                          }
+                          const partialMatches = products.filter((p) => matchesProductSearch(p, q));
+                          if (partialMatches.length === 1) {
+                            addMatchedProductToBill(partialMatches[0]);
+                            playScanBeep(true);
+                            setInvoiceScanInput('');
+                            refocusScanInput();
+                          } else {
+                            playScanBeep(false);
+                            setScannerInitialUnmatchedCode(q);
+                            setIsCameraScannerOpen(true);
+                          }
                         }
                       }}
-                      placeholder="USB scan barcode or type SKU / exact name + Enter..."
-                      className="flex-1 min-w-[200px] px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs font-mono font-bold outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
+                      placeholder="Scan barcode anywhere, or type SKU / Name + Enter..."
+                      className="search-input flex-1 min-w-[200px] px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-xs font-mono font-bold outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
                     />
                     <button
                       type="button"
                       onClick={() => {
                         const q = invoiceScanInput.trim();
-                        if (!q) return;
-                        const ok = handleBarcodeScan(q);
-                        playScanBeep(ok);
-                        if (ok) setInvoiceScanInput('');
+                        if (!q) {
+                          setScannerInitialUnmatchedCode(null);
+                          setIsCameraScannerOpen(true);
+                          return;
+                        }
+                        if (handleBarcodeScan(q, false)) {
+                          playScanBeep(true);
+                          setInvoiceScanInput('');
+                          refocusScanInput();
+                          return;
+                        }
+                        const partialMatches = products.filter((p) => matchesProductSearch(p, q));
+                        if (partialMatches.length === 1) {
+                          addMatchedProductToBill(partialMatches[0]);
+                          playScanBeep(true);
+                          setInvoiceScanInput('');
+                          refocusScanInput();
+                        } else {
+                          playScanBeep(false);
+                          setScannerInitialUnmatchedCode(q);
+                          setIsCameraScannerOpen(true);
+                        }
                       }}
                       className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-extrabold cursor-pointer shrink-0"
                     >
@@ -4597,12 +5062,52 @@ export default function Vouchers() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setIsCameraScannerOpen(true)}
+                      onClick={() => {
+                        setScannerInitialUnmatchedCode(null);
+                        setIsCameraScannerOpen(true);
+                      }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold cursor-pointer shrink-0 shadow-xs"
                     >
                       <ScanLine size={13} />
                       <span>Camera Scan</span>
                     </button>
+                  </div>
+                )}
+
+                {/* Mall Last-Scanned Item Banner in Standard Invoice */}
+                {formData.mode === 'Invoice' && lastScannedFlash && (
+                  <div className="mt-2.5 px-3.5 py-2 bg-emerald-950 text-white border border-emerald-700 rounded-xl flex items-center justify-between gap-3 shadow-xs">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-emerald-500 text-emerald-950 flex items-center justify-center shrink-0">
+                        <CheckCircle2 size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] uppercase tracking-wider font-black text-emerald-300">Just Scanned</span>
+                          {lastScannedFlash.sku && (
+                            <span className="text-[11px] font-mono text-amber-200">SKU: {lastScannedFlash.sku}</span>
+                          )}
+                          <span className="text-[11px] font-mono text-emerald-200/80">{lastScannedFlash.barcode}</span>
+                        </div>
+                        <p className="text-xs font-extrabold text-white truncate">{lastScannedFlash.name}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right font-mono">
+                        <p className="text-[10px] text-emerald-200">
+                          Qty {lastScannedFlash.qty} {lastScannedFlash.unit} × {formatCurrency(lastScannedFlash.rate)}
+                        </p>
+                        <p className="text-xs font-black text-amber-300">{formatCurrency(lastScannedFlash.amount)}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLastScannedFlash(null)}
+                        className="p-1 text-emerald-300 hover:text-white rounded cursor-pointer"
+                        aria-label="Dismiss scanned ticker"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -4669,7 +5174,15 @@ export default function Vouchers() {
                     </thead>
                     <tbody className="divide-y divide-slate-200">
                       {(formData.items || []).map((item, index) => (
-                        <tr key={index} className="even:bg-slate-50/50 hover:bg-blue-50/30 group transition-colors">
+                        <tr
+                          key={index}
+                          data-scanned-row={item.productId || ''}
+                          className={`group transition-colors ${
+                            item.productId && highlightedProductId === item.productId
+                              ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-400'
+                              : 'even:bg-slate-50/50 hover:bg-blue-50/30'
+                          }`}
+                        >
                           {formData.mode === 'Double Entry' && (
                             <td className="py-2 px-2.5 border-r border-slate-200">
                              <select
@@ -6074,6 +6587,23 @@ export default function Vouchers() {
                     >
                       <ShieldCheck size={12} /> History
                     </button>
+                    {['Payment', 'Contra'].includes(filteredVouchers[selectedIndex].type) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate('/cheque-printing', {
+                            state: {
+                              voucherId: filteredVouchers[selectedIndex].id,
+                              voucherData: filteredVouchers[selectedIndex],
+                            },
+                          })
+                        }
+                        className="flex items-center gap-1.5 px-3 py-1 bg-sky-600 text-white hover:bg-sky-500 rounded-lg text-xs font-bold transition-all shadow-sm cursor-pointer whitespace-nowrap"
+                        title="Print on SBI / HDFC / ICICI / Axis Cheque Leaf"
+                      >
+                        <Printer size={12} /> Print Cheque
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         setPrintingVoucher(filteredVouchers[selectedIndex]);
@@ -6536,6 +7066,24 @@ export default function Vouchers() {
                     <span>e-Invoice / EWB</span>
                   </button>
                 )}
+                {['Payment', 'Contra'].includes(printingVoucher.type) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPrintPreview(false);
+                      navigate('/cheque-printing', {
+                        state: {
+                          voucherId: printingVoucher.id,
+                          voucherData: printingVoucher,
+                        },
+                      });
+                    }}
+                    className="bg-sky-600 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold hover:bg-sky-500 flex items-center space-x-1.5 shadow-sm cursor-pointer"
+                  >
+                    <Printer size={14} />
+                    <span>Print Cheque</span>
+                  </button>
+                )}
                 <button
                   onClick={handleDownloadPDF}
                   className="bg-emerald-600 text-white px-4 py-1.5 rounded-lg text-xs font-bold hover:bg-emerald-700 flex items-center space-x-1.5 shadow-sm cursor-pointer"
@@ -6908,8 +7456,63 @@ export default function Vouchers() {
           />
           <CameraBarcodeScannerModal
             isOpen={isCameraScannerOpen}
-            onClose={() => setIsCameraScannerOpen(false)}
-            onScan={handleBarcodeScan}
+            onClose={() => {
+              setIsCameraScannerOpen(false);
+              setScannerInitialUnmatchedCode(null);
+            }}
+            onScan={(code) => handleBarcodeScan(code, false)}
+            products={products}
+            currencySymbol={currencySymbol}
+            initialUnmatchedCode={scannerInitialUnmatchedCode}
+            onLinkBarcode={async (product, barcode) => {
+              if (!product.id) return;
+              try {
+                const useLocalStore = isDemoMode() || isElectronEnvironment();
+                if (useLocalStore) {
+                  await dataService.updateDocument('products', product.id, { barcode });
+                } else {
+                  await updateDoc(doc(db, 'products', product.id), { barcode });
+                }
+                const updatedProd = { ...product, barcode };
+                setProducts((prev) => prev.map((p) => (p.id === product.id ? updatedProd : p)));
+                addMatchedProductToBill(updatedProd);
+              } catch (err: any) {
+                toast.error('Could not save barcode link: ' + (err?.message || 'Permission / network error'));
+                throw err;
+              }
+            }}
+            onCreateProductWithBarcode={async (input) => {
+              if (!activeCompany?.id) return;
+              const dup = findDuplicateSkuOrBarcode(products, { barcode: input.barcode });
+              if (dup) {
+                toast.error(dup.message);
+                throw new Error(dup.message);
+              }
+              const uid = auth.currentUser?.uid || authService.getUser()?.uid || 'user';
+              const newProdPayload = {
+                name: input.name,
+                sku: generateUniqueSku(products, input.name),
+                barcode: input.barcode,
+                barcodeType: 'Code 128' as const,
+                additionalBarcodes: [],
+                stockGroup: 'Primary',
+                hsnCode: '',
+                unit: input.unit || 'Pcs',
+                openingStock: 0,
+                stockQuantity: 0,
+                purchasePrice: Number(input.purchasePrice) || 0,
+                salesPrice: Number(input.salesPrice) || 0,
+                gstRate: Number(input.gstRate) || 0,
+                decimalPlaces: 0,
+                companyId: activeCompany.id,
+                createdBy: uid,
+                createdAt: new Date().toISOString(),
+              };
+              const res = await dataService.addDocument('products', newProdPayload);
+              const createdProd: Product = { ...newProdPayload, id: res.id };
+              setProducts((prev) => (prev.some((p) => p.id === res.id) ? prev : [...prev, createdProd]));
+              addMatchedProductToBill(createdProd);
+            }}
             title={formData.isPos ? 'POS Barcode / QR Scanner' : `Scan Item into ${formData.type}`}
           />
           {auditModalVoucher && (

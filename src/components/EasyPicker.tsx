@@ -8,6 +8,7 @@ export interface EasyPickerOption {
   subLabel?: string;
   meta?: string;
   group?: string;
+  keywords?: string;
 }
 
 interface EasyPickerProps {
@@ -66,7 +67,8 @@ export default function EasyPicker({
         o.label.toLowerCase().includes(q) ||
         (o.subLabel && o.subLabel.toLowerCase().includes(q)) ||
         (o.group && o.group.toLowerCase().includes(q)) ||
-        (o.meta && o.meta.toLowerCase().includes(q))
+        (o.meta && o.meta.toLowerCase().includes(q)) ||
+        (o.keywords && o.keywords.toLowerCase().includes(q))
     );
   }, [options, search]);
 

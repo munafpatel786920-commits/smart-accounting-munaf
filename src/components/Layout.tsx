@@ -41,7 +41,9 @@ import {
   Sun,
   Moon,
   Compass,
-  PlayCircle
+  PlayCircle,
+  Tag,
+  Printer
 } from 'lucide-react';
 import { useCompany } from '../contexts/CompanyContext';
 import { User } from '../types';
@@ -216,6 +218,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         { path: '/ledgers', label: t('ledgers', 'Ledgers'), icon: BookOpen },
         { path: '/groups', label: 'Account Groups', icon: FolderTree },
         { path: '/inventory', label: t('stock_items', 'Stock Items'), icon: Package },
+        { path: '/price-lists', label: 'Price Lists', icon: Tag },
         { path: '/godowns', label: 'Godowns', icon: Warehouse },
         ...(activeCompany?.enableCostCenters !== false
           ? [{ path: '/cost-centers', label: t('cost_centers', 'Cost Centres'), icon: Briefcase }]
@@ -234,6 +237,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         { path: '/reports?type=PL', label: t('profit_and_loss', 'Profit & Loss'), icon: BarChart3 },
         { path: '/reports?type=GST', label: 'GST Reports', icon: Receipt },
         { path: '/reports?type=BRS', label: 'Banking (BRS)', icon: Landmark },
+        { path: '/cheque-printing', label: 'Cheque Printing', icon: Printer },
         ...(activeCompany?.enablePayroll
           ? [{ path: '/payroll', label: 'Payroll', icon: Briefcase }]
           : []),

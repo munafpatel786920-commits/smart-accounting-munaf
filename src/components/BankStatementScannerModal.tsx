@@ -487,7 +487,12 @@ export default function BankStatementScannerModal({
     if (!trimmed) return;
     setSavingBank(true);
     try {
-      const currentUser = isDemoMode() || isElectronEnvironment() ? authService.getUser() : auth.currentUser;
+      const isOffline = isDemoMode() || isElectronEnvironment();
+      const currentUser = isOffline ? authService.getUser() : auth.currentUser;
+      if (!isOffline && !currentUser?.uid) {
+        toast.error('Please sign in to create a bank ledger');
+        return;
+      }
       const payload = {
         name: trimmed,
         group: 'Bank Accounts',
@@ -495,7 +500,7 @@ export default function BankStatementScannerModal({
         balanceType: 'Dr',
         currentBalance: 0,
         companyId,
-        createdBy: currentUser?.uid || 'system',
+        createdBy: currentUser?.uid || 'local-user',
         createdAt: new Date().toISOString()
       };
       const created = isDemoMode() || isElectronEnvironment()

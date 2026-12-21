@@ -309,10 +309,15 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
     const toastId = toast.loading(`Cleaning up and re-registering ${targetEmail}...`);
     try {
       // Step 1: Call backend to purge any existing Auth account with this email
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) {
+        throw new Error('Authentication session expired. Please sign in again.');
+      }
       const response = await fetch('/api/admin/delete-user', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`
         },
         body: JSON.stringify({ email: targetEmail })
       });
@@ -440,10 +445,15 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
       // 3. Delete the user from Firebase Authentication gracefully (could be restricted by Cloud API permissions)
       let authRegistryCleared = true;
       try {
+        const idToken = await auth.currentUser?.getIdToken();
+        if (!idToken) {
+          throw new Error('Authentication session expired. Please sign in again.');
+        }
         const response = await fetch('/api/admin/delete-user', {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${idToken}`
           },
           body: JSON.stringify({ uid: userId, email: userEmail })
         });

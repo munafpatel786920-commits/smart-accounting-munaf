@@ -6,14 +6,8 @@ const ElectronSqliteEngine = require('./sqliteEngine.cjs');
 let mainWindow = null;
 let dbEngine = null;
 
-// Local offline session state
-let currentAuthUser = {
-  uid: 'offline_admin_user',
-  email: 'offline@smartaccounting.local',
-  displayName: 'Offline Admin',
-  role: 'admin',
-  isLocalUser: true
-};
+// Local offline session state (require login on every app launch)
+let currentAuthUser = null;
 
 function createWindow() {
   const userDataPath = app.getPath('userData');

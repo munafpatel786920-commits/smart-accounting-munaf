@@ -482,7 +482,36 @@ kbd {
     .no-print,
     .no-print *,
     body[data-print-target="voucher"] #report-print-area .no-print,
-    body[data-print-target="voucher"] #report-print-area .no-print * {
+    body[data-print-target="voucher"] #report-print-area .no-print *,
+    body[data-print-target="cheque"] #report-print-area .no-print,
+    body[data-print-target="cheque"] #report-print-area .no-print * {
+      display: none !important;
+      visibility: hidden !important;
+    }
+
+    /* Dedicated Cheque Printing 1:1 physical mm isolation */
+    body[data-print-target="cheque"] #cheque-print-area,
+    body[data-print-target="cheque"] #cheque-print-area * {
+      visibility: visible !important;
+    }
+
+    body[data-print-target="cheque"] #cheque-print-area {
+      display: block !important;
+      position: fixed !important;
+      left: 0 !important;
+      top: 0 !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      border: none !important;
+      transform: none !important;
+      z-index: 99999 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    body[data-print-target="cheque"] .cheque-screen-only {
       display: none !important;
       visibility: hidden !important;
     }

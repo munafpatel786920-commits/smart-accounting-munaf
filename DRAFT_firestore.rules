@@ -1,0 +1,724 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // 1. GLOBAL DEFAULT-DENY CATCH-ALL (Zero-Trust Baseline)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // 2. PRIMITIVE & SCHEMA HELPERS
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || data[key] == null || data[key] is number;
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] == null || data[key] is bool;
+    }
+
+    function isOptList(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    function isOptTimestampOrIso(data, key) {
+      return !(key in data) || data[key] == null ||
+             data[key] is timestamp ||
+             (data[key] is string && data[key].size() <= 40);
+    }
+
+    function isOptMap(data, key) {
+      return !(key in data) || data[key] == null || data[key] is map;
+    }
+
+    // =========================================================================
+    // 3. SERVER-SIDE IDENTITY & RBAC HELPERS (Never trust client role/companyId)
+    // =========================================================================
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function userData() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isNotSuspended() {
+      return hasUserDoc() &&
+             userData().get('suspended', false) != true &&
+             userData().get('accessRevoked', false) != true;
+    }
+
+    function isSuperAdmin() {
+      return isEmailVerified() && (
+        ('email' in request.auth.token && request.auth.token.email == 'patelmunaf90@gmail.com') ||
+        (isNotSuspended() && userData().get('role', '') == 'super_admin')
+      );
+    }
+
+    function isActiveUser() {
+      return isSuperAdmin() || (isEmailVerified() && isNotSuspended());
+    }
+
+    function isGlobalAdminAccount() {
+      return isSuperAdmin() || (isActiveUser() && userData().get('role', '') == 'admin');
+    }
+
+    function companyPath(cid) {
+      return /databases/$(database)/documents/companies/$(cid);
+    }
+
+    function memberPath(cid, uid) {
+      return /databases/$(database)/documents/companies/$(cid)/members/$(uid);
+    }
+
+    function companyExists(cid) {
+      return isValidId(cid) && exists(companyPath(cid));
+    }
+
+    function isCompanyCreator(cid) {
+      return companyExists(cid) &&
+             get(companyPath(cid)).data.get('createdBy', '') == request.auth.uid;
+    }
+
+    function memberData(cid) {
+      return get(memberPath(cid, request.auth.uid)).data;
+    }
+
+    function hasActiveCompanyMembership(cid) {
+      return companyExists(cid) &&
+             exists(memberPath(cid, request.auth.uid)) &&
+             memberData(cid).get('active', false) == true;
+    }
+
+    function isCompanyAdmin(cid) {
+      return isSuperAdmin() || (
+        isActiveUser() && (
+          isCompanyCreator(cid) ||
+          (hasActiveCompanyMembership(cid) && memberData(cid).get('role', '') in ['company_admin', 'admin'])
+        )
+      );
+    }
+
+    function isCompanyStaffOrAdmin(cid) {
+      return isSuperAdmin() || (
+        isActiveUser() && (
+          isCompanyCreator(cid) ||
+          (hasActiveCompanyMembership(cid) && memberData(cid).get('role', '') in ['company_admin', 'admin', 'staff'])
+        )
+      );
+    }
+
+    // =========================================================================
+    // 4. VALIDATION BLUEPRINTS (Anti-Update-Gap & Type/Size Enforcement)
+    // =========================================================================
+    function hasCompanyScopedBase(data) {
+      return data.keys().hasAll(['companyId', 'createdBy']) &&
+             isValidId(data.companyId) &&
+             isNonEmptyStr(data.createdBy, 128) &&
+             isOptTimestampOrIso(data, 'createdAt') &&
+             isOptTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidUserCreate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'role']) &&
+             data.keys().hasOnly([
+               'uid', 'email', 'displayName', 'role', 'suspended',
+               'accessRevoked', 'activationKey', 'activatedAt', 'createdAt', 'updatedAt'
+             ]) &&
+             data.uid == userId &&
+             isValidId(data.uid) &&
+             isNonEmptyStr(data.email, 254) &&
+             isOptStr(data, 'displayName', 120) &&
+             data.role in ['super_admin', 'admin', 'staff'] &&
+             isOptBool(data, 'suspended') &&
+             isOptBool(data, 'accessRevoked') &&
+             isOptStr(data, 'activationKey', 64) &&
+             isOptTimestampOrIso(data, 'activatedAt') &&
+             isOptTimestampOrIso(data, 'createdAt') &&
+             isOptTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidUserUpdate(data, userId) {
+      return isValidUserCreate(data, userId);
+    }
+
+    function isValidActivationKey(data) {
+      return data.keys().hasAll(['activationKey', 'email', 'displayName', 'role', 'status', 'createdAt']) &&
+             data.keys().hasOnly([
+               'id', 'activationKey', 'email', 'displayName', 'role',
+               'status', 'createdBy', 'createdAt', 'activatedAt', 'activatedUid'
+             ]) &&
+             isNonEmptyStr(data.activationKey, 64) &&
+             isNonEmptyStr(data.email, 254) &&
+             isNonEmptyStr(data.displayName, 120) &&
+             data.role in ['admin', 'staff'] &&
+             data.status in ['pending', 'activated', 'revoked'] &&
+             isOptStr(data, 'id', 128) &&
+             isOptStr(data, 'createdBy', 128) &&
+             isOptTimestampOrIso(data, 'createdAt') &&
+             isOptTimestampOrIso(data, 'activatedAt') &&
+             isOptStr(data, 'activatedUid', 128);
+    }
+
+    function isValidCompany(data) {
+      return data.keys().hasAll(['name', 'createdBy']) &&
+             isNonEmptyStr(data.name, 200) &&
+             isNonEmptyStr(data.createdBy, 128) &&
+             isOptStr(data, 'address', 500) &&
+             isOptStr(data, 'phone', 40) &&
+             isOptStr(data, 'email', 254) &&
+             isOptStr(data, 'gstNumber', 40) &&
+             isOptStr(data, 'country', 80) &&
+             isOptStr(data, 'state', 80) &&
+             isOptStr(data, 'financialYear', 20) &&
+             isOptStr(data, 'currencySymbol', 10) &&
+             isOptStr(data, 'currencyCode', 10) &&
+             isOptStr(data, 'logoUrl', 700000) &&
+             isOptList(data, 'memberIds', 25) &&
+             isOptTimestampOrIso(data, 'createdAt') &&
+             isOptTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidCompanyMember(data, memberUid) {
+      return data.keys().hasAll(['uid', 'role', 'active']) &&
+             data.keys().hasOnly(['uid', 'email', 'role', 'active', 'addedBy', 'createdAt', 'updatedAt']) &&
+             data.uid == memberUid &&
+             isValidId(data.uid) &&
+             data.role in ['company_admin', 'admin', 'staff'] &&
+             data.active is bool &&
+             isOptStr(data, 'email', 254) &&
+             isOptStr(data, 'addedBy', 128) &&
+             isOptTimestampOrIso(data, 'createdAt') &&
+             isOptTimestampOrIso(data, 'updatedAt');
+    }
+
+    function isValidLedger(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['name', 'group']) &&
+             isNonEmptyStr(data.name, 200) &&
+             isNonEmptyStr(data.group, 120) &&
+             isOptNum(data, 'openingBalance') &&
+             isOptNum(data, 'currentBalance') &&
+             isOptStr(data, 'gstNumber', 40) &&
+             isOptStr(data, 'panNumber', 20) &&
+             isOptStr(data, 'phone', 40) &&
+             isOptStr(data, 'address', 500) &&
+             isOptStr(data, 'priceListId', 128) &&
+             isOptStr(data, 'priceLevel', 120);
+    }
+
+    function isValidSimpleMaster(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['name']) &&
+             isNonEmptyStr(data.name, 160);
+    }
+
+    function isValidUnit(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['symbol']) &&
+             isNonEmptyStr(data.symbol, 30) &&
+             isOptStr(data, 'formalName', 100) &&
+             isOptStr(data, 'uqc', 30) &&
+             isOptNum(data, 'decimalPlaces');
+    }
+
+    function isValidProduct(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['name']) &&
+             isNonEmptyStr(data.name, 200) &&
+             isOptStr(data, 'alias', 120) &&
+             isOptStr(data, 'sku', 80) &&
+             isOptStr(data, 'barcode', 128) &&
+             (!( 'barcodeType' in data) || data.barcodeType == null ||
+               data.barcodeType in ['EAN-13', 'EAN-8', 'UPC-A', 'Code 128', 'Code 39']) &&
+             (!( 'additionalBarcodes' in data) || data.additionalBarcodes == null || (
+               data.additionalBarcodes is list &&
+               data.additionalBarcodes.size() <= 20 &&
+               (data.additionalBarcodes.size() == 0 ||
+                 (data.additionalBarcodes[0] is string && data.additionalBarcodes[0].size() <= 128))
+             )) &&
+             isOptStr(data, 'hsnCode', 30) &&
+             isOptStr(data, 'unit', 40) &&
+             isOptStr(data, 'group', 120) &&
+             isOptStr(data, 'stockGroup', 120) &&
+             isOptNum(data, 'openingStock') &&
+             isOptNum(data, 'stockQuantity') &&
+             isOptNum(data, 'purchasePrice') &&
+             isOptNum(data, 'salesPrice') &&
+             isOptNum(data, 'gstRate') &&
+             isOptNum(data, 'decimalPlaces') &&
+             isOptNum(data, 'minStockLevel') &&
+             isOptBool(data, 'enableBom') &&
+             isOptList(data, 'bom', 100) &&
+             isOptList(data, 'openingBatches', 200);
+    }
+
+    function isValidVoucher(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['type', 'date']) &&
+             isNonEmptyStr(data.type, 40) &&
+             isNonEmptyStr(data.date, 30) &&
+             isOptStr(data, 'voucherNumber', 80) &&
+             isOptStr(data, 'mode', 40) &&
+             isOptStr(data, 'ledgerId', 128) &&
+             isOptStr(data, 'narration', 2000) &&
+             isOptStr(data, 'status', 30) &&
+             isOptNum(data, 'amount') &&
+             isOptNum(data, 'totalAmount') &&
+             isOptNum(data, 'gstRate') &&
+             isOptNum(data, 'cgst') &&
+             isOptNum(data, 'sgst') &&
+             isOptNum(data, 'igst') &&
+             isOptList(data, 'items', 300) &&
+             isOptList(data, 'additionalCharges', 50) &&
+             isOptStr(data, 'priceListId', 128) &&
+             isOptStr(data, 'priceLevel', 120);
+    }
+
+    function isValidVoucherTemplate(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['name', 'type']) &&
+             isNonEmptyStr(data.name, 160) &&
+             isNonEmptyStr(data.type, 40) &&
+             isOptList(data, 'items', 300);
+    }
+
+    function isValidBudget(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['name', 'periodFrom', 'periodTo']) &&
+             isNonEmptyStr(data.name, 160) &&
+             isNonEmptyStr(data.periodFrom, 30) &&
+             isNonEmptyStr(data.periodTo, 30) &&
+             isOptList(data, 'groupAllocations', 200) &&
+             isOptList(data, 'ledgerAllocations', 200) &&
+             isOptList(data, 'costCenterAllocations', 200);
+    }
+
+    function isValidScenario(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['name', 'includeActuals']) &&
+             isNonEmptyStr(data.name, 160) &&
+             data.includeActuals is bool &&
+             isOptList(data, 'includeVoucherTypes', 40) &&
+             isOptList(data, 'excludeVoucherTypes', 40);
+    }
+
+    function isValidPriceList(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['name', 'type', 'items']) &&
+             isNonEmptyStr(data.name, 160) &&
+             data.type in ['Sales', 'Purchase'] &&
+             isOptStr(data, 'description', 500) &&
+             isOptStr(data, 'applicableFrom', 30) &&
+             isOptBool(data, 'isDefault') &&
+             isOptBool(data, 'isActive') &&
+             data.items is list &&
+             data.items.size() <= 500;
+    }
+
+    function isValidEmployee(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['name', 'employeeId', 'basicPay']) &&
+             isNonEmptyStr(data.name, 160) &&
+             isNonEmptyStr(data.employeeId, 64) &&
+             data.basicPay is number &&
+             isOptStr(data, 'designation', 120) &&
+             isOptStr(data, 'department', 120) &&
+             isOptStr(data, 'dateOfJoining', 30) &&
+             isOptStr(data, 'bankName', 120) &&
+             isOptStr(data, 'bankAccount', 64) &&
+             isOptStr(data, 'pfNumber', 64);
+    }
+
+    function isValidPayHead(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['name', 'type']) &&
+             isNonEmptyStr(data.name, 120) &&
+             data.type in ['earning', 'deduction'] &&
+             (!('calculationType' in data) || data.calculationType == null ||
+               data.calculationType in ['flat', 'percentage']) &&
+             isOptNum(data, 'defaultValue');
+    }
+
+    function isValidPayRun(data) {
+      return hasCompanyScopedBase(data) &&
+             data.keys().hasAll(['month', 'records']) &&
+             isNonEmptyStr(data.month, 20) &&
+             data.records is list &&
+             data.records.size() <= 500 &&
+             isOptStr(data, 'notes', 1000);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['companyId', 'entityType', 'entityId', 'action', 'userId', 'timestamp']) &&
+             data.keys().hasOnly([
+               'companyId', 'entityType', 'entityId', 'voucherNumber', 'voucherType',
+               'action', 'userId', 'userName', 'userEmail', 'timestamp',
+               'summary', 'changes', 'oldSnapshot', 'newSnapshot'
+             ]) &&
+             isValidId(data.companyId) &&
+             isNonEmptyStr(data.entityType, 40) &&
+             isNonEmptyStr(data.entityId, 128) &&
+             data.action in ['CREATE', 'EDIT', 'UPDATE', 'DELETE', 'CANCEL', 'RESTORE'] &&
+             data.userId == request.auth.uid &&
+             isNonEmptyStr(data.timestamp, 40) &&
+             isOptStr(data, 'voucherNumber', 80) &&
+             isOptStr(data, 'voucherType', 40) &&
+             isOptStr(data, 'userName', 120) &&
+             isOptStr(data, 'userEmail', 254) &&
+             isOptStr(data, 'summary', 1000) &&
+             isOptList(data, 'changes', 150) &&
+             isOptMap(data, 'oldSnapshot') &&
+             isOptMap(data, 'newSnapshot');
+    }
+
+    // Check company ownership immutability + createdBy immutability on updates
+    function isImmutableCompanyRecord() {
+      return incoming().companyId == existing().companyId &&
+             incoming().createdBy == existing().createdBy;
+    }
+
+    // =========================================================================
+    // 5. USERS COLLECTION (Strict PII Isolation & Anti-Escalation)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        isSuperAdmin() ||
+        (isEmailVerified() && request.auth.uid == userId)
+      );
+
+      allow list: if isSuperAdmin() || (
+        isEmailVerified() &&
+        'email' in request.auth.token &&
+        existing().get('email', '') == request.auth.token.email
+      );
+
+      // Only Super Admin (or trusted server Admin SDK) may provision user records & roles
+      allow create: if isValidId(userId) &&
+                       isValidUserCreate(incoming(), userId) &&
+                       isSuperAdmin();
+
+      // Super Admin can edit user profile/role/suspension.
+      // Regular user can ONLY edit their own displayName (never role/suspended/uid/email).
+      allow update: if isValidId(userId) &&
+                       isValidUserUpdate(incoming(), userId) && (
+                         isSuperAdmin() || (
+                           isActiveUser() &&
+                           request.auth.uid == userId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isValidId(userId) && isSuperAdmin();
+    }
+
+    // =========================================================================
+    // 6. ACTIVATION KEYS (Super Admin / Trusted Backend Only)
+    // =========================================================================
+    match /activation_keys/{keyId} {
+      allow get: if isValidId(keyId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(keyId) && isValidActivationKey(incoming()) && isSuperAdmin();
+      allow update: if isValidId(keyId) && isValidActivationKey(incoming()) && isSuperAdmin();
+      allow delete: if isValidId(keyId) && isSuperAdmin();
+    }
+
+    // =========================================================================
+    // 7. COMPANIES & AUTHORITATIVE MEMBERSHIP SUBCOLLECTION
+    // =========================================================================
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && isCompanyStaffOrAdmin(companyId);
+
+      // Clients MUST query with where('createdBy', '==', uid) or where('memberIds', 'array-contains', uid)
+      allow list: if isSuperAdmin() || (
+        isActiveUser() && (
+          existing().get('createdBy', '') == request.auth.uid ||
+          ('memberIds' in existing() && existing().memberIds is list && request.auth.uid in existing().memberIds)
+        )
+      );
+
+      allow create: if isValidId(companyId) &&
+                       isValidCompany(incoming()) &&
+                       isGlobalAdminAccount() &&
+                       incoming().createdBy == request.auth.uid;
+
+      allow update: if isValidId(companyId) &&
+                       isValidCompany(incoming()) &&
+                       isCompanyAdmin(companyId) &&
+                       incoming().createdBy == existing().createdBy;
+
+      allow delete: if isValidId(companyId) && isCompanyAdmin(companyId);
+
+      // Authoritative per-company roles (replaces client trust completely)
+      match /members/{memberUid} {
+        allow get: if isValidId(companyId) && isValidId(memberUid) && (
+          isCompanyAdmin(companyId) ||
+          (isActiveUser() && request.auth.uid == memberUid)
+        );
+        allow list: if isCompanyAdmin(companyId);
+        allow create: if isValidId(companyId) && isValidId(memberUid) &&
+                         isValidCompanyMember(incoming(), memberUid) &&
+                         isCompanyAdmin(companyId);
+        allow update: if isValidId(companyId) && isValidId(memberUid) &&
+                         isValidCompanyMember(incoming(), memberUid) &&
+                         isCompanyAdmin(companyId) &&
+                         incoming().uid == existing().uid;
+        allow delete: if isValidId(companyId) && isValidId(memberUid) && isCompanyAdmin(companyId);
+      }
+    }
+
+    // =========================================================================
+    // 8. OPERATIONAL ACCOUNTING COLLECTIONS
+    //    Read/Create/Update: Staff & Company Admin & Super Admin (same company)
+    //    Delete: Company Admin & Super Admin ONLY
+    // =========================================================================
+    match /ledgers/{ledgerId} {
+      allow get: if isValidId(ledgerId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(ledgerId) && isValidLedger(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(ledgerId) && isValidLedger(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyStaffOrAdmin(existing().companyId);
+      allow delete: if isValidId(ledgerId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /groups/{groupId} {
+      allow get: if isValidId(groupId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(groupId) && isValidSimpleMaster(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(groupId) && isValidSimpleMaster(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyStaffOrAdmin(existing().companyId);
+      allow delete: if isValidId(groupId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /stockGroups/{stockGroupId} {
+      allow get: if isValidId(stockGroupId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(stockGroupId) && isValidSimpleMaster(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(stockGroupId) && isValidSimpleMaster(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyStaffOrAdmin(existing().companyId);
+      allow delete: if isValidId(stockGroupId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /units/{unitId} {
+      allow get: if isValidId(unitId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(unitId) && isValidUnit(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(unitId) && isValidUnit(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyStaffOrAdmin(existing().companyId);
+      allow delete: if isValidId(unitId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /godowns/{godownId} {
+      allow get: if isValidId(godownId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(godownId) && isValidSimpleMaster(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(godownId) && isValidSimpleMaster(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyStaffOrAdmin(existing().companyId);
+      allow delete: if isValidId(godownId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /costCategories/{categoryId} {
+      allow get: if isValidId(categoryId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(categoryId) && isValidSimpleMaster(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(categoryId) && isValidSimpleMaster(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyStaffOrAdmin(existing().companyId);
+      allow delete: if isValidId(categoryId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /costCenters/{costCenterId} {
+      allow get: if isValidId(costCenterId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(costCenterId) && isValidSimpleMaster(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(costCenterId) && isValidSimpleMaster(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyStaffOrAdmin(existing().companyId);
+      allow delete: if isValidId(costCenterId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(productId) && isValidProduct(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(productId) && isValidProduct(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyStaffOrAdmin(existing().companyId);
+      allow delete: if isValidId(productId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /vouchers/{voucherId} {
+      allow get: if isValidId(voucherId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(voucherId) && isValidVoucher(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(voucherId) && isValidVoucher(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyStaffOrAdmin(existing().companyId);
+      allow delete: if isValidId(voucherId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /voucher_templates/{templateId} {
+      allow get: if isValidId(templateId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(templateId) && isValidVoucherTemplate(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(templateId) && isValidVoucherTemplate(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyStaffOrAdmin(existing().companyId);
+      allow delete: if isValidId(templateId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /budgets/{budgetId} {
+      allow get: if isValidId(budgetId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(budgetId) && isValidBudget(incoming()) &&
+                       isCompanyAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(budgetId) && isValidBudget(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyAdmin(existing().companyId);
+      allow delete: if isValidId(budgetId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /scenarios/{scenarioId} {
+      allow get: if isValidId(scenarioId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(scenarioId) && isValidScenario(incoming()) &&
+                       isCompanyAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(scenarioId) && isValidScenario(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyAdmin(existing().companyId);
+      allow delete: if isValidId(scenarioId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /priceLists/{priceListId} {
+      allow get: if isValidId(priceListId) && isCompanyStaffOrAdmin(existing().companyId);
+      allow list: if isCompanyStaffOrAdmin(existing().companyId);
+      allow create: if isValidId(priceListId) && isValidPriceList(incoming()) &&
+                       isCompanyAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(priceListId) && isValidPriceList(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyAdmin(existing().companyId);
+      allow delete: if isValidId(priceListId) && isCompanyAdmin(existing().companyId);
+    }
+
+    // =========================================================================
+    // 9. PAYROLL COLLECTIONS (Sensitive HR / Salary / Bank PII — Admin Only)
+    // =========================================================================
+    match /employees/{employeeId} {
+      allow get: if isValidId(employeeId) && isCompanyAdmin(existing().companyId);
+      allow list: if isCompanyAdmin(existing().companyId);
+      allow create: if isValidId(employeeId) && isValidEmployee(incoming()) &&
+                       isCompanyAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(employeeId) && isValidEmployee(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyAdmin(existing().companyId);
+      allow delete: if isValidId(employeeId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /payheads/{payheadId} {
+      allow get: if isValidId(payheadId) && isCompanyAdmin(existing().companyId);
+      allow list: if isCompanyAdmin(existing().companyId);
+      allow create: if isValidId(payheadId) && isValidPayHead(incoming()) &&
+                       isCompanyAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(payheadId) && isValidPayHead(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyAdmin(existing().companyId);
+      allow delete: if isValidId(payheadId) && isCompanyAdmin(existing().companyId);
+    }
+
+    match /payruns/{payrunId} {
+      allow get: if isValidId(payrunId) && isCompanyAdmin(existing().companyId);
+      allow list: if isCompanyAdmin(existing().companyId);
+      allow create: if isValidId(payrunId) && isValidPayRun(incoming()) &&
+                       isCompanyAdmin(incoming().companyId) &&
+                       incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(payrunId) && isValidPayRun(incoming()) &&
+                       isImmutableCompanyRecord() &&
+                       isCompanyAdmin(existing().companyId);
+      allow delete: if isValidId(payrunId) && isCompanyAdmin(existing().companyId);
+    }
+
+    // =========================================================================
+    // 10. AUDIT LOGS (MCA-Style Append-Only, Tamper-Proof History)
+    // =========================================================================
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isCompanyAdmin(existing().companyId);
+      allow list: if isCompanyAdmin(existing().companyId);
+      allow create: if isValidId(logId) && isValidAuditLog(incoming()) &&
+                       isCompanyStaffOrAdmin(incoming().companyId);
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

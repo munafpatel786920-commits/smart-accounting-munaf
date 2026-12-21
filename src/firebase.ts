@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { getAuth, setPersistence, browserSessionPersistence } from 'firebase/auth';
 import { initializeFirestore } from 'firebase/firestore';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 
@@ -24,6 +24,11 @@ export const db = initializeFirestore(
 );
 
 export const auth = getAuth(app);
+
+// Keep login session only until the tab/browser/app window is closed
+export const authPersistenceReady: Promise<void> = setPersistence(auth, browserSessionPersistence).catch((err) => {
+  console.warn('Could not enforce Firebase session persistence:', err);
+});
 
 export let analytics: any = null;
 if (firebaseConfig.measurementId) {

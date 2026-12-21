@@ -9,10 +9,11 @@ import {
   generateBarcodeDataUrl,
   generateQrDataUrl,
   generateUniqueBarcode,
+  matchesProductSearch,
 } from '../lib/barcodeUtils';
 
 type CodeMode = 'BARCODE' | 'QR' | 'BOTH';
-type LayoutPreset = 'THERMAL_50x25' | 'THERMAL_38x25' | 'A4_3x8' | 'A4_4x10';
+type LayoutPreset = 'THERMAL_50x25' | 'THERMAL_50x30' | 'THERMAL_40x30' | 'THERMAL_38x25' | 'A4_3x8' | 'A4_4x10';
 
 interface LayoutConfig {
   id: LayoutPreset;
@@ -46,6 +47,38 @@ const LAYOUT_PRESETS: Record<LayoutPreset, LayoutConfig> = {
     gapY: 0,
     labelW: 47,
     labelH: 22.6,
+    isThermal: true,
+  },
+  THERMAL_50x30: {
+    id: 'THERMAL_50x30',
+    label: 'Thermal 50 × 30 mm',
+    desc: 'Medium roll sticker (1 label/page)',
+    pageW: 50,
+    pageH: 30,
+    cols: 1,
+    rows: 1,
+    marginX: 1.5,
+    marginY: 1.5,
+    gapX: 0,
+    gapY: 0,
+    labelW: 47,
+    labelH: 27,
+    isThermal: true,
+  },
+  THERMAL_40x30: {
+    id: 'THERMAL_40x30',
+    label: 'Thermal 40 × 30 mm',
+    desc: 'Retail box sticker (1 label/page)',
+    pageW: 40,
+    pageH: 30,
+    cols: 1,
+    rows: 1,
+    marginX: 1.5,
+    marginY: 1.5,
+    gapX: 0,
+    gapY: 0,
+    labelW: 37,
+    labelH: 27,
     isThermal: true,
   },
   THERMAL_38x25: {
@@ -127,6 +160,7 @@ export default function BarcodeLabelModal({
   const [codeMode, setCodeMode] = useState<CodeMode>('BARCODE');
   const [layoutPreset, setLayoutPreset] = useState<LayoutPreset>('A4_3x8');
   const [showCompany, setShowCompany] = useState(true);
+  const [showSku, setShowSku] = useState(true);
   const [showPrice, setShowPrice] = useState(true);
   const [showHsn, setShowHsn] = useState(false);
   const [showUnit, setShowUnit] = useState(true);
@@ -151,15 +185,8 @@ export default function BarcodeLabelModal({
   }, [isOpen, initialSelectedProductId]);
 
   const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.barcode || '').toLowerCase().includes(q) ||
-        (p.hsnCode || '').toLowerCase().includes(q) ||
-        getProductBarcode(p).toLowerCase().includes(q)
-    );
+    if (!search.trim()) return products;
+    return products.filter((p) => matchesProductSearch(p, search));
   }, [products, search]);
 
   const selectedEntries = useMemo(() => {
@@ -187,7 +214,14 @@ export default function BarcodeLabelModal({
         const code = getProductBarcode(product);
         const barcodeDataUrl =
           codeMode === 'BARCODE' || codeMode === 'BOTH'
-            ? generateBarcodeDataUrl(code, { height: 48, width: 2, displayValue: true, fontSize: 12, margin: 4 })
+            ? generateBarcodeDataUrl(code, {
+                format: product.barcodeType || undefined,
+                height: 48,
+                width: 2,
+                displayValue: true,
+                fontSize: 12,
+                margin: 4,
+              })
             : '';
         const qrDataUrl =
           codeMode === 'QR' || codeMode === 'BOTH'
@@ -225,7 +259,7 @@ export default function BarcodeLabelModal({
 
   const handleAssignBarcode = async (product: Product) => {
     if (!product.id || !onSaveBarcode) return;
-    const newCode = generateUniqueBarcode(products);
+    const newCode = generateUniqueBarcode(products, product.barcodeType || 'Code 128');
     setSavingCodeId(product.id);
     try {
       await onSaveBarcode(product.id, newCode);
@@ -268,7 +302,14 @@ export default function BarcodeLabelModal({
             code,
             barcodeDataUrl:
               codeMode === 'BARCODE' || codeMode === 'BOTH'
-                ? generateBarcodeDataUrl(code, { height: 50, width: 2, displayValue: true, fontSize: 12, margin: 4 })
+                ? generateBarcodeDataUrl(code, {
+                    format: product.barcodeType || undefined,
+                    height: 50,
+                    width: 2,
+                    displayValue: true,
+                    fontSize: 12,
+                    margin: 4,
+                  })
                 : '',
             qrDataUrl: codeMode === 'QR' || codeMode === 'BOTH' ? await generateQrDataUrl(code, 180) : '',
           };
@@ -318,6 +359,15 @@ export default function BarcodeLabelModal({
           : entry.product.name;
         doc.text(title, x + layout.labelW / 2, curY, { align: 'center' });
         curY += layout.isThermal ? 1.8 : 2.2;
+
+        // SKU Code line
+        if (showSku && entry.product.sku?.trim()) {
+          doc.setFont('courier', 'bold');
+          doc.setFontSize(layout.isThermal ? 4.8 : 5.5);
+          doc.setTextColor(71, 85, 105);
+          doc.text(`SKU: ${entry.product.sku.trim()}`, x + layout.labelW / 2, curY + 0.4, { align: 'center' });
+          curY += layout.isThermal ? 2.1 : 2.3;
+        }
 
         // Graphic area
         const footerH = showPrice || showHsn ? 3.8 : 0.8;
@@ -394,7 +444,14 @@ export default function BarcodeLabelModal({
           code,
           barcodeDataUrl:
             codeMode === 'BARCODE' || codeMode === 'BOTH'
-              ? generateBarcodeDataUrl(code, { height: 50, width: 2, displayValue: true, fontSize: 12, margin: 4 })
+              ? generateBarcodeDataUrl(code, {
+                  format: product.barcodeType || undefined,
+                  height: 50,
+                  width: 2,
+                  displayValue: true,
+                  fontSize: 12,
+                  margin: 4,
+                })
               : '',
           qrDataUrl: codeMode === 'QR' || codeMode === 'BOTH' ? await generateQrDataUrl(code, 180) : '',
         };
@@ -418,6 +475,10 @@ export default function BarcodeLabelModal({
               ? `<div class="co">${escapeHtml(company.name.toUpperCase())}</div>`
               : '';
           const titleHtml = `<div class="name">${escapeHtml(entry.product.name)}</div>`;
+          const skuHtml =
+            showSku && entry.product.sku?.trim()
+              ? `<div class="sku">SKU: ${escapeHtml(entry.product.sku.trim())}</div>`
+              : '';
 
           let codeHtml = '';
           if (codeMode === 'BARCODE' && entry.barcodeDataUrl) {
@@ -438,7 +499,7 @@ export default function BarcodeLabelModal({
           }
           const footHtml = footParts.length > 0 ? `<div class="foot">${footParts.join(' &nbsp;|&nbsp; ')}</div>` : '';
 
-          return `<div class="label">${companyHtml}${titleHtml}<div class="graphic">${codeHtml}</div>${footHtml}</div>`;
+          return `<div class="label">${companyHtml}${titleHtml}${skuHtml}<div class="graphic">${codeHtml}</div>${footHtml}</div>`;
         })
         .join('');
 
@@ -481,6 +542,7 @@ export default function BarcodeLabelModal({
   }
   .co { font-size: ${layoutCfg.isThermal ? '4.8pt' : '5.5pt'}; font-weight: 700; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
   .name { font-size: ${layoutCfg.isThermal ? '6pt' : '7pt'}; font-weight: 800; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
+  .sku { font-family: monospace; font-size: ${layoutCfg.isThermal ? '4.8pt' : '5.4pt'}; font-weight: 700; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; }
   .graphic { flex: 1; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 0; overflow: hidden; }
   .bc { max-width: 100%; max-height: 100%; object-fit: contain; }
   .qr-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; }
@@ -614,6 +676,10 @@ export default function BarcodeLabelModal({
                   <span>Company</span>
                 </label>
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" checked={showSku} onChange={(e) => setShowSku(e.target.checked)} className="rounded" />
+                  <span>SKU Code</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input type="checkbox" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} className="rounded" />
                   <span>MRP / Price</span>
                 </label>
@@ -636,7 +702,7 @@ export default function BarcodeLabelModal({
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search item / barcode / HSN..."
+                  placeholder="Search item / SKU / barcode / HSN..."
                   className="w-full pl-8 pr-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium outline-none focus:border-blue-600"
                 />
               </div>
@@ -692,7 +758,10 @@ export default function BarcodeLabelModal({
 
                     <div className="flex-1 min-w-0">
                       <p className="text-xs font-bold text-slate-900 truncate">{product.name}</p>
-                      <div className="flex items-center gap-1.5 text-[10px] text-slate-500 font-mono mt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500 font-mono mt-0.5">
+                        {product.sku?.trim() && (
+                          <span className="text-[#0f2942] font-semibold">SKU: {product.sku}</span>
+                        )}
                         <span className="truncate">{code}</span>
                         {isAuto && (
                           <span className="px-1 py-0 bg-amber-100 text-amber-800 rounded text-[9px] font-sans font-bold">
@@ -705,7 +774,7 @@ export default function BarcodeLabelModal({
                             disabled={savingCodeId === pid}
                             onClick={() => handleAssignBarcode(product)}
                             className="text-blue-700 hover:underline font-sans font-bold cursor-pointer disabled:opacity-50"
-                            title="Save unique EAN-13 barcode to product"
+                            title="Save unique barcode to product"
                           >
                             {savingCodeId === pid ? 'Saving...' : 'Save'}
                           </button>
@@ -784,6 +853,11 @@ export default function BarcodeLabelModal({
                       <div className="text-[11px] font-extrabold text-slate-900 line-clamp-1 w-full">
                         {label.product.name}
                       </div>
+                      {showSku && label.product.sku?.trim() && (
+                        <div className="text-[9px] font-mono font-bold text-slate-500 truncate w-full">
+                          SKU: {label.product.sku}
+                        </div>
+                      )}
 
                       <div className="my-1 flex items-center justify-center gap-2 w-full min-h-[44px]">
                         {(codeMode === 'QR' || codeMode === 'BOTH') && label.qrDataUrl && (
@@ -832,7 +906,7 @@ export default function BarcodeLabelModal({
         {/* Footer Actions */}
         <div className="px-5 py-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="text-[11px] text-slate-500 font-medium">
-            Tip: Thermal printers ke liye <span className="font-bold text-slate-700">Download PDF</span> ya direct <span className="font-bold text-slate-700">Print Sheet</span> use karein.
+            Tip: For thermal printers, use <span className="font-bold text-slate-700">Download PDF</span> or direct <span className="font-bold text-slate-700">Print Sheet</span>.
           </div>
           <div className="flex items-center gap-2">
             <button

@@ -20,6 +20,8 @@ import {
   UserPlus,
   PackagePlus,
   Building2,
+  Tag,
+  Landmark,
   X
 } from 'lucide-react';
 
@@ -74,6 +76,7 @@ export default function GoToModal({ isOpen, onClose }: GoToModalProps) {
     { id: 'daybook', label: 'Day Book Report', path: '/reports?type=DAYBOOK', icon: FileText, category: 'Reports' },
     { id: 'ledgers', label: 'Parties & Ledgers', path: '/ledgers', icon: BookOpen, category: 'Masters' },
     { id: 'inventory_list', label: 'Products & Stock List', path: '/inventory', icon: Package, category: 'Masters' },
+    { id: 'price_lists', label: 'Price Lists & Price Levels', subLabel: 'Wholesale, Retail & quantity slabs', path: '/price-lists', icon: Tag, category: 'Masters' },
     { id: 'inventory_rep', label: 'Stock Summary Report', path: '/reports?type=STOCK', icon: Package, category: 'Reports' },
     { id: 'pl', label: 'Profit & Loss Statement', path: '/reports?type=PL', icon: BarChart3, category: 'Reports' },
     { id: 'bs', label: 'Balance Sheet', path: '/reports?type=BS', icon: BarChart3, category: 'Reports' },
@@ -83,6 +86,7 @@ export default function GoToModal({ isOpen, onClose }: GoToModalProps) {
     { id: 'ratio_analysis', label: 'Ratio Analysis', path: '/reports?type=RATIO_ANALYSIS', icon: BarChart3, category: 'Reports' },
     { id: 'cash_flow', label: 'Cash Flow Statement', path: '/reports?type=CASH_FLOW', icon: BarChart3, category: 'Reports' },
     { id: 'brs', label: 'Bank Reconciliation (BRS)', path: '/reports?type=BRS', icon: BarChart3, category: 'Reports' },
+    { id: 'cheque_print', label: 'Cheque Printing (SBI, HDFC, ICICI, Axis)', subLabel: 'Direct CTS-2010 cheque print & alignment', path: '/cheque-printing', icon: Landmark, category: 'Transactions' },
     ...(activeCompany?.enableCostCenters !== false ? [{ id: 'cost_centers', label: 'Cost Centres', path: '/cost-centers', icon: Package, category: 'Masters' }] : []),
     ...(activeCompany?.enableBudgetsAndScenarios !== false ? [
       { id: 'budgets_hub', label: 'Budgets & Scenarios', path: '/budgets', icon: Plus, category: 'Masters' },

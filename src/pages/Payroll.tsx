@@ -789,6 +789,7 @@ export default function Payroll() {
       const dataUrl = await toPng(element, {
         quality: 0.95,
         pixelRatio: 2,
+        skipFonts: true,
         backgroundColor: '#ffffff',
         filter: (node) => {
           if (node instanceof HTMLElement && node.classList.contains('no-print')) {

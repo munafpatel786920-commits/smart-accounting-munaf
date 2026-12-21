@@ -2,223 +2,357 @@
   "entities": {
     "User": {
       "title": "User",
-      "description": "User profile and role information",
+      "description": "Authenticated user profile, license state, and global role (PII isolated to owner and Super Admin)",
       "type": "object",
       "properties": {
-        "uid": { "type": "string" },
-        "email": { "type": "string", "format": "email" },
-        "displayName": { "type": "string" },
-        "role": { "type": "string", "enum": ["admin", "staff"] },
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "staff"] },
         "suspended": { "type": "boolean" },
-        "activationKey": { "type": "string" },
-        "activatedAt": { "type": "string", "format": "date-time" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "accessRevoked": { "type": "boolean" },
+        "activationKey": { "type": "string", "maxLength": 64 },
+        "activatedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["uid", "email", "role"]
     },
-    "Ledger": {
-      "title": "Ledger",
-      "description": "Accounting ledger accounts",
+    "ActivationKey": {
+      "title": "ActivationKey",
+      "description": "One-time license keys managed exclusively by Super Admin / trusted server endpoint",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "group": { "type": "string", "enum": ["Assets", "Liabilities", "Income", "Expenses"] },
-        "openingBalance": { "type": "number" },
-        "balanceType": { "type": "string", "enum": ["Dr", "Cr"] },
-        "currentBalance": { "type": "number" },
-        "gstNumber": { "type": "string" },
-        "registrationType": { "type": "string", "enum": ["Regular", "Composition", "Unregistered", "Consumer"] },
-        "panNumber": { "type": "string" },
-        "creditPeriod": { "type": "number" },
-        "creditLimit": { "type": "number" },
-        "bankName": { "type": "string" },
-        "bankAccountNumber": { "type": "string" },
-        "bankIfscCode": { "type": "string" },
-        "address": { "type": "string" },
-        "phone": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "id": { "type": "string", "maxLength": 128 },
+        "activationKey": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "staff"] },
+        "status": { "type": "string", "enum": ["pending", "activated", "revoked"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "activatedAt": { "type": "string", "maxLength": 40 },
+        "activatedUid": { "type": "string", "maxLength": 128 }
       },
-      "required": ["name", "group"]
-    },
-    "Voucher": {
-      "title": "Voucher",
-      "description": "Accounting transactions",
-      "type": "object",
-      "properties": {
-        "type": { "type": "string", "enum": ["Sales", "Purchase", "Payment", "Receipt", "Journal"] },
-        "date": { "type": "string", "format": "date" },
-        "voucherNumber": { "type": "string" },
-        "ledgerId": { "type": "string" },
-        "amount": { "type": "number" },
-        "gstRate": { "type": "number" },
-        "cgst": { "type": "number" },
-        "sgst": { "type": "number" },
-        "igst": { "type": "number" },
-        "totalAmount": { "type": "number" },
-        "narration": { "type": "string" },
-        "items": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "productId": { "type": "string" },
-              "quantity": { "type": "number" },
-              "rate": { "type": "number" },
-              "amount": { "type": "number" }
-            }
-          }
-        },
-        "createdBy": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["type", "date", "ledgerId", "amount"]
-    },
-    "Product": {
-      "title": "Product",
-      "description": "Inventory items",
-      "type": "object",
-      "properties": {
-        "name": { "type": "string" },
-        "sku": { "type": "string" },
-        "unit": { "type": "string" },
-        "stockQuantity": { "type": "number" },
-        "purchasePrice": { "type": "number" },
-        "salesPrice": { "type": "number" },
-        "gstRate": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["name", "stockQuantity"]
+      "required": ["activationKey", "email", "displayName", "role", "status", "createdAt"]
     },
     "Company": {
       "title": "Company",
-      "description": "Company profile settings",
+      "description": "Multi-tenant company profile and settings root document",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "address": { "type": "string" },
-        "phone": { "type": "string" },
-        "email": { "type": "string" },
-        "gstNumber": { "type": "string" },
-        "logoUrl": { "type": "string" }
+        "name": { "type": "string", "maxLength": 200 },
+        "address": { "type": "string", "maxLength": 500 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 254 },
+        "gstNumber": { "type": "string", "maxLength": 40 },
+        "taxType": { "type": "string", "maxLength": 40 },
+        "country": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "financialYear": { "type": "string", "maxLength": 20 },
+        "currencySymbol": { "type": "string", "maxLength": 10 },
+        "currencyCode": { "type": "string", "maxLength": 10 },
+        "logoUrl": { "type": "string", "maxLength": 700000 },
+        "memberIds": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
       },
-      "required": ["name"]
+      "required": ["name", "createdBy"]
     },
-    "Employee": {
-      "title": "Employee",
-      "description": "Payroll Employee Details",
+    "CompanyMember": {
+      "title": "CompanyMember",
+      "description": "Authoritative per-company membership and role record (recommended migration target)",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "employeeId": { "type": "string" },
-        "designation": { "type": "string" },
-        "department": { "type": "string" },
-        "dateOfJoining": { "type": "string" },
-        "basicPay": { "type": "number" },
-        "bankName": { "type": "string" },
-        "bankAccount": { "type": "string" },
-        "pfNumber": { "type": "string" },
-        "companyId": { "type": "string" },
-        "createdBy": { "type": "string" },
-        "createdAt": { "type": "string" }
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 254 },
+        "role": { "type": "string", "enum": ["company_admin", "admin", "staff"] },
+        "active": { "type": "boolean" },
+        "addedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
       },
-      "required": ["name", "employeeId", "basicPay", "companyId"]
+      "required": ["uid", "role", "active"]
     },
-    "PayRun": {
-      "title": "PayRun",
-      "description": "Monthly Payroll calculations and voucher log",
+    "Ledger": {
+      "title": "Ledger",
+      "description": "Company-scoped accounting ledger accounts",
       "type": "object",
       "properties": {
-        "month": { "type": "string" },
-        "notes": { "type": "string" },
-        "companyId": { "type": "string" },
-        "createdBy": { "type": "string" },
-        "createdAt": { "type": "string" },
-        "records": {
-          "type": "array",
-          "items": { "type": "object" }
-        }
+        "name": { "type": "string", "maxLength": 200 },
+        "group": { "type": "string", "maxLength": 120 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "openingBalance": { "type": "number" },
+        "currentBalance": { "type": "number" },
+        "balanceType": { "type": "string", "enum": ["Dr", "Cr"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
       },
-      "required": ["month", "companyId", "records"]
+      "required": ["name", "group", "companyId", "createdBy"]
     },
-    "PayHead": {
-      "title": "PayHead",
-      "description": "Custom salary/payroll heads",
+    "GroupMaster": {
+      "title": "GroupMaster",
+      "description": "Company-scoped account groups",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "type": { "type": "string" },
-        "calculationType": { "type": "string" },
-        "defaultValue": { "type": "number" },
-        "companyId": { "type": "string" },
-        "createdBy": { "type": "string" },
-        "createdAt": { "type": "string" }
+        "name": { "type": "string", "maxLength": 120 },
+        "parentGroup": { "type": "string", "maxLength": 120 },
+        "nature": { "type": "string", "maxLength": 40 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
       },
-      "required": ["name", "type", "companyId"]
+      "required": ["name", "companyId", "createdBy"]
+    },
+    "Voucher": {
+      "title": "Voucher",
+      "description": "Company-scoped accounting transactions and invoices",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "maxLength": 40 },
+        "mode": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 30 },
+        "voucherNumber": { "type": "string", "maxLength": 80 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "narration": { "type": "string", "maxLength": 2000 },
+        "items": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["type", "date", "companyId", "createdBy"]
+    },
+    "VoucherTemplate": {
+      "title": "VoucherTemplate",
+      "description": "Company-scoped reusable voucher templates",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "maxLength": 40 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "type", "companyId", "createdBy"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Company-scoped inventory stock items with SKU and barcode support",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 200 },
+        "sku": { "type": "string", "maxLength": 80 },
+        "barcode": { "type": "string", "maxLength": 128 },
+        "barcodeType": { "type": "string", "enum": ["EAN-13", "EAN-8", "UPC-A", "Code 128", "Code 39"] },
+        "additionalBarcodes": { "type": "array" },
+        "hsnCode": { "type": "string", "maxLength": 30 },
+        "unit": { "type": "string", "maxLength": 40 },
+        "stockQuantity": { "type": "number" },
+        "openingStock": { "type": "number" },
+        "purchasePrice": { "type": "number" },
+        "salesPrice": { "type": "number" },
+        "gstRate": { "type": "number" },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "companyId", "createdBy"]
+    },
+    "StockGroup": {
+      "title": "StockGroup",
+      "description": "Company-scoped inventory stock group hierarchy",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "parentGroup": { "type": "string", "maxLength": 120 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "companyId", "createdBy"]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "Company-scoped measurement units",
+      "type": "object",
+      "properties": {
+        "symbol": { "type": "string", "maxLength": 30 },
+        "formalName": { "type": "string", "maxLength": 100 },
+        "uqc": { "type": "string", "maxLength": 30 },
+        "decimalPlaces": { "type": "number" },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["symbol", "companyId", "createdBy"]
+    },
+    "Godown": {
+      "title": "Godown",
+      "description": "Company-scoped warehouse / godown locations",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "companyId", "createdBy"]
+    },
+    "CostCategory": {
+      "title": "CostCategory",
+      "description": "Company-scoped cost center categories",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "companyId", "createdBy"]
+    },
+    "CostCenter": {
+      "title": "CostCenter",
+      "description": "Company-scoped cost centers",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "companyId", "createdBy"]
     },
     "Budget": {
       "title": "Budget",
-      "description": "Financial budgets allocated to groups, ledgers, or cost centers",
+      "description": "Company-scoped financial budgets",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "periodFrom": { "type": "string", "format": "date" },
-        "periodTo": { "type": "string", "format": "date" },
-        "parentBudgetId": { "type": "string" },
-        "groupAllocations": { "type": "array", "items": { "type": "object" } },
-        "ledgerAllocations": { "type": "array", "items": { "type": "object" } },
-        "costCenterAllocations": { "type": "array", "items": { "type": "object" } },
-        "notes": { "type": "string" },
-        "companyId": { "type": "string" },
-        "createdBy": { "type": "string" },
-        "createdAt": { "type": "string" }
+        "name": { "type": "string", "maxLength": 160 },
+        "periodFrom": { "type": "string", "maxLength": 30 },
+        "periodTo": { "type": "string", "maxLength": 30 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
       },
-      "required": ["name", "periodFrom", "periodTo", "companyId"]
+      "required": ["name", "periodFrom", "periodTo", "companyId", "createdBy"]
     },
     "Scenario": {
       "title": "Scenario",
-      "description": "What-if provisional and forecast scenarios including/excluding voucher types",
+      "description": "Company-scoped what-if forecast scenarios",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
+        "name": { "type": "string", "maxLength": 160 },
         "includeActuals": { "type": "boolean" },
-        "includeVoucherTypes": { "type": "array", "items": { "type": "string" } },
-        "excludeVoucherTypes": { "type": "array", "items": { "type": "string" } },
-        "notes": { "type": "string" },
-        "companyId": { "type": "string" },
-        "createdBy": { "type": "string" },
-        "createdAt": { "type": "string" }
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
       },
-      "required": ["name", "includeActuals", "companyId"]
+      "required": ["name", "includeActuals", "companyId", "createdBy"]
     },
-    "ActivationKey": {
-      "title": "ActivationKey",
-      "description": "One-time activation keys generated by Super Admin for first-time account setup",
+    "PriceList": {
+      "title": "PriceList",
+      "description": "Company-scoped Sales/Purchase Price Lists with flat rates, discounts, and quantity slabs",
       "type": "object",
       "properties": {
-        "activationKey": { "type": "string" },
-        "email": { "type": "string", "format": "email" },
-        "displayName": { "type": "string" },
-        "role": { "type": "string", "enum": ["admin", "staff"] },
-        "status": { "type": "string", "enum": ["pending", "activated", "revoked"] },
-        "createdBy": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "activatedAt": { "type": "string", "format": "date-time" },
-        "activatedUid": { "type": "string" }
+        "name": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["Sales", "Purchase"] },
+        "applicableFrom": { "type": "string", "maxLength": 30 },
+        "isDefault": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "items": { "type": "array" },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
       },
-      "required": ["activationKey", "email", "displayName", "role", "status", "createdAt"]
+      "required": ["name", "type", "items", "companyId", "createdBy"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Payroll employee PII (restricted to Company Admin & Super Admin)",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "employeeId": { "type": "string", "maxLength": 64 },
+        "basicPay": { "type": "number" },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "employeeId", "basicPay", "companyId", "createdBy"]
+    },
+    "PayHead": {
+      "title": "PayHead",
+      "description": "Payroll salary heads (restricted to Company Admin & Super Admin)",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "type": { "type": "string", "maxLength": 40 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["name", "type", "companyId", "createdBy"]
+    },
+    "PayRun": {
+      "title": "PayRun",
+      "description": "Monthly payroll salary records (restricted to Company Admin & Super Admin)",
+      "type": "object",
+      "properties": {
+        "month": { "type": "string", "maxLength": 20 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "records": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["month", "companyId", "records", "createdBy"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable MCA-style voucher edit/delete trail (append-only; read restricted to Company Admin & Super Admin)",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "maxLength": 128 },
+        "entityType": { "type": "string", "maxLength": 40 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "voucherNumber": { "type": "string", "maxLength": 80 },
+        "voucherType": { "type": "string", "maxLength": 40 },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE", "CANCEL", "RESTORE"] },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 254 },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "changes": { "type": "array" }
+      },
+      "required": ["companyId", "entityType", "entityId", "action", "userId", "timestamp"]
     }
   },
   "firestore": {
-    "/users/{uid}": { "schema": "User", "description": "User profiles" },
-    "/activation_keys/{keyId}": { "schema": "ActivationKey", "description": "Customer first-time access activation keys" },
-    "/ledgers/{ledgerId}": { "schema": "Ledger", "description": "Accounting ledgers" },
-    "/vouchers/{voucherId}": { "schema": "Voucher", "description": "Accounting transactions" },
-    "/products/{productId}": { "schema": "Product", "description": "Inventory items" },
-    "/company/profile": { "schema": "Company", "description": "Company settings" },
-    "/employees/{id}": { "schema": "Employee", "description": "Employee database" },
-    "/payruns/{id}": { "schema": "PayRun", "description": "Payroll log database" },
-    "/payheads/{id}": { "schema": "PayHead", "description": "Custom salary pay heads" },
-    "/budgets/{budgetId}": { "schema": "Budget", "description": "Company budgets" },
-    "/scenarios/{scenarioId}": { "schema": "Scenario", "description": "What-if accounting scenarios" }
+    "/users/{userId}": { "schema": "User", "description": "User profiles and RBAC state" },
+    "/activation_keys/{keyId}": { "schema": "ActivationKey", "description": "Super Admin license activation keys" },
+    "/companies/{companyId}": { "schema": "Company", "description": "Multi-tenant company roots" },
+    "/companies/{companyId}/members/{memberUid}": { "schema": "CompanyMember", "description": "Authoritative per-company user role membership" },
+    "/ledgers/{ledgerId}": { "schema": "Ledger", "description": "Company-scoped accounting ledgers" },
+    "/groups/{groupId}": { "schema": "GroupMaster", "description": "Company-scoped accounting groups" },
+    "/vouchers/{voucherId}": { "schema": "Voucher", "description": "Company-scoped vouchers and invoices" },
+    "/voucher_templates/{templateId}": { "schema": "VoucherTemplate", "description": "Company-scoped voucher templates" },
+    "/products/{productId}": { "schema": "Product", "description": "Company-scoped inventory items with SKU & barcode fields" },
+    "/stockGroups/{stockGroupId}": { "schema": "StockGroup", "description": "Company-scoped stock groups" },
+    "/units/{unitId}": { "schema": "Unit", "description": "Company-scoped measurement units" },
+    "/godowns/{godownId}": { "schema": "Godown", "description": "Company-scoped warehouses / godowns" },
+    "/costCategories/{categoryId}": { "schema": "CostCategory", "description": "Company-scoped cost categories" },
+    "/costCenters/{costCenterId}": { "schema": "CostCenter", "description": "Company-scoped cost centers" },
+    "/budgets/{budgetId}": { "schema": "Budget", "description": "Company-scoped budgets" },
+    "/scenarios/{scenarioId}": { "schema": "Scenario", "description": "Company-scoped scenarios" },
+    "/priceLists/{priceListId}": { "schema": "PriceList", "description": "Company-scoped Sales/Purchase price lists & quantity slabs" },
+    "/employees/{employeeId}": { "schema": "Employee", "description": "Company-scoped payroll employees (PII)" },
+    "/payheads/{payheadId}": { "schema": "PayHead", "description": "Company-scoped salary pay heads" },
+    "/payruns/{payrunId}": { "schema": "PayRun", "description": "Company-scoped payroll runs (PII)" },
+    "/auditLogs/{logId}": { "schema": "AuditLog", "description": "Immutable MCA-style audit logs" }
   }
 }

@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { collection, addDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { Product, Voucher, Godown, UnitMaster } from '../types';
+import { Product, Voucher, Godown, UnitMaster, BarcodeType } from '../types';
 import { formatCurrency } from '../lib/utils';
 import { calculateProductStocks } from '../lib/voucherUtils';
-import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye, Check, ArrowLeft, Layers, ChevronRight, Sparkles, Barcode } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, X, Package, Upload, AlertTriangle, FileText, Download, Eye, Check, ArrowLeft, Layers, ChevronRight, Sparkles, Barcode, ScanLine, RefreshCw, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { useCompany } from '../contexts/CompanyContext';
@@ -14,7 +14,17 @@ import { dataService, authService, isDemoMode, isElectronEnvironment } from '../
 import ProductSummaryModal from '../components/ProductSummaryModal';
 import InventoryScannerModal from '../components/InventoryScannerModal';
 import BarcodeLabelModal from '../components/BarcodeLabelModal';
-import { generateUniqueBarcode, getProductBarcode } from '../lib/barcodeUtils';
+import CameraBarcodeScannerModal from '../components/CameraBarcodeScannerModal';
+import {
+  BARCODE_TYPES,
+  findDuplicateSkuOrBarcode,
+  findProductByScan,
+  generateUniqueBarcode,
+  generateUniqueSku,
+  getAllProductBarcodes,
+  getProductBarcode,
+  matchesProductSearch,
+} from '../lib/barcodeUtils';
 
 const DEFAULT_UNIT_OPTIONS = [
   { symbol: 'Pcs', formalName: 'Pieces', decimalPlaces: 0 },
@@ -56,7 +66,11 @@ export default function Inventory() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
   const [isBarcodeModalOpen, setIsBarcodeModalOpen] = useState(false);
+  const [isBarcodeLookupOpen, setIsBarcodeLookupOpen] = useState(false);
   const [barcodeModalProductId, setBarcodeModalProductId] = useState<string | null>(null);
+  const [isFormBarcodeScannerOpen, setIsFormBarcodeScannerOpen] = useState(false);
+  const [barcodeScanTarget, setBarcodeScanTarget] = useState<'primary' | 'additional'>('primary');
+  const [additionalBarcodeInput, setAdditionalBarcodeInput] = useState('');
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -134,14 +148,7 @@ export default function Inventory() {
     const matchesGroup = selectedStockGroup === 'ALL' || groupName === selectedStockGroup;
     if (!matchesGroup) return false;
     if (!searchTerm.trim()) return true;
-    const term = searchTerm.toLowerCase();
-    return (
-      p.name.toLowerCase().includes(term) ||
-      p.hsnCode?.toLowerCase().includes(term) ||
-      p.barcode?.toLowerCase().includes(term) ||
-      getProductBarcode(p).toLowerCase().includes(term) ||
-      groupName.toLowerCase().includes(term)
-    );
+    return matchesProductSearch(p, searchTerm, [groupName]);
   });
 
   useEffect(() => {
@@ -162,7 +169,7 @@ export default function Inventory() {
         // Form field navigation: Enter and Arrow Up/Down
         if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           const activeElement = document.activeElement;
-          if (activeElement?.closest('[data-inline-unit-panel]')) {
+          if (activeElement?.closest('[data-inline-unit-panel]') || activeElement?.closest('[data-inline-barcode-panel]')) {
             return;
           }
           if (activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'SELECT' || activeElement.tagName === 'TEXTAREA' || activeElement.tagName === 'BUTTON')) {
@@ -247,10 +254,15 @@ export default function Inventory() {
         }
       } else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.altKey) {
         setEditingId(null);
+        setAdditionalBarcodeInput('');
         setFormData({
           name: '',
+          sku: generateUniqueSku(products),
           stockGroup: selectedStockGroup !== 'ALL' ? selectedStockGroup : 'Primary',
           hsnCode: '',
+          barcode: '',
+          barcodeType: 'Code 128',
+          additionalBarcodes: [],
           unit: 'Pcs',
           openingStock: 0,
           stockQuantity: 0,
@@ -264,12 +276,27 @@ export default function Inventory() {
 
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isModalOpen, isCreatingUnitInline, deletingProduct, selectedSummaryProduct, selectedIndex, filteredProducts, isGroupListView, displayStockGroupNames, selectedStockGroup, navigate]);
+  }, [isModalOpen, isCreatingUnitInline, deletingProduct, selectedSummaryProduct, selectedIndex, filteredProducts, isGroupListView, displayStockGroupNames, selectedStockGroup, navigate, products]);
   
   useEffect(() => {
     if (searchParams.get('action') === 'create') {
       setEditingId(null);
-      setFormData({ name: '', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18 });
+      setAdditionalBarcodeInput('');
+      setFormData({
+        name: '',
+        sku: generateUniqueSku(products),
+        stockGroup: 'Primary',
+        hsnCode: '',
+        barcode: '',
+        barcodeType: 'Code 128',
+        additionalBarcodes: [],
+        unit: 'Pcs',
+        openingStock: 0,
+        stockQuantity: 0,
+        purchasePrice: 0,
+        salesPrice: 0,
+        gstRate: 18
+      });
       setIsModalOpen(true);
       // Clear the param after opening
       const newParams = new URLSearchParams(searchParams);
@@ -280,8 +307,11 @@ export default function Inventory() {
 
   const [formData, setFormData] = useState<Partial<Product>>({
     name: '',
+    sku: '',
     hsnCode: '',
     barcode: '',
+    barcodeType: 'Code 128',
+    additionalBarcodes: [],
     unit: 'Pcs',
     openingStock: 0,
     stockQuantity: 0,
@@ -499,13 +529,31 @@ export default function Inventory() {
         let errorCount = 0;
 
         const existingNames = new Set(products.map(p => p.name.trim().toLowerCase()));
+        const existingPool: Product[] = [...products];
 
         for (const row of data) {
           try {
+            const rawName = String(row['Product Name'] || row['name'] || '').trim();
+            const rawSku = String(row['SKU'] || row['SKU Code'] || row['sku'] || '').trim();
+            const rawBarcode = String(row['Barcode'] || row['Barcode Number'] || row['barcode'] || '').trim();
+            const rawBarcodeType = String(row['Barcode Type'] || row['barcodeType'] || 'Code 128').trim();
+            const validBarcodeType: BarcodeType = BARCODE_TYPES.includes(rawBarcodeType as BarcodeType)
+              ? (rawBarcodeType as BarcodeType)
+              : 'Code 128';
+            const rawAdditional = String(row['Additional Barcodes'] || row['additionalBarcodes'] || '').trim();
+            const parsedAdditional = rawAdditional
+              ? rawAdditional.split(/[,;|]+/).map((s) => s.trim()).filter(Boolean)
+              : [];
+
+            const finalSku = rawSku || generateUniqueSku(existingPool, rawName);
+
             const product: Omit<Product, 'id'> = {
-              name: String(row['Product Name'] || row['name'] || '').trim(),
+              name: rawName,
+              sku: finalSku,
               hsnCode: String(row['HSN Code'] || row['hsnCode'] || ''),
-              barcode: String(row['Barcode'] || row['barcode'] || row['SKU'] || '').trim(),
+              barcode: rawBarcode,
+              barcodeType: validBarcodeType,
+              additionalBarcodes: parsedAdditional,
               unit: row['Unit'] || row['unit'] || 'Pcs',
               openingStock: Number(row['Opening Stock'] || row['openingStock'] || 0),
               stockQuantity: Number(row['Current Stock'] || row['stockQuantity'] || row['openingStock'] || 0),
@@ -529,7 +577,18 @@ export default function Inventory() {
               continue;
             }
 
+            const dup = findDuplicateSkuOrBarcode(existingPool, {
+              sku: product.sku,
+              barcode: product.barcode,
+              additionalBarcodes: product.additionalBarcodes,
+            });
+            if (dup) {
+              errorCount++;
+              continue;
+            }
+
             existingNames.add(trimmedName);
+            existingPool.push(product as Product);
 
             if (isDemoMode() || isElectronEnvironment()) {
               await dataService.addDocument('products', product);
@@ -560,8 +619,11 @@ export default function Inventory() {
     const template = [
       {
         'Product Name': 'Sample Product',
+        'SKU Code': 'SAM-0001',
         'HSN Code': '123456',
-        'Barcode': '8901234567890',
+        'Barcode Type': 'Code 128',
+        'Barcode': 'SA10002345',
+        'Additional Barcodes': '8901234567890, 8901234567891',
         'Unit': 'Pcs',
         'Opening Stock': 100,
         'Current Stock': 100,
@@ -598,12 +660,37 @@ export default function Inventory() {
         return;
       }
 
+      const normalizedSku = String(formData.sku || '').trim() || generateUniqueSku(products, formData.name);
+      const normalizedBarcode = String(formData.barcode || '').trim();
+      const normalizedBarcodeType: BarcodeType = formData.barcodeType && BARCODE_TYPES.includes(formData.barcodeType)
+        ? formData.barcodeType
+        : 'Code 128';
+      const normalizedAdditional = Array.isArray(formData.additionalBarcodes)
+        ? Array.from(new Set(formData.additionalBarcodes.map((b) => String(b || '').trim()).filter(Boolean)))
+        : [];
+
+      const skuBarcodeConflict = findDuplicateSkuOrBarcode(products, {
+        sku: normalizedSku,
+        barcode: normalizedBarcode,
+        additionalBarcodes: normalizedAdditional,
+        excludeId: editingId,
+      });
+
+      if (skuBarcodeConflict) {
+        toast.error(skuBarcodeConflict.message);
+        return;
+      }
+
       const useLocalStore = isDemoMode() || isElectronEnvironment();
       const openingQtyNum = Number(formData.openingStock) || 0;
 
       if (editingId) {
         const updatePayload = {
           ...formData,
+          sku: normalizedSku,
+          barcode: normalizedBarcode,
+          barcodeType: normalizedBarcodeType,
+          additionalBarcodes: normalizedAdditional,
           openingStock: openingQtyNum,
           stockQuantity: Number(formData.stockQuantity) || 0,
           purchasePrice: Number(formData.purchasePrice) || 0,
@@ -621,6 +708,10 @@ export default function Inventory() {
       } else {
         const newPayload = {
           ...formData,
+          sku: normalizedSku,
+          barcode: normalizedBarcode,
+          barcodeType: normalizedBarcodeType,
+          additionalBarcodes: normalizedAdditional,
           stockQuantity: openingQtyNum,
           openingStock: openingQtyNum,
           purchasePrice: Number(formData.purchasePrice) || 0,
@@ -641,7 +732,23 @@ export default function Inventory() {
       }
       setIsModalOpen(false);
       setEditingId(null);
-      setFormData({ name: '', stockGroup: 'Primary', hsnCode: '', barcode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
+      setAdditionalBarcodeInput('');
+      setFormData({
+        name: '',
+        sku: '',
+        stockGroup: 'Primary',
+        hsnCode: '',
+        barcode: '',
+        barcodeType: 'Code 128',
+        additionalBarcodes: [],
+        unit: 'Pcs',
+        openingStock: 0,
+        stockQuantity: 0,
+        purchasePrice: 0,
+        salesPrice: 0,
+        gstRate: 18,
+        decimalPlaces: 0
+      });
       toast.success(editingId ? 'Product updated successfully' : 'Product created successfully');
     } catch (error) {
       console.error('Error saving product:', error);
@@ -655,8 +762,13 @@ export default function Inventory() {
   };
 
   const handleEdit = (product: Product) => {
+    setAdditionalBarcodeInput('');
     setFormData({
       ...product,
+      sku: product.sku || '',
+      barcode: product.barcode || '',
+      barcodeType: product.barcodeType || 'Code 128',
+      additionalBarcodes: Array.isArray(product.additionalBarcodes) ? [...product.additionalBarcodes] : [],
       openingStock: product.openingStock ?? 0,
       stockQuantity: product.stockQuantity ?? 0,
       decimalPlaces: product.decimalPlaces ?? 0,
@@ -707,10 +819,10 @@ export default function Inventory() {
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sky-200" size={14} />
               <input
                 type="text"
-                placeholder={t('search_items')}
+                placeholder="Search name, SKU, barcode, HSN..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-8 pr-3 py-1.5 bg-white/10 text-white placeholder-sky-200/70 border border-white/20 rounded-lg text-xs font-medium outline-none w-48 focus:border-amber-300 focus:bg-white/15"
+                className="pl-8 pr-3 py-1.5 bg-white/10 text-white placeholder-sky-200/70 border border-white/20 rounded-lg text-xs font-medium outline-none w-56 focus:border-amber-300 focus:bg-white/15"
               />
             </div>
 
@@ -756,6 +868,16 @@ export default function Inventory() {
 
             <button
               type="button"
+              onClick={() => setIsBarcodeLookupOpen(true)}
+              className="bg-teal-600 hover:bg-teal-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+              title="Scan Barcode to Find or Link Stock Item"
+            >
+              <ScanLine size={14} />
+              <span>Scan Barcode</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 setBarcodeModalProductId(null);
                 setIsBarcodeModalOpen(true);
@@ -780,10 +902,15 @@ export default function Inventory() {
             <button 
               onClick={() => {
                 setEditingId(null);
+                setAdditionalBarcodeInput('');
                 setFormData({
                   name: '',
+                  sku: generateUniqueSku(products),
                   stockGroup: selectedStockGroup !== 'ALL' ? selectedStockGroup : 'Primary',
                   hsnCode: '',
+                  barcode: '',
+                  barcodeType: 'Code 128',
+                  additionalBarcodes: [],
                   unit: 'Pcs',
                   openingStock: 0,
                   stockQuantity: 0,
@@ -937,10 +1064,20 @@ export default function Inventory() {
                         <td className="py-2.5 px-4">
                           <div className="flex flex-col">
                             <span className="font-bold text-slate-900">{product.name}</span>
-                            <span className="text-[11px] text-slate-500 mt-0.5 font-mono">
-                              {product.hsnCode || t('no_hsn')}
-                              {product.barcode ? ` · ${product.barcode}` : ''}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mt-0.5 font-mono">
+                              <span>{product.hsnCode || t('no_hsn')}</span>
+                              {product.sku?.trim() && (
+                                <span className="text-[#0f2942] font-semibold">SKU: {product.sku}</span>
+                              )}
+                              <span>
+                                {product.barcode?.trim() ? product.barcode : `${getProductBarcode(product)} (Auto)`}
+                              </span>
+                              {(product.additionalBarcodes?.length || 0) > 0 && (
+                                <span className="px-1.5 py-0 rounded bg-slate-100 border border-slate-200 text-[10px] font-sans font-semibold text-slate-600">
+                                  +{product.additionalBarcodes!.length} more
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </td>
                         <td className="py-2.5 px-4">
@@ -1185,39 +1322,212 @@ export default function Inventory() {
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
                 />
               </div>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-700">Barcode / SKU</label>
+              <div
+                data-inline-barcode-panel
+                className="md:col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
+                    <Barcode size={14} className="text-[#0f2942]" />
+                    <span className="text-xs font-extrabold text-[#0f2942] uppercase tracking-wide">
+                      SKU &amp; Barcode Details
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setFormData({ ...formData, barcode: generateUniqueBarcode(products) })}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold text-[#0f2942] bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded transition-colors cursor-pointer"
+                      onClick={() => {
+                        const chosenType = (formData.barcodeType || 'Code 128') as BarcodeType;
+                        const generated = generateUniqueBarcode(products, chosenType);
+                        setFormData({ ...formData, barcode: generated, barcodeType: chosenType });
+                        toast.success(`Generated ${chosenType} barcode: ${generated}`);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#0f2942] bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg transition-colors cursor-pointer"
                     >
-                      <Barcode size={11} />
-                      <span>Auto Generate</span>
+                      <Barcode size={12} />
+                      <span>Generate Barcode</span>
                     </button>
-                    {editingId && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBarcodeModalProductId(editingId);
-                          setIsBarcodeModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded transition-colors cursor-pointer"
-                      >
-                        <span>Print Label</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBarcodeScanTarget('primary');
+                        setIsFormBarcodeScannerOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-teal-900 bg-teal-50 hover:bg-teal-100 border border-teal-300 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <ScanLine size={12} />
+                      <span>Scan Barcode</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!editingId) {
+                          toast.info('Save this stock item first to print its barcode label.');
+                          return;
+                        }
+                        setBarcodeModalProductId(editingId);
+                        setIsBarcodeModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Printer size={12} />
+                      <span>Print Barcode Label</span>
+                    </button>
                   </div>
                 </div>
-                <input
-                  type="text"
-                  value={formData.barcode || ''}
-                  onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
-                  placeholder="Scan or click Auto Generate"
-                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
-                />
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-bold text-slate-700">SKU Code</label>
+                      <button
+                        type="button"
+                        onClick={() => setFormData({ ...formData, sku: generateUniqueSku(products, formData.name) })}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:underline cursor-pointer"
+                        title="Auto-generate unique SKU"
+                      >
+                        <RefreshCw size={10} />
+                        <span>Auto SKU</span>
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={formData.sku || ''}
+                      onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
+                      placeholder="Auto-generated e.g. SKU-0001"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-700">Barcode Type</label>
+                    <select
+                      value={formData.barcodeType || 'Code 128'}
+                      onChange={(e) => setFormData({ ...formData, barcodeType: e.target.value as BarcodeType })}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                    >
+                      {BARCODE_TYPES.map((bt) => (
+                        <option key={bt} value={bt}>{bt}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-700">Barcode Number</label>
+                    <input
+                      type="text"
+                      value={formData.barcode || ''}
+                      onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
+                      placeholder="Scan or enter barcode"
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20"
+                    />
+                  </div>
+                </div>
+
+                {/* Multiple / Additional Barcodes */}
+                <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold text-slate-700">
+                      Additional Barcodes (Optional)
+                    </label>
+                    <span className="text-[10px] text-slate-500">
+                      {(formData.additionalBarcodes || []).length} extra assigned
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={additionalBarcodeInput}
+                      onChange={(e) => setAdditionalBarcodeInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const code = additionalBarcodeInput.trim();
+                          if (!code) return;
+                          const conflict = findDuplicateSkuOrBarcode(products, {
+                            barcode: formData.barcode,
+                            additionalBarcodes: [...(formData.additionalBarcodes || []), code],
+                            excludeId: editingId,
+                          });
+                          if (conflict) {
+                            toast.error(conflict.message);
+                            return;
+                          }
+                          setFormData({
+                            ...formData,
+                            additionalBarcodes: [...(formData.additionalBarcodes || []), code],
+                          });
+                          setAdditionalBarcodeInput('');
+                        }
+                      }}
+                      placeholder="Type or scan another barcode for this item + Add"
+                      className="flex-1 px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-semibold outline-none focus:border-blue-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const code = additionalBarcodeInput.trim();
+                        if (!code) return;
+                        const conflict = findDuplicateSkuOrBarcode(products, {
+                          barcode: formData.barcode,
+                          additionalBarcodes: [...(formData.additionalBarcodes || []), code],
+                          excludeId: editingId,
+                        });
+                        if (conflict) {
+                          toast.error(conflict.message);
+                          return;
+                        }
+                        setFormData({
+                          ...formData,
+                          additionalBarcodes: [...(formData.additionalBarcodes || []), code],
+                        });
+                        setAdditionalBarcodeInput('');
+                      }}
+                      className="px-3 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
+                    >
+                      + Add
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBarcodeScanTarget('additional');
+                        setIsFormBarcodeScannerOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-teal-50 text-teal-800 border border-teal-300 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap"
+                      title="Scan additional barcode using camera"
+                    >
+                      <ScanLine size={12} />
+                      <span>Scan</span>
+                    </button>
+                  </div>
+
+                  {(formData.additionalBarcodes || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {(formData.additionalBarcodes || []).map((bc) => (
+                        <span
+                          key={bc}
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-white border border-slate-300 rounded text-[11px] font-mono font-bold text-slate-800"
+                        >
+                          <span>{bc}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormData({
+                                ...formData,
+                                additionalBarcodes: (formData.additionalBarcodes || []).filter((item) => item !== bc),
+                              })
+                            }
+                            className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                            aria-label={`Remove barcode ${bc}`}
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
@@ -1519,6 +1829,13 @@ export default function Inventory() {
           product={selectedSummaryProduct}
           companyId={activeCompany.id}
           onClose={() => setSelectedSummaryProduct(null)}
+          onPrintLabel={(prod) => {
+            if (prod.id) {
+              setSelectedSummaryProduct(null);
+              setBarcodeModalProductId(prod.id);
+              setIsBarcodeModalOpen(true);
+            }
+          }}
         />
       )}
       {activeCompany?.id && (
@@ -1550,6 +1867,113 @@ export default function Inventory() {
               await dataService.updateDocument('products', productId, { barcode });
             } else {
               await updateDoc(doc(db, 'products', productId), { barcode });
+            }
+          }}
+        />
+      )}
+      {activeCompany?.id && (
+        <CameraBarcodeScannerModal
+          isOpen={isBarcodeLookupOpen}
+          onClose={() => setIsBarcodeLookupOpen(false)}
+          title="Scan Barcode to Find or Link Stock Item"
+          products={products}
+          currencySymbol={activeCompany.currencySymbol || '₹'}
+          onScan={(code) => {
+            const matched = findProductByScan(products, code);
+            if (!matched) return false;
+            setSearchTerm(matched.name);
+            setSelectedStockGroup('ALL');
+            setSelectedSummaryProduct(matched);
+            toast.success(`Found stock item: ${matched.name}`);
+            return true;
+          }}
+          onLinkBarcode={async (product, barcode) => {
+            if (!product.id) return;
+            const useLocalStore = isDemoMode() || isElectronEnvironment();
+            if (useLocalStore) {
+              await dataService.updateDocument('products', product.id, { barcode });
+            } else {
+              await updateDoc(doc(db, 'products', product.id), { barcode });
+            }
+            const updatedProd = { ...product, barcode };
+            setProducts((prev) => prev.map((p) => (p.id === product.id ? updatedProd : p)));
+            setSearchTerm(updatedProd.name);
+            toast.success(`Linked "${barcode}" → ${updatedProd.name}`);
+          }}
+          onCreateProductWithBarcode={async (input) => {
+            const uid = auth.currentUser?.uid || authService.getUser()?.uid || 'user';
+            const useLocalStore = isDemoMode() || isElectronEnvironment();
+            const dup = findDuplicateSkuOrBarcode(products, { barcode: input.barcode });
+            if (dup) {
+              toast.error(dup.message);
+              throw new Error(dup.message);
+            }
+            const newPayload = {
+              name: input.name,
+              sku: generateUniqueSku(products, input.name),
+              barcode: input.barcode,
+              barcodeType: 'Code 128' as BarcodeType,
+              additionalBarcodes: [],
+              stockGroup: 'Primary',
+              hsnCode: '',
+              unit: input.unit || 'Pcs',
+              openingStock: 0,
+              stockQuantity: 0,
+              purchasePrice: Number(input.purchasePrice) || 0,
+              salesPrice: Number(input.salesPrice) || 0,
+              gstRate: Number(input.gstRate) || 0,
+              decimalPlaces: 0,
+              companyId: activeCompany.id,
+              createdBy: uid,
+              createdAt: new Date().toISOString(),
+            };
+            const res = useLocalStore
+              ? await dataService.addDocument('products', newPayload)
+              : await addDoc(collection(db, 'products'), newPayload);
+            setProducts((prev) => (prev.some((p) => p.id === res.id) ? prev : [...prev, { ...newPayload, id: res.id }]));
+            setSearchTerm(input.name);
+            toast.success(`Created "${input.name}" with barcode ${input.barcode}`);
+          }}
+        />
+      )}
+      {isFormBarcodeScannerOpen && (
+        <CameraBarcodeScannerModal
+          isOpen={isFormBarcodeScannerOpen}
+          onClose={() => setIsFormBarcodeScannerOpen(false)}
+          title={barcodeScanTarget === 'primary' ? 'Scan Primary Product Barcode' : 'Scan Additional Barcode'}
+          products={[]}
+          onScan={(code) => {
+            const clean = code.trim();
+            if (!clean) return false;
+            if (barcodeScanTarget === 'primary') {
+              const conflict = findDuplicateSkuOrBarcode(products, {
+                barcode: clean,
+                additionalBarcodes: formData.additionalBarcodes,
+                excludeId: editingId,
+              });
+              if (conflict) {
+                toast.error(conflict.message);
+                return false;
+              }
+              setFormData((prev) => ({ ...prev, barcode: clean }));
+              toast.success(`Barcode captured: ${clean}`);
+              return true;
+            } else {
+              const conflict = findDuplicateSkuOrBarcode(products, {
+                barcode: formData.barcode,
+                additionalBarcodes: [...(formData.additionalBarcodes || []), clean],
+                excludeId: editingId,
+              });
+              if (conflict) {
+                toast.error(conflict.message);
+                return false;
+              }
+              setFormData((prev) => ({
+                ...prev,
+                additionalBarcodes: [...(prev.additionalBarcodes || []), clean],
+              }));
+              toast.success(`Additional barcode added: ${clean}`);
+              return true;
             }
           }}
         />

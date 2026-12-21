@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { collection, addDoc, deleteDoc, doc, updateDoc } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { Ledger, Voucher } from '../types';
+import { Ledger, Voucher, PriceList } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory } from '../constants';
 import { Plus, Search, Edit2, Trash2, X, Upload, AlertTriangle, FileText, MessageCircle, Printer, ArrowLeft, CreditCard, Sparkles } from 'lucide-react';
@@ -46,6 +46,7 @@ export default function Ledgers() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
+  const [priceLists, setPriceLists] = useState<PriceList[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -71,7 +72,9 @@ export default function Ledgers() {
       pincode: '',
       email: '',
       phone: '',
-      costCentersEnabled: false
+      costCentersEnabled: false,
+      priceListId: '',
+      priceLevel: ''
     };
   };
 
@@ -167,7 +170,16 @@ export default function Ledgers() {
         if (error?.code === 'permission-denied' || error?.message?.includes('insufficient permissions')) return;
       }
     );
-    return () => unsubscribe();
+    const unsubPriceLists = dataService.onSnapshotCollection<PriceList>(
+      'priceLists',
+      conditions,
+      (fetched) => setPriceLists(fetched || []),
+      () => {}
+    );
+    return () => {
+      unsubscribe();
+      unsubPriceLists();
+    };
   }, [activeCompany?.id]);
 
   const ledgerBalances = calculateLedgerBalances(ledgers, vouchers);
@@ -400,6 +412,10 @@ export default function Ledgers() {
         gstNumber: (formData.gstNumber || '').toUpperCase().trim(),
         state: (formData.state || '').trim(),
         email: (formData.email || '').trim().toLowerCase(),
+        priceListId: formData.priceListId || '',
+        priceLevel: formData.priceListId
+          ? (priceLists.find(pl => pl.id === formData.priceListId)?.name || formData.priceLevel || '')
+          : '',
       });
 
       const useLocalStore = isDemoMode() || isElectronEnvironment();
@@ -685,6 +701,11 @@ export default function Ledgers() {
                           {(ledger.creditLimit || 0) > 0 && (
                             <span className="bg-amber-50 text-amber-800 text-[10px] px-1.5 py-0.5 rounded font-semibold border border-amber-200 tabular-nums font-mono">
                               Limit: {formatCurrency(ledger.creditLimit || 0)}
+                            </span>
+                          )}
+                          {(ledger.priceLevel || (ledger.priceListId && priceLists.find(pl => pl.id === ledger.priceListId)?.name)) && (
+                            <span className="bg-emerald-50 text-emerald-700 text-[10px] px-1.5 py-0.5 rounded font-bold border border-emerald-200">
+                              {ledger.priceLevel || priceLists.find(pl => pl.id === ledger.priceListId)?.name}
                             </span>
                           )}
                         </div>
@@ -976,9 +997,9 @@ export default function Ledgers() {
                 </div>
               </div>
 
-              {/* Credit Control for Parties */}
+              {/* Credit Control & Default Price Level for Parties */}
               {['Sundry Debtors', 'Sundry Creditors'].includes(String(formData.group || '')) && (
-                <div className="md:col-span-2 bg-amber-50/50 border border-amber-200 rounded-lg p-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="md:col-span-2 bg-amber-50/50 border border-amber-200 rounded-lg p-3 grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <label className="text-xs font-bold text-slate-700">Credit Period (Days)</label>
                     <input
@@ -1000,6 +1021,32 @@ export default function Ledgers() {
                       placeholder="0 = No Limit"
                       className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold font-mono tabular-nums outline-none focus:border-blue-600"
                     />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700">Default Price Level</label>
+                    <select
+                      value={formData.priceListId || ''}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        const pl = priceLists.find(p => p.id === id);
+                        setFormData({ ...formData, priceListId: id, priceLevel: pl?.name || '' });
+                      }}
+                      className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-600"
+                    >
+                      <option value="">Standard Rate (None)</option>
+                      {priceLists
+                        .filter(pl => {
+                          if (pl.isActive === false) return false;
+                          const want = formData.group === 'Sundry Creditors' ? 'Purchase' : 'Sales';
+                          return pl.type === want;
+                        })
+                        .sort((a, b) => a.name.localeCompare(b.name))
+                        .map(pl => (
+                          <option key={pl.id} value={pl.id}>
+                            {pl.name}{pl.isDefault ? ' (Default)' : ''}
+                          </option>
+                        ))}
+                    </select>
                   </div>
                 </div>
               )}

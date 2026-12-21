@@ -33,6 +33,7 @@ export default function MasterSelection() {
     { id: 'stock_item', label: 'Stock Item', shortcut: 'I', path: mode === 'create' ? '/inventory?action=create' : '/inventory' },
     { id: 'unit', label: 'Unit', shortcut: 'U', path: mode === 'create' ? '/units?mode=create' : '/units' },
     { id: 'godown', label: 'Godown', shortcut: 'O', path: mode === 'create' ? '/godowns?mode=create' : '/godowns' },
+    { id: 'price_list', label: 'Price List', shortcut: 'P', path: mode === 'create' ? '/price-lists?mode=create' : '/price-lists' },
   ];
 
   const selectableItems = masterItems.filter(item => item.type !== 'header');

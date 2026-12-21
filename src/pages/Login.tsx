@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
-import { initializeApp, deleteApp } from 'firebase/app';
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
-import { auth, db, firebaseConfig } from '../firebase';
-import { doc, getDoc, getDocFromServer, setDoc, updateDoc, query, collection, where, getDocs } from 'firebase/firestore';
+import { signInWithEmailAndPassword } from 'firebase/auth';
+import { auth, db, authPersistenceReady } from '../firebase';
+import { markActiveSession, clearActiveSession } from '../lib/authSession';
+import { doc, getDoc, getDocFromServer, setDoc, query, collection, where, getDocs } from 'firebase/firestore';
 import { authService, isElectronEnvironment } from '../services/dataService';
 import { useTranslation } from 'react-i18next';
 import { LogIn, Mail, Lock, Shield, KeyRound, Eye, EyeOff, ArrowRight, Sun, Moon, CheckCircle2, HardDrive, Cloud, PlayCircle, Compass, Bot, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
-import { ActivationKeyRecord } from '../types';
 import { useTheme } from '../lib/useTheme';
 import DemoVideoModal from '../components/DemoVideoModal';
 import QuickTour from '../components/QuickTour';
@@ -52,6 +51,8 @@ export default function Login() {
         return;
       }
 
+      await authPersistenceReady;
+      markActiveSession();
       const userCredential = await signInWithEmailAndPassword(auth, cleanEmail, password);
       const firebaseUser = userCredential.user;
 
@@ -87,6 +88,7 @@ export default function Login() {
 
       if (cleanEmail !== 'patelmunaf90@gmail.com') {
         if (!userDocExists || !userDocData) {
+          clearActiveSession();
           await auth.signOut();
           setError('Access Denied: Your account has been deleted or not authorized by Super Admin.');
           toast.error('Access Denied: Your account has been deleted or not authorized.');
@@ -95,6 +97,7 @@ export default function Login() {
         }
 
         if (userDocData.suspended || userDocData.accessRevoked) {
+          clearActiveSession();
           await auth.signOut();
           setError('Access Denied: Your account is suspended or access has been revoked.');
           toast.error('Access Denied: Your account is suspended or access has been revoked.');
@@ -121,6 +124,7 @@ export default function Login() {
 
       toast.success(cleanEmail === 'patelmunaf90@gmail.com' ? 'Welcome Super Admin! Opening Smart Accounting...' : 'Logged in successfully');
     } catch (err: any) {
+      clearActiveSession();
       if (err.code === 'auth/operation-not-allowed') {
         setError('Email/Password login is not enabled in Firebase Console.');
         toast.error('Email/Password login is not enabled');
@@ -162,138 +166,44 @@ export default function Login() {
     }
 
     setLoading(true);
-    let tempApp: ReturnType<typeof initializeApp> | null = null;
 
     try {
-      const keyRef = doc(db, 'activation_keys', normalizedKey);
-      let keyDocId = normalizedKey;
-      let keyData: ActivationKeyRecord | null = null;
-
-      try {
-        const snap = await getDocFromServer(keyRef);
-        if (snap.exists()) {
-          keyData = snap.data() as ActivationKeyRecord;
-        }
-      } catch {
-        const snap = await getDoc(keyRef);
-        if (snap.exists()) {
-          keyData = snap.data() as ActivationKeyRecord;
-        }
-      }
-
-      if (!keyData) {
-        const q = query(collection(db, 'activation_keys'), where('activationKey', '==', normalizedKey));
-        const qSnap = await getDocs(q);
-        if (!qSnap.empty) {
-          keyDocId = qSnap.docs[0].id;
-          keyData = qSnap.docs[0].data() as ActivationKeyRecord;
-        }
-      }
-
-      if (!keyData) {
-        setError('Invalid License Key. Please check the key issued by your Super Administrator.');
-        toast.error('Invalid License Key');
-        setLoading(false);
-        return;
-      }
-
-      if (licenseView === 'activate' && keyData.status === 'activated') {
-        setError('This License Key has already been activated. Please use "Reactivate Existing License" or Sign In.');
-        toast.error('License Key already activated');
-        setLoading(false);
-        return;
-      }
-
-      if (keyData.status === 'revoked') {
-        setError('This License Key has been revoked. Contact your Super Administrator for a new key.');
-        toast.error('License Key revoked');
-        setLoading(false);
-        return;
-      }
-
-      if ((keyData.email || '').toLowerCase().trim() !== cleanEmail) {
-        setError('This License Key is not assigned to this Email ID.');
-        toast.error('Email ID does not match License Key');
-        setLoading(false);
-        return;
-      }
-
-      let registeredUid = keyData.activatedUid || '';
-
-      if (licenseView === 'activate' || !registeredUid) {
-        const tempAppName = 'activate-' + Date.now();
-        tempApp = initializeApp(firebaseConfig, tempAppName);
-        const tempAuth = getAuth(tempApp);
-
-        try {
-          const cred = await createUserWithEmailAndPassword(tempAuth, cleanEmail, password);
-          registeredUid = cred.user.uid;
-        } catch (authErr: any) {
-          if (authErr.code === 'auth/email-already-in-use') {
-            try {
-              const existingCred = await signInWithEmailAndPassword(tempAuth, cleanEmail, password);
-              registeredUid = existingCred.user.uid;
-            } catch {
-              setError('An account with this Email ID already exists. Sign in with your existing password or contact Super Admin.');
-              toast.error('Email already registered in authentication');
-              setLoading(false);
-              return;
-            }
-          } else {
-            throw authErr;
-          }
-        } finally {
-          try {
-            await tempAuth.signOut();
-          } catch {}
-          if (tempApp) {
-            await deleteApp(tempApp);
-            tempApp = null;
-          }
-        }
-      }
-
-      const nowIso = new Date().toISOString();
-      await setDoc(
-        doc(db, 'users', registeredUid || 'user_' + Date.now()),
-        {
-          uid: registeredUid || 'user_' + Date.now(),
-          email: cleanEmail,
-          displayName: keyData.displayName || cleanEmail.split('@')[0],
-          role: keyData.role || 'staff',
-          suspended: false,
-          activationKey: normalizedKey,
-          activatedAt: nowIso,
-          createdAt: nowIso
+      const response = await fetch('/api/auth/activate-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
         },
-        { merge: true }
-      );
-
-      await updateDoc(doc(db, 'activation_keys', keyDocId), {
-        status: 'activated',
-        activatedAt: nowIso,
-        activatedUid: registeredUid
+        body: JSON.stringify({
+          activationKey: normalizedKey,
+          email: cleanEmail,
+          password: licenseView === 'activate' ? password : '',
+          mode: licenseView === 'reactivate' ? 'reactivate' : 'activate'
+        })
       });
 
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result?.success) {
+        const msg = result?.error || 'License verification failed. Please try again.';
+        setError(msg);
+        toast.error(msg);
+        setLoading(false);
+        return;
+      }
+
       if (password) {
+        await authPersistenceReady;
+        markActiveSession();
         await signInWithEmailAndPassword(auth, cleanEmail, password);
+        toast.success('License activated & verified! Welcome to Smart Accounting.');
       } else {
         toast.success('License reactivated successfully. Please sign in.');
         setLicenseView('login');
-        setLoading(false);
-        return;
       }
-
-      toast.success('License activated & verified! Welcome to Smart Accounting.');
     } catch (err: any) {
+      clearActiveSession();
       setError(err.message || 'License verification failed. Please try again.');
       toast.error(err.message || 'License verification failed');
     } finally {
-      if (tempApp) {
-        try {
-          await deleteApp(tempApp);
-        } catch {}
-      }
       setLoading(false);
     }
   };

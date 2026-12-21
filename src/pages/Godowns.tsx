@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Edit2, Trash2, HardDrive, X, ArrowLeft } from 'lucide-react';
 import { useCompany } from '../contexts/CompanyContext';
-import { dataService } from '../services/dataService';
+import { dataService, authService } from '../services/dataService';
 import { Godown } from '../types';
 import { toast } from 'sonner';
 
@@ -87,7 +87,7 @@ export default function Godowns() {
         ourStockWithThirdParty: !!formData.ourStockWithThirdParty,
         thirdPartyStockWithUs: !!formData.thirdPartyStockWithUs,
         companyId: activeCompany.id,
-        createdBy: 'system',
+        createdBy: editingGodown?.createdBy || authService.getUser()?.uid || 'local-user',
         createdAt: editingGodown?.createdAt || new Date().toISOString()
       };
 

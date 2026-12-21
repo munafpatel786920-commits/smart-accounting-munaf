@@ -2440,6 +2440,55 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         Boolean(String(budgetDraft?.budgetName || "").trim()) &&
         hasPositiveBudgetAlloc;
 
+      const rawProductDraft = parsed?.productDraft && typeof parsed.productDraft === "object" ? parsed.productDraft : null;
+      const productDraft = rawProductDraft
+        ? (() => {
+            const cleanName = String(
+              rawProductDraft.productName ||
+                rawProductDraft.name ||
+                rawProductDraft.itemName ||
+                rawProductDraft.stockItemName ||
+                rawProductDraft.item ||
+                rawProductDraft.title ||
+                ""
+            ).trim();
+            let cleanUnit = String(rawProductDraft.unit || "Pcs").trim();
+            if (cleanUnit.includes("—")) {
+              cleanUnit = cleanUnit.split("—")[0].trim() || "Pcs";
+            }
+            const normalizedOpeningBatches = Array.isArray(rawProductDraft.openingBatches)
+              ? rawProductDraft.openingBatches
+                  .filter((b) => b && (String(b.batchNumber || "").trim() || b.manufacturingDate || b.expiryDate))
+                  .map((b) => ({
+                    batchNumber: String(b.batchNumber || "").trim() || "Batch-1",
+                    ...(b.manufacturingDate ? { manufacturingDate: String(b.manufacturingDate).trim() } : {}),
+                    ...(b.expiryDate ? { expiryDate: String(b.expiryDate).trim() } : {}),
+                    quantity: Math.max(0, Number(b.quantity) || 0),
+                    ...(Number(b.rate) > 0 ? { rate: Number(b.rate) } : {}),
+                  }))
+              : [];
+            const openingBatchesSum = normalizedOpeningBatches.reduce((s, b) => s + b.quantity, 0);
+            return {
+              ...rawProductDraft,
+              productName: cleanName,
+              stockGroup: String(rawProductDraft.stockGroup || "Primary").trim() || "Primary",
+              unit: cleanUnit || "Pcs",
+              hsnCode: String(rawProductDraft.hsnCode || "").trim(),
+              openingStock: Math.max(0, Number(rawProductDraft.openingStock ?? rawProductDraft.openingQty ?? openingBatchesSum) || 0),
+              ...(normalizedOpeningBatches.length > 0 ? { openingBatches: normalizedOpeningBatches } : {}),
+              purchasePrice: Math.max(0, Number(rawProductDraft.purchasePrice ?? rawProductDraft.rate ?? 0) || 0),
+              salesPrice: Math.max(0, Number(rawProductDraft.salesPrice ?? rawProductDraft.rate ?? rawProductDraft.purchasePrice ?? 0) || 0),
+              gstRate:
+                rawProductDraft.gstRate !== undefined && rawProductDraft.gstRate !== null
+                  ? Math.max(0, Number(rawProductDraft.gstRate) || 0)
+                  : Number(ctx.defaultTaxRate ?? 18),
+            };
+          })()
+        : null;
+
+      const hasMissingRequiredProductName =
+        actionType === "CREATE_PRODUCT" && !String(productDraft?.productName || "").trim();
+
       const hasMissingRequiredScenarioName =
         actionType === "CREATE_SCENARIO" && !String(scenarioDraft?.scenarioName || "").trim();
       const hasCompleteScenario =
@@ -2451,6 +2500,7 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         !hasMissingRequiredCompanyName &&
         !hasIncompleteBudget &&
         !hasMissingRequiredScenarioName &&
+        !hasMissingRequiredProductName &&
         (Boolean(parsed?.autoExecute) ||
           hasFileAttachment ||
           explicitAutoRequested ||
@@ -2470,7 +2520,7 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         scenarioDraft,
         voucherDraft,
         ledgerDraft: parsed?.ledgerDraft || null,
-        productDraft: parsed?.productDraft || null,
+        productDraft,
         godownDraft,
         costCenterDraft,
         batchActions: actionType === "BATCH_ACTIONS" ? batchActions : null,
@@ -2483,42 +2533,269 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
     }
   });
 
-  app.post("/api/admin/delete-user", async (req, res) => {
+  const getAdminServices = async () => {
+    const { initializeApp: initAdminApp, getApps: getAdminApps, getApp: getAdminApp } = await import("firebase-admin/app");
+    const { getAuth: getAdminAuth } = await import("firebase-admin/auth");
+    const { getFirestore: getAdminFirestore } = await import("firebase-admin/firestore");
+
+    const projectId = (process.env.FIREBASE_PROJECT_ID || "apt-memento-485612-d6").trim();
+    const databaseId = (process.env.FIREBASE_DATABASE_ID || "").trim();
+
+    const adminApp = getAdminApps().length > 0 ? getAdminApp() : initAdminApp({ projectId });
+    const authAdmin = getAdminAuth(adminApp);
+    const dbAdmin =
+      databaseId && databaseId !== "(default)"
+        ? getAdminFirestore(adminApp, databaseId)
+        : getAdminFirestore(adminApp);
+
+    return { adminApp, authAdmin, dbAdmin, projectId, databaseId: databaseId || "(default)" };
+  };
+
+  app.post("/api/auth/activate-key", async (req, res) => {
     try {
-      const { uid, email } = req.body || {};
-      if (!uid && !email) {
-        return res.status(400).json({ error: "Missing user UID or email" });
+      const { activationKey, email, password, mode } = req.body || {};
+      const normalizedKey = typeof activationKey === "string" ? activationKey.trim().toUpperCase() : "";
+      const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+      const cleanPassword = typeof password === "string" ? password : "";
+      const flowMode = mode === "reactivate" ? "reactivate" : "activate";
+
+      if (!normalizedKey || normalizedKey.length > 64 || !/^[A-Z0-9_-]+$/.test(normalizedKey)) {
+        return res.status(400).json({ error: "Please enter a valid License / Activation Key." });
+      }
+      if (!cleanEmail || cleanEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ error: "Please enter a valid Email ID." });
+      }
+      if (flowMode === "activate" && cleanPassword.length < 6) {
+        return res.status(400).json({ error: "Password must be at least 6 characters long." });
       }
 
-      const { initializeApp: initAdminApp, getApps: getAdminApps } = await import("firebase-admin/app");
-      const { getAuth: getAdminAuth } = await import("firebase-admin/auth");
+      const { authAdmin, dbAdmin } = await getAdminServices();
 
-      if (getAdminApps().length === 0) {
-        initAdminApp({
-          projectId: "apt-memento-485612-d6",
+      // Lookup activation key by document ID first, then by activationKey field
+      let keyDocId = normalizedKey;
+      let keyData = null;
+
+      const directSnap = await dbAdmin.collection("activation_keys").doc(normalizedKey).get();
+      if (directSnap.exists) {
+        keyDocId = directSnap.id;
+        keyData = directSnap.data();
+      } else {
+        const qSnap = await dbAdmin
+          .collection("activation_keys")
+          .where("activationKey", "==", normalizedKey)
+          .limit(1)
+          .get();
+        if (!qSnap.empty) {
+          keyDocId = qSnap.docs[0].id;
+          keyData = qSnap.docs[0].data();
+        }
+      }
+
+      if (!keyData) {
+        return res.status(404).json({
+          error: "Invalid License Key. Please check the key issued by your Super Administrator.",
         });
       }
 
-      const authAdmin = getAdminAuth();
+      if (flowMode === "activate" && keyData.status === "activated") {
+        return res.status(409).json({
+          error: 'This License Key has already been activated. Please use "Reactivate Existing License" or Sign In.',
+        });
+      }
 
-      if (uid) {
+      if (keyData.status === "revoked") {
+        return res.status(403).json({
+          error: "This License Key has been revoked. Contact your Super Administrator for a new key.",
+        });
+      }
+
+      if ((keyData.email || "").toLowerCase().trim() !== cleanEmail) {
+        return res.status(403).json({
+          error: "This License Key is not assigned to this Email ID.",
+        });
+      }
+
+      let registeredUid = typeof keyData.activatedUid === "string" ? keyData.activatedUid.trim() : "";
+
+      if (flowMode === "activate" || !registeredUid) {
         try {
-          await authAdmin.deleteUser(uid);
-          console.log(`Successfully deleted user UID: ${uid} from Auth`);
+          const existingAuthUser = await authAdmin.getUserByEmail(cleanEmail);
+          if (flowMode === "activate") {
+            return res.status(409).json({
+              error: "An account with this Email ID already exists. Sign in with your existing password or contact Super Admin.",
+            });
+          }
+          registeredUid = existingAuthUser.uid;
+        } catch (lookupErr) {
+          if (lookupErr?.code !== "auth/user-not-found") {
+            throw lookupErr;
+          }
+          if (flowMode === "reactivate") {
+            return res.status(404).json({
+              error: "No registered account was found for this email. Please use Activate New License instead.",
+            });
+          }
+          const createdUser = await authAdmin.createUser({
+            email: cleanEmail,
+            password: cleanPassword,
+            displayName: keyData.displayName || cleanEmail.split("@")[0],
+            emailVerified: false,
+          });
+          registeredUid = createdUser.uid;
+        }
+      }
+
+      const assignedRole = keyData.role === "admin" ? "admin" : "staff";
+      const displayName =
+        typeof keyData.displayName === "string" && keyData.displayName.trim()
+          ? keyData.displayName.trim()
+          : cleanEmail.split("@")[0];
+      const nowIso = new Date().toISOString();
+
+      const userDocRef = dbAdmin.collection("users").doc(registeredUid);
+      const existingUserSnap = await userDocRef.get();
+      if (flowMode === "reactivate" && existingUserSnap.exists) {
+        const existingUserData = existingUserSnap.data() || {};
+        if (existingUserData.suspended === true || existingUserData.accessRevoked === true) {
+          return res.status(403).json({
+            error: "Access Denied: Your account is suspended or revoked. Contact your Super Administrator.",
+          });
+        }
+      }
+
+      await userDocRef.set(
+        {
+          uid: registeredUid,
+          email: cleanEmail,
+          displayName,
+          role: assignedRole,
+          ...(flowMode === "activate" ? { suspended: false } : {}),
+          activationKey: normalizedKey,
+          activatedAt: nowIso,
+          createdAt: existingUserSnap.exists && existingUserSnap.data()?.createdAt ? existingUserSnap.data().createdAt : nowIso,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+
+      await dbAdmin.collection("activation_keys").doc(keyDocId).update({
+        status: "activated",
+        activatedAt: nowIso,
+        activatedUid: registeredUid,
+      });
+
+      res.json({
+        success: true,
+        uid: registeredUid,
+        email: cleanEmail,
+        displayName,
+        role: assignedRole,
+        message: "License activated and verified successfully.",
+      });
+    } catch (error) {
+      console.error("Error in activate-key endpoint:", error);
+      const code = String(error?.code || "");
+      const msg = String(error?.message || "License verification failed.");
+      if (code.includes("permission-denied") || /PERMISSION_DENIED|insufficient permission/i.test(msg)) {
+        return res.status(503).json({
+          error:
+            "Server-side license activation needs Firestore and Firebase Auth Admin permissions configured on your project.",
+        });
+      }
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post("/api/admin/delete-user", async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization || "";
+      if (typeof authHeader !== "string" || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ error: "Missing or invalid authorization token." });
+      }
+      const idToken = authHeader.slice(7).trim();
+      if (!idToken) {
+        return res.status(401).json({ error: "Missing authorization token." });
+      }
+
+      const { uid, email } = req.body || {};
+      const cleanUid = typeof uid === "string" ? uid.trim() : "";
+      const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+      if (!cleanUid && !cleanEmail) {
+        return res.status(400).json({ error: "Missing user UID or email" });
+      }
+
+      const { authAdmin, dbAdmin } = await getAdminServices();
+      let decodedToken;
+      try {
+        decodedToken = await authAdmin.verifyIdToken(idToken, true);
+      } catch (verifyErr) {
+        console.warn("Rejected invalid/expired token on /api/admin/delete-user:", verifyErr?.message || verifyErr);
+        return res.status(401).json({ error: "Invalid or expired authentication token." });
+      }
+
+      const ROOT_SUPER_ADMIN_EMAIL = "patelmunaf90@gmail.com";
+      const callerEmail = (decodedToken.email || "").toLowerCase();
+      let isAuthorizedSuperAdmin =
+        (decodedToken.email_verified === true && callerEmail === ROOT_SUPER_ADMIN_EMAIL) ||
+        decodedToken.superAdmin === true ||
+        decodedToken.role === "super_admin";
+
+      if (!isAuthorizedSuperAdmin && decodedToken.uid) {
+        try {
+          const callerSnap = await dbAdmin.collection("users").doc(decodedToken.uid).get();
+          const callerData = callerSnap.exists ? callerSnap.data() : null;
+          if (
+            callerData &&
+            callerData.role === "super_admin" &&
+            callerData.suspended !== true &&
+            callerData.accessRevoked !== true
+          ) {
+            isAuthorizedSuperAdmin = true;
+          }
+        } catch (dbCheckErr) {
+          console.warn("Could not verify super_admin role from Firestore:", dbCheckErr?.message || dbCheckErr);
+        }
+      }
+
+      if (!isAuthorizedSuperAdmin) {
+        return res.status(403).json({ error: "Forbidden: Super Admin access required." });
+      }
+
+      if (cleanEmail === ROOT_SUPER_ADMIN_EMAIL) {
+        return res.status(403).json({ error: "Cannot delete the root Super Admin account." });
+      }
+
+      if (cleanUid && cleanUid === decodedToken.uid) {
+        return res.status(403).json({ error: "Cannot delete your own active Super Admin account." });
+      }
+
+      if (cleanUid) {
+        try {
+          const targetRecord = await authAdmin.getUser(cleanUid);
+          if ((targetRecord.email || "").toLowerCase() === ROOT_SUPER_ADMIN_EMAIL) {
+            return res.status(403).json({ error: "Cannot delete the root Super Admin account." });
+          }
+          await authAdmin.deleteUser(cleanUid);
+          console.log(`Successfully deleted user UID: ${cleanUid} from Auth`);
         } catch (authError) {
-          console.warn(`Auth delete failed for UID ${uid}, trying email:`, authError?.message || authError);
-          if (email) {
-            const userRecord = await authAdmin.getUserByEmail(email);
+          if (authError?.code === "auth/user-not-found" && cleanEmail) {
+            const userRecord = await authAdmin.getUserByEmail(cleanEmail);
+            if ((userRecord.email || "").toLowerCase() === ROOT_SUPER_ADMIN_EMAIL || userRecord.uid === decodedToken.uid) {
+              return res.status(403).json({ error: "Cannot delete the root Super Admin account." });
+            }
             await authAdmin.deleteUser(userRecord.uid);
-            console.log(`Successfully deleted user with email: ${email} from Auth`);
+            console.log(`Successfully deleted user with email: ${cleanEmail} from Auth`);
           } else {
             throw authError;
           }
         }
-      } else if (email) {
-        const userRecord = await authAdmin.getUserByEmail(email);
+      } else if (cleanEmail) {
+        const userRecord = await authAdmin.getUserByEmail(cleanEmail);
+        if (userRecord.uid === decodedToken.uid) {
+          return res.status(403).json({ error: "Cannot delete your own active Super Admin account." });
+        }
         await authAdmin.deleteUser(userRecord.uid);
-        console.log(`Successfully deleted user with email: ${email} after looking up UID: ${userRecord.uid}`);
+        console.log(`Successfully deleted user with email: ${cleanEmail} after looking up UID: ${userRecord.uid}`);
       }
 
       res.json({ success: true, message: "User deleted from Firebase Auth successfully." });

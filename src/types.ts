@@ -53,6 +53,8 @@ export interface Ledger {
   createdBy: string;
   createdAt: string;
   costCentersEnabled?: boolean;
+  priceListId?: string;
+  priceLevel?: string;
 }
 
 export interface GroupMaster {
@@ -254,6 +256,8 @@ export interface Voucher {
   manufacturedQuantity?: number;
   manufacturedGodownId?: string;
   additionalCharges?: { ledgerId: string; amount: number }[];
+  priceListId?: string;
+  priceLevel?: string;
   eInvoice?: EInvoiceDetails;
   eWayBill?: EWayBillDetails;
 }
@@ -315,14 +319,19 @@ export interface ProductBatch {
   rate?: number;
 }
 
+export type BarcodeType = 'EAN-13' | 'EAN-8' | 'UPC-A' | 'Code 128' | 'Code 39';
+
 export interface Product {
   id?: string;
   name: string;
   alias?: string;
+  sku?: string;
   group?: string;
   stockGroup?: string;
   hsnCode?: string;
   barcode?: string;
+  barcodeType?: BarcodeType;
+  additionalBarcodes?: string[];
   unit: string;
   openingStock: number;
   openingValue?: number;
@@ -342,6 +351,37 @@ export interface Product {
   createdAt: string;
   enableBom?: boolean;
   bom?: BomItem[];
+}
+
+export interface PriceListSlab {
+  fromQty: number;
+  toQty?: number;
+  rate: number;
+  discount?: number;
+}
+
+export interface PriceListItem {
+  productId: string;
+  productName?: string;
+  unit?: string;
+  rate: number;
+  discount?: number;
+  slabs?: PriceListSlab[];
+}
+
+export interface PriceList {
+  id?: string;
+  name: string;
+  description?: string;
+  type: 'Sales' | 'Purchase';
+  applicableFrom?: string;
+  isDefault?: boolean;
+  isActive?: boolean;
+  items: PriceListItem[];
+  companyId: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface VoucherSettings {

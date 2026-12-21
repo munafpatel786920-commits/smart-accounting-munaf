@@ -58,6 +58,12 @@ interface BatchItemResult {
   note: string;
 }
 
+interface AssistantDestination {
+  route: string;
+  label: string;
+  state?: Record<string, any>;
+}
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -68,6 +74,7 @@ interface ChatMessage {
   actionStatus?: 'PENDING' | 'EXECUTING' | 'DONE' | 'CANCELLED' | 'ERROR';
   actionNote?: string;
   batchResults?: BatchItemResult[];
+  resultDestination?: AssistantDestination;
 }
 
 const cleanUndefined = (obj: any): any => {
@@ -94,10 +101,10 @@ const getLocalToday = () => {
 };
 
 const QUICK_PROMPTS = [
-  'Cash & Bank balance kitna hai?',
-  'Sales Rs 10,000 Ramesh Traders ko banao',
-  'Cash se Rs 1,200 Electricity bill Payment daalo',
-  'Profit & Loss report kholo'
+  'What is my Cash & Bank balance?',
+  'Create a Sales voucher of Rs 10,000 for Ramesh Traders',
+  'Record a Cash Payment of Rs 1,200 for Electricity bill',
+  'Open Profit & Loss report'
 ];
 
 export default function AiAssistantWidget() {
@@ -322,28 +329,136 @@ export default function AiAssistantWidget() {
     };
   };
 
+  const autoRevealTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoRevealTimerRef.current !== null) {
+        window.clearTimeout(autoRevealTimerRef.current);
+      }
+    };
+  }, []);
+
+  const openDestinationInApp = (dest: AssistantDestination, delayMs: number = 0) => {
+    const go = () => {
+      navigate(dest.route, dest.state ? { state: dest.state } : undefined);
+      setIsOpen(false);
+    };
+    if (autoRevealTimerRef.current !== null) {
+      window.clearTimeout(autoRevealTimerRef.current);
+      autoRevealTimerRef.current = null;
+    }
+    if (delayMs > 0) {
+      autoRevealTimerRef.current = window.setTimeout(() => {
+        autoRevealTimerRef.current = null;
+        go();
+      }, delayMs);
+    } else {
+      go();
+    }
+  };
+
+  const resolveSingleDestination = (
+    actionType: string,
+    draftHolder: Partial<AssistantActionPlan> & { deletedVoucherType?: string }
+  ): AssistantDestination | undefined => {
+    if (actionType === 'CREATE_COMPANY') {
+      return { route: '/dashboard', label: 'Company Dashboard' };
+    }
+    if (actionType === 'CREATE_VOUCHER') {
+      const vType = draftHolder.voucherDraft?.voucherType;
+      return {
+        route: '/vouchers',
+        label: vType ? `${vType} Register` : 'Vouchers',
+        state: {
+          ...(vType ? { defaultType: vType } : {}),
+          viewMode: 'list'
+        }
+      };
+    }
+    if (actionType === 'DELETE_VOUCHER') {
+      const vType = draftHolder.deletedVoucherType;
+      return {
+        route: '/vouchers',
+        label: vType ? `${vType} Register` : 'Vouchers',
+        state: {
+          ...(vType ? { defaultType: vType } : {}),
+          viewMode: 'list'
+        }
+      };
+    }
+    if (actionType === 'CREATE_LEDGER') {
+      return { route: '/ledgers', label: 'Ledgers' };
+    }
+    if (actionType === 'CREATE_PRODUCT') {
+      return { route: '/inventory', label: 'Inventory' };
+    }
+    if (actionType === 'CREATE_GODOWN') {
+      return { route: '/godowns', label: 'Godowns' };
+    }
+    if (actionType === 'CREATE_COST_CENTER') {
+      return { route: '/cost-centers', label: 'Cost Centers' };
+    }
+    if (actionType === 'CREATE_BUDGET') {
+      return { route: '/budgets', label: 'Budgets' };
+    }
+    if (actionType === 'CREATE_SCENARIO') {
+      return { route: '/budgets?tab=scenarios', label: 'Scenarios' };
+    }
+    return undefined;
+  };
+
+  const resolveBatchDestination = (items: any[]): AssistantDestination | undefined => {
+    const priorityOrder = [
+      'CREATE_VOUCHER',
+      'CREATE_PRODUCT',
+      'CREATE_LEDGER',
+      'CREATE_GODOWN',
+      'CREATE_COST_CENTER',
+      'CREATE_SCENARIO',
+      'CREATE_BUDGET',
+      'CREATE_COMPANY'
+    ];
+    for (const type of priorityOrder) {
+      const matches = items.filter((item) => item?.actionType === type);
+      if (matches.length > 0) {
+        return resolveSingleDestination(type, matches[matches.length - 1]);
+      }
+    }
+    return undefined;
+  };
+
   const navigateWithTarget = (target: NonNullable<AssistantActionPlan['navigationTarget']>) => {
     if (target.route === '/vouchers' && (target.voucherType || target.viewMode)) {
-      navigate('/vouchers', {
+      openDestinationInApp({
+        route: '/vouchers',
+        label: target.label || 'Vouchers',
         state: {
           ...(target.voucherType ? { defaultType: target.voucherType } : {}),
           ...(target.viewMode ? { viewMode: target.viewMode } : {})
         }
       });
     } else {
-      navigate(target.route || '/dashboard');
+      openDestinationInApp({
+        route: target.route || '/dashboard',
+        label: target.label || 'Page'
+      });
     }
   };
 
   const openScannerType = (scannerType: NonNullable<AssistantActionPlan['scannerType']>) => {
     if (scannerType === 'BILL_SCANNER') {
-      navigate('/vouchers', { state: { defaultType: 'Purchase', viewMode: 'entry', openBillScanner: true } });
+      openDestinationInApp({
+        route: '/vouchers',
+        label: 'Bill Scanner',
+        state: { defaultType: 'Purchase', viewMode: 'entry', openBillScanner: true }
+      });
     } else if (scannerType === 'BANK_SCANNER') {
-      navigate('/reports?type=BRS');
+      openDestinationInApp({ route: '/reports?type=BRS', label: 'BRS Scanner' });
     } else if (scannerType === 'INVENTORY_SCANNER') {
-      navigate('/inventory');
+      openDestinationInApp({ route: '/inventory', label: 'Inventory' });
     } else if (scannerType === 'PARTY_SCANNER') {
-      navigate('/ledgers?action=scan');
+      openDestinationInApp({ route: '/ledgers?action=scan', label: 'Party Scanner' });
     }
   };
 
@@ -567,11 +682,39 @@ export default function AiAssistantWidget() {
       const missingScenarioNameForAuto =
         plan.actionType === 'CREATE_SCENARIO' && !(plan.scenarioDraft?.scenarioName || '').trim();
 
+      const rawPdAny = plan.productDraft as any;
+      const resolvedProductName = String(
+        rawPdAny?.productName ||
+          rawPdAny?.name ||
+          rawPdAny?.itemName ||
+          rawPdAny?.stockItemName ||
+          rawPdAny?.item ||
+          rawPdAny?.title ||
+          ''
+      ).trim();
+      if (plan.actionType === 'CREATE_PRODUCT') {
+        plan.productDraft = {
+          ...(plan.productDraft || {
+            productName: '',
+            stockGroup: 'Primary',
+            unit: 'Pcs',
+            openingStock: 0,
+            purchasePrice: 0,
+            salesPrice: 0,
+            gstRate: defaultTaxRate
+          }),
+          productName: resolvedProductName
+        };
+      }
+      const missingProductNameForAuto =
+        plan.actionType === 'CREATE_PRODUCT' && !resolvedProductName;
+
       const shouldAutoExecute =
         isSafeWriteAction &&
         !missingCompanyNameForAuto &&
         !missingBudgetDetailsForAuto &&
         !missingScenarioNameForAuto &&
+        !missingProductNameForAuto &&
         (activeCompany?.id || plan.actionType === 'CREATE_COMPANY' || (plan.actionType === 'BATCH_ACTIONS' && Array.isArray(plan.batchActions) && plan.batchActions.some(b => b.actionType === 'CREATE_COMPANY'))) &&
         (activeAtt ? autoExecuteFileActions && plan.autoExecute !== false : Boolean(plan.autoExecute));
 
@@ -708,7 +851,7 @@ export default function AiAssistantWidget() {
     let companyId = activeCompany?.id || '';
     const useLocalStore = isDemoMode() || isElectronEnvironment();
     const currentUser = useLocalStore ? authService.getUser() : auth.currentUser;
-    const uid = currentUser?.uid || 'system';
+    const uid = currentUser?.uid || 'local-user';
     const nowIso = new Date().toISOString();
 
     const workCompanies: Company[] = [...companies];
@@ -1195,10 +1338,12 @@ export default function AiAssistantWidget() {
         return { note: `Ledger "${cleanName}" (${d.ledgerGroup || 'Sundry Debtors'}) created.` };
       }
 
-      if (sub.actionType === 'CREATE_PRODUCT' && sub.productDraft) {
-        const d = sub.productDraft;
-        const cleanName = (d.productName || '').trim();
-        if (!cleanName) throw new Error('Stock item name is missing.');
+      if (sub.actionType === 'CREATE_PRODUCT') {
+        const d: any = sub.productDraft || {};
+        const cleanName = String(
+          d.productName || d.name || d.itemName || d.stockItemName || d.item || d.title || ''
+        ).trim();
+        if (!cleanName) throw new Error('Please enter a Stock Item name in the card above before confirming.');
         const existing = workProducts.find(p => p.name.trim().toLowerCase() === cleanName.toLowerCase());
         if (existing) {
           if (skipIfDuplicate) {
@@ -2039,11 +2184,19 @@ export default function AiAssistantWidget() {
           });
         }
 
+        const deleteDest = resolveSingleDestination('DELETE_VOUCHER', { deletedVoucherType: target.type });
         updateMessageStatus(msgId, {
           actionStatus: 'DONE',
-          actionNote: `Voucher #${target.voucherNumber} (${target.type}) deleted.`
+          actionNote: `Voucher #${target.voucherNumber} (${target.type}) deleted.`,
+          resultDestination: deleteDest
         });
-        toast.success(`Voucher #${target.voucherNumber} deleted!`);
+        window.dispatchEvent(new CustomEvent('smart-accounting-ai-action-completed', {
+          detail: { actionType: 'DELETE_VOUCHER', companyId }
+        }));
+        toast.success(`Voucher #${target.voucherNumber} deleted!`, {
+          action: { label: 'Assistant', onClick: () => setIsOpen(true) }
+        });
+        if (deleteDest) openDestinationInApp(deleteDest, 350);
         return;
       }
 
@@ -2112,13 +2265,23 @@ export default function AiAssistantWidget() {
         if (errorCount > 0) parts.push(`${errorCount} failed`);
         const summaryNote = `${isAuto ? 'Auto-executed' : 'Completed'}: ${parts.join(', ')}.`;
 
+        const succeededItems = items.filter((_, idx) => results[idx]?.status === 'DONE');
+        const batchDest = createdCount > 0 ? resolveBatchDestination(succeededItems) : undefined;
+
         updateMessageStatus(msgId, {
           actionStatus: createdCount === 0 && skippedCount === 0 && errorCount > 0 ? 'ERROR' : 'DONE',
           batchResults: results,
-          actionNote: summaryNote
+          actionNote: summaryNote,
+          ...(batchDest ? { resultDestination: batchDest } : {})
         });
         if (createdCount > 0) {
-          toast.success(summaryNote);
+          window.dispatchEvent(new CustomEvent('smart-accounting-ai-action-completed', {
+            detail: { actionType: 'BATCH_ACTIONS', companyId, createdCount }
+          }));
+          toast.success(summaryNote, {
+            action: { label: 'Assistant', onClick: () => setIsOpen(true) }
+          });
+          if (batchDest) openDestinationInApp(batchDest, 450);
         } else if (errorCount > 0) {
           toast.error(summaryNote);
         } else {
@@ -2130,11 +2293,19 @@ export default function AiAssistantWidget() {
       // Single write action (CREATE_VOUCHER, CREATE_LEDGER, CREATE_PRODUCT, CREATE_GODOWN, CREATE_COST_CENTER)
       const res = await executeSingleWrite(plan, { skipIfDuplicate: false, deferLocalStockSync: false });
       const finalNote = isAuto ? `Auto-saved: ${res.note}` : res.note;
+      const singleDest = resolveSingleDestination(plan.actionType, plan);
       updateMessageStatus(msgId, {
         actionStatus: 'DONE',
-        actionNote: finalNote
+        actionNote: finalNote,
+        ...(singleDest ? { resultDestination: singleDest } : {})
       });
-      toast.success(finalNote);
+      window.dispatchEvent(new CustomEvent('smart-accounting-ai-action-completed', {
+        detail: { actionType: plan.actionType, companyId }
+      }));
+      toast.success(finalNote, {
+        action: { label: 'Assistant', onClick: () => setIsOpen(true) }
+      });
+      if (singleDest) openDestinationInApp(singleDest, 400);
     } catch (err: any) {
       console.error('Action execution error:', err);
       updateMessageStatus(msgId, {
@@ -3561,28 +3732,61 @@ export default function AiAssistantWidget() {
           </>
         )}
 
-        {plan.actionType === 'CREATE_PRODUCT' && plan.productDraft && (
-          <>
-            <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
-              <Package size={13} /> New Stock Item: {plan.productDraft.productName}
-            </div>
-            <div className="text-[11px] text-slate-600 space-y-0.5">
-              <div>Group: {plan.productDraft.stockGroup || 'Primary'} · Unit: {plan.productDraft.unit || 'Pcs'} · GST: {plan.productDraft.gstRate ?? defaultTaxRate}%</div>
-              <div className="font-mono">
-                Buy: {formatCurrencyUtil(Number(plan.productDraft.purchasePrice) || 0, currencySymbol)} · Sell: {formatCurrencyUtil(Number(plan.productDraft.salesPrice) || 0, currencySymbol)}
+        {plan.actionType === 'CREATE_PRODUCT' && (() => {
+          const pDraft = plan.productDraft || {
+            productName: '',
+            stockGroup: 'Primary',
+            unit: 'Pcs',
+            openingStock: 0,
+            purchasePrice: 0,
+            salesPrice: 0,
+            gstRate: defaultTaxRate
+          };
+          const patchProduct = (patch: Partial<typeof pDraft>) => {
+            updateMessageStatus(msg.id, {
+              actionStatus: 'PENDING',
+              actionNote: undefined,
+              plan: {
+                ...plan,
+                productDraft: { ...pDraft, ...patch }
+              }
+            });
+          };
+          return (
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex items-center gap-1.5 font-bold text-[#0f2942]">
+                <Package size={13} /> New Stock Item{pDraft.productName ? `: ${pDraft.productName}` : ''}
               </div>
-              {Array.isArray(plan.productDraft.openingBatches) && plan.productDraft.openingBatches.length > 0 && (
-                <div className="text-[10px] font-mono text-slate-600 pt-0.5 space-y-0.5">
-                  {plan.productDraft.openingBatches.map((b, bIdx) => (
-                    <div key={bIdx}>
-                      Batch: {b.batchNumber} ({b.quantity}){b.manufacturingDate ? ` · Mfg: ${b.manufacturingDate}` : ''}{b.expiryDate ? ` · Exp: ${b.expiryDate}` : ''}
-                    </div>
-                  ))}
+              {!isDone && !isCancelled && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold shrink-0 text-slate-700">Item Name:</span>
+                  <input
+                    type="text"
+                    value={pDraft.productName ?? ''}
+                    placeholder="Enter stock item name"
+                    onChange={(e) => patchProduct({ productName: e.target.value })}
+                    className="flex-1 max-w-[190px] px-2 py-0.5 border border-slate-300 rounded font-semibold text-[#0f2942] bg-white text-xs"
+                  />
                 </div>
               )}
+              <div className="text-[11px] text-slate-600 space-y-0.5">
+                <div>Group: {pDraft.stockGroup || 'Primary'} · Unit: {pDraft.unit || 'Pcs'} · GST: {pDraft.gstRate ?? defaultTaxRate}%</div>
+                <div className="font-mono">
+                  Buy: {formatCurrencyUtil(Number(pDraft.purchasePrice) || 0, currencySymbol)} · Sell: {formatCurrencyUtil(Number(pDraft.salesPrice) || 0, currencySymbol)}
+                </div>
+                {Array.isArray(pDraft.openingBatches) && pDraft.openingBatches.length > 0 && (
+                  <div className="text-[10px] font-mono text-slate-600 pt-0.5 space-y-0.5">
+                    {pDraft.openingBatches.map((b, bIdx) => (
+                      <div key={bIdx}>
+                        Batch: {b.batchNumber} ({b.quantity}){b.manufacturingDate ? ` · Mfg: ${b.manufacturingDate}` : ''}{b.expiryDate ? ` · Exp: ${b.expiryDate}` : ''}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </>
-        )}
+          );
+        })()}
 
         {plan.actionType === 'CREATE_GODOWN' && (() => {
           const gDraft = plan.godownDraft || { godownName: '', alias: '', parentGodown: 'Primary', address: '' };
@@ -3792,6 +3996,17 @@ export default function AiAssistantWidget() {
           </div>
         )}
 
+        {isDone && msg.resultDestination && (
+          <button
+            type="button"
+            onClick={() => openDestinationInApp(msg.resultDestination!)}
+            className="w-full py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <span>Open {msg.resultDestination.label}</span>
+            <ExternalLink size={12} />
+          </button>
+        )}
+
         {!isDone && !isCancelled && (
           <div className="flex items-center gap-2 pt-1">
             <button
@@ -3902,7 +4117,7 @@ export default function AiAssistantWidget() {
             {messages.length === 0 && (
               <div className="space-y-3 py-2">
                 <div className="bg-white border border-slate-200 rounded-xl p-3 text-xs text-slate-700 leading-relaxed">
-                  Kisi bhi language me bol kar, likh kar, ya **Bill Photo / PDF / Excel / CSV file attach** karke bataiye — main aapke liye **Vouchers**, **Ledgers**, **Stock Items**, **Reports** aur **Hisab** bana sakta hoon.
+                  Type, speak, or **attach a Bill Photo / PDF / Excel / CSV file** — I can create **Vouchers**, **Ledgers**, **Stock Items**, **Reports**, and account summaries for you.
                 </div>
                 <div className="space-y-1.5">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">
@@ -4052,7 +4267,7 @@ export default function AiAssistantWidget() {
                 isRecording
                   ? 'Listening... tap stop when done'
                   : pendingAttachment
-                    ? 'Optional instruction (e.g. Purchase entry banao)...'
+                    ? 'Optional instruction (e.g. Create a Purchase entry)...'
                     : 'Type, attach file, or tap Mic...'
               }
               className="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-xl text-xs outline-none focus:border-[#0f2942] bg-slate-50 focus:bg-white"

@@ -4,17 +4,19 @@ import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import { Product, Voucher, Godown } from '../types';
 import { formatCurrency } from '../lib/utils';
-import { X, Search, Calendar, Package, ArrowUpRight, ArrowDownLeft, Layers, Landmark, RefreshCw, Eye, FileSpreadsheet } from 'lucide-react';
+import { X, Search, Calendar, Package, ArrowUpRight, ArrowDownLeft, Layers, Landmark, RefreshCw, Eye, FileSpreadsheet, Barcode, Printer } from 'lucide-react';
 import { calculateGodownStock, calculateProductStocks, normalizeGodownKey } from '../lib/voucherUtils';
+import { getProductBarcode } from '../lib/barcodeUtils';
 import * as XLSX from 'xlsx';
 
 interface ProductSummaryModalProps {
   product: Product;
   companyId: string;
   onClose: () => void;
+  onPrintLabel?: (product: Product) => void;
 }
 
-export default function ProductSummaryModal({ product, companyId, onClose }: ProductSummaryModalProps) {
+export default function ProductSummaryModal({ product, companyId, onClose, onPrintLabel }: ProductSummaryModalProps) {
   const { t } = useTranslation();
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [ledgers, setLedgers] = useState<any[]>([]);
@@ -388,15 +390,43 @@ export default function ProductSummaryModal({ product, companyId, onClose }: Pro
               <p className="text-[11px] text-sky-200 font-medium mt-0.5 truncate">
                 Group: {product.stockGroup || 'Primary'} · {product.hsnCode ? `HSN Code: ${product.hsnCode}` : 'No HSN Code'} · Unit: {product.unit} · GST Rate: {product.gstRate}%
               </p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] font-mono text-white/90">
+                {product.sku?.trim() && (
+                  <span>SKU: <strong className="text-amber-200">{product.sku}</strong></span>
+                )}
+                <span className="inline-flex items-center gap-1">
+                  <Barcode size={12} className="text-amber-300" />
+                  <span>
+                    {product.barcode?.trim() ? product.barcode : `${getProductBarcode(product)} (Auto)`}
+                    {product.barcodeType ? ` · ${product.barcodeType}` : ''}
+                  </span>
+                </span>
+                {(product.additionalBarcodes?.length || 0) > 0 && (
+                  <span className="text-sky-200">
+                    Extra: {product.additionalBarcodes!.join(', ')}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-          <button 
-            type="button"
-            onClick={onClose} 
-            className="px-2.5 py-1 text-white bg-white/15 hover:bg-white/25 font-bold font-mono text-xs border border-white/20 rounded-lg transition-colors flex items-center gap-1 cursor-pointer shrink-0"
-          >
-            <X size={14} /> <span>Esc</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onPrintLabel && (
+              <button
+                type="button"
+                onClick={() => onPrintLabel(product)}
+                className="px-2.5 py-1 text-slate-950 bg-amber-400 hover:bg-amber-300 font-bold text-xs rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+              >
+                <Printer size={13} /> <span>Print Label</span>
+              </button>
+            )}
+            <button 
+              type="button"
+              onClick={onClose} 
+              className="px-2.5 py-1 text-white bg-white/15 hover:bg-white/25 font-bold font-mono text-xs border border-white/20 rounded-lg transition-colors flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <X size={14} /> <span>Esc</span>
+            </button>
+          </div>
         </div>
 
         {/* Modal Content container */}

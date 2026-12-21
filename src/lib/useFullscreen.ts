@@ -50,7 +50,7 @@ export function useFullscreen() {
         } else if (el.msRequestFullscreen) {
           await el.msRequestFullscreen();
         } else {
-          toast.info('Full screen ke liye keyboard par F11 press karein');
+          toast.info('Press F11 on your keyboard to enter fullscreen');
         }
       } else {
         if (doc.exitFullscreen) {
@@ -64,7 +64,7 @@ export function useFullscreen() {
         }
       }
     } catch {
-      toast.info('Preview window me full screen blocked hai — browser me F11 press karein ya app ko new tab me kholein');
+      toast.info('Fullscreen is blocked inside the preview window — press F11 in your browser or open the app in a new tab');
     }
   }, []);
 

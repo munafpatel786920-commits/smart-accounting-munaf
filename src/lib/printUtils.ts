@@ -176,7 +176,7 @@ export function formatPdfBalance(amount: number, currencySymbol?: string): strin
  * Triggers native browser print scoped exclusively to a chosen target container,
  * avoiding popup blockers (window.open) inside iFrames.
  */
-export function triggerScopedPrint(target: 'voucher' | 'report' | 'payslip') {
+export function triggerScopedPrint(target: 'voucher' | 'report' | 'payslip' | 'cheque') {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   document.body.setAttribute('data-print-target', target);
 

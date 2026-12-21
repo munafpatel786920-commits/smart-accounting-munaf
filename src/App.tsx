@@ -17,6 +17,8 @@ import Settings from './pages/Settings';
 import CompanyManagement from './pages/CompanyManagement';
 import Payroll from './pages/Payroll';
 import BudgetsScenarios from './pages/BudgetsScenarios';
+import PriceLists from './pages/PriceLists';
+import ChequePrinting from './pages/ChequePrinting';
 import StockGroups from './pages/StockGroups';
 import Login from './pages/Login';
 import LoginSplash from './components/LoginSplash';
@@ -25,6 +27,7 @@ import { CompanyProvider, useCompany } from './contexts/CompanyContext';
 import { dataService, authService, isElectronEnvironment } from './services/dataService';
 import { toast, Toaster } from 'sonner';
 import { useTheme } from './lib/useTheme';
+import { hasActiveSession, clearActiveSession } from './lib/authSession';
 import './i18n';
 
 function AppContent() {
@@ -111,6 +114,20 @@ function AppContent() {
 
       try {
         if (authUser) {
+          // If the app was closed and reopened without signing out, force a fresh login
+          if (!hasActiveSession()) {
+            console.log("Stale persisted session detected after app reopen. Signing out.");
+            try {
+              sessionStorage.removeItem('smartAccounting_splashShown');
+            } catch {
+              // Ignore storage errors
+            }
+            setUser(null);
+            await authService.signOut();
+            setLoading(false);
+            return;
+          }
+
           const uid = authUser.uid;
 
           // If running in offline desktop workstation
@@ -197,6 +214,7 @@ function AppContent() {
           });
         } else {
           console.log("No authenticated user, setting user to null");
+          clearActiveSession();
           setUser(null);
           setLoading(false);
         }
@@ -482,6 +500,8 @@ function AppContent() {
           <Route path="stock-groups" element={<StockGroups />} />
           <Route path="payroll" element={<Payroll />} />
           <Route path="budgets" element={<BudgetsScenarios />} />
+          <Route path="price-lists" element={<PriceLists />} />
+          <Route path="cheque-printing" element={<ChequePrinting />} />
         </Route>
         <Route path="*" element={<Navigate to={user ? '/' : '/login'} replace />} />
       </Routes>

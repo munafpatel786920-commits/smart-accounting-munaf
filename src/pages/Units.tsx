@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, ArrowLeft, Search, Edit2, Trash2, Scale, X, Check } from 'lucide-react';
 import { useCompany } from '../contexts/CompanyContext';
-import { dataService } from '../services/dataService';
+import { dataService, authService } from '../services/dataService';
 import { UnitMaster } from '../types';
 import { toast } from 'sonner';
 
@@ -101,7 +101,7 @@ export default function Units() {
         uqc: formData.uqc || 'OTH-OTHERS',
         decimalPlaces: Number(formData.decimalPlaces) || 0,
         companyId: activeCompany.id,
-        createdBy: 'system',
+        createdBy: editingUnit?.createdBy || authService.getUser()?.uid || 'local-user',
         createdAt: editingUnit?.createdAt || new Date().toISOString()
       };
 

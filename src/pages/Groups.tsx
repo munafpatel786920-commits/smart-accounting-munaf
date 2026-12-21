@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Search, Edit2, Trash2, Layers, X, ArrowLeft } from 'lucide-react';
 import { useCompany } from '../contexts/CompanyContext';
-import { dataService } from '../services/dataService';
+import { dataService, authService } from '../services/dataService';
 import { GroupMaster } from '../types';
 import { TALLY_GROUPS, getGroupCategory } from '../constants';
 import { toast } from 'sonner';
@@ -91,7 +91,7 @@ export default function Groups() {
         usedForCalculation: !!formData.usedForCalculation,
         allocationMethod: formData.allocationMethod || 'Not Applicable',
         companyId: activeCompany.id,
-        createdBy: 'system',
+        createdBy: editingGroup?.createdBy || authService.getUser()?.uid || 'local-user',
         createdAt: editingGroup?.createdAt || new Date().toISOString()
       };
 

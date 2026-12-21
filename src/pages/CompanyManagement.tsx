@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dataService, authService } from '../services/dataService';
+import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
+import { doc, setDoc } from 'firebase/firestore';
+import { db, auth } from '../firebase';
 import { Company } from '../types';
 import { 
   Plus, Edit2, Trash2, Download, Upload, AlertCircle, 
@@ -201,12 +203,30 @@ export default function CompanyManagement() {
           });
         }
       } else {
+        const nowIso = new Date().toISOString();
         const res = await dataService.addDocument('companies', {
           ...baseData,
+          memberIds: [uid],
           createdBy: uid,
-          createdAt: new Date().toISOString()
+          createdAt: nowIso
         });
         const newCompanyId = res.id;
+
+        if (!isElectronEnvironment() && !isDemoMode() && auth.currentUser?.uid) {
+          try {
+            await setDoc(doc(db, 'companies', newCompanyId, 'members', uid), {
+              uid,
+              email: auth.currentUser.email || '',
+              role: 'company_admin',
+              active: true,
+              addedBy: uid,
+              createdAt: nowIso,
+              updatedAt: nowIso
+            });
+          } catch (memberErr) {
+            console.warn('Could not write creator membership record:', memberErr);
+          }
+        }
 
         // Initialize default cash, pl, purchase, sales, cgst, sgst, igst ledgers
         const cashId = `default_cash_${newCompanyId}`;

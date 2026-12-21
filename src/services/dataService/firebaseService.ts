@@ -21,7 +21,8 @@ import {
   signOut as firebaseSignOut,
   onAuthStateChanged as firebaseOnAuthStateChanged
 } from 'firebase/auth';
-import { db, auth } from '../../firebase';
+import { db, auth, authPersistenceReady } from '../../firebase';
+import { markActiveSession, clearActiveSession } from '../../lib/authSession';
 import {
   IDataService,
   QueryCondition,
@@ -448,15 +449,22 @@ export class FirebaseDataService implements IDataService {
   }
 
   async signInWithGoogle(): Promise<AuthUser> {
-    const provider = new GoogleAuthProvider();
-    const result = await signInWithPopup(auth, provider);
-    const user = result.user;
-    return {
-      uid: user.uid,
-      email: user.email,
-      displayName: user.displayName,
-      isLocalUser: false
-    };
+    await authPersistenceReady;
+    markActiveSession();
+    try {
+      const provider = new GoogleAuthProvider();
+      const result = await signInWithPopup(auth, provider);
+      const user = result.user;
+      return {
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+        isLocalUser: false
+      };
+    } catch (err) {
+      clearActiveSession();
+      throw err;
+    }
   }
 
   async signInLocal(): Promise<AuthUser> {
@@ -464,13 +472,23 @@ export class FirebaseDataService implements IDataService {
   }
 
   async signOut(): Promise<void> {
+    clearActiveSession();
     await firebaseSignOut(auth);
   }
 
   async backupDatabase(): Promise<BackupResult> {
     try {
-      const collectionsToBackup = [
-        'companies',
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        return {
+          success: false,
+          filename: '',
+          error: 'You must be signed in to create a backup.'
+        };
+      }
+
+      const isRootSuperAdmin = (currentUser.email || '').toLowerCase() === 'patelmunaf90@gmail.com';
+      const companyScopedCollections = [
         'ledgers',
         'vouchers',
         'products',
@@ -480,17 +498,49 @@ export class FirebaseDataService implements IDataService {
         'voucher_templates',
         'employees',
         'payheads',
-        'payruns',
-        'users'
+        'payruns'
       ];
 
       const backupData: Record<string, any[]> = {};
       const recordCounts: Record<string, number> = {};
 
-      for (const col of collectionsToBackup) {
-        const docs = await this.getDocuments(col);
-        backupData[col] = docs;
-        recordCounts[col] = docs.length;
+      if (isRootSuperAdmin) {
+        const allCollections = ['companies', ...companyScopedCollections, 'users'];
+        for (const col of allCollections) {
+          const docs = await this.getDocuments(col);
+          backupData[col] = docs;
+          recordCounts[col] = docs.length;
+        }
+      } else {
+        const [ownedCompanies, memberCompanies] = await Promise.all([
+          this.getDocuments('companies', [{ field: 'createdBy', operator: '==', value: currentUser.uid }]),
+          this.getDocuments('companies', [{ field: 'memberIds', operator: 'array-contains', value: currentUser.uid }])
+        ]);
+        const companyMap = new Map<string, any>();
+        for (const c of [...ownedCompanies, ...memberCompanies]) {
+          if (c?.id) companyMap.set(c.id, c);
+        }
+        const authorizedCompanies = Array.from(companyMap.values());
+        backupData['companies'] = authorizedCompanies;
+        recordCounts['companies'] = authorizedCompanies.length;
+
+        const companyIds = authorizedCompanies.map((c) => c.id).filter(Boolean) as string[];
+        for (const col of companyScopedCollections) {
+          const byId = new Map<string, any>();
+          for (const cid of companyIds) {
+            const docs = await this.getDocuments(col, [{ field: 'companyId', operator: '==', value: cid }]);
+            for (const d of docs) {
+              if (d?.id) byId.set(d.id, d);
+            }
+          }
+          const list = Array.from(byId.values());
+          backupData[col] = list;
+          recordCounts[col] = list.length;
+        }
+
+        const ownUserDoc = await this.getDocument('users', currentUser.uid);
+        backupData['users'] = ownUserDoc ? [ownUserDoc] : [];
+        recordCounts['users'] = backupData['users'].length;
       }
 
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 16);

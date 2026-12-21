@@ -1,6 +1,7 @@
 import { IDataService, AuthUser } from './types';
 import { FirebaseDataService } from './firebaseService';
 import { LocalSqliteService } from './localSqliteService';
+import { markActiveSession, clearActiveSession } from '../../lib/authSession';
 
 const DEMO_MODE_KEY = 'smartAccounting_demoMode';
 const AUTH_MODE_EVENT = 'smartAccounting-auth-mode-change';
@@ -8,8 +9,8 @@ let demoModeMemoryFlag = false;
 
 function safeSetStorage(key: string, value: string) {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(key, value);
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.setItem(key, value);
     }
   } catch {
     // Ignore storage errors
@@ -18,9 +19,20 @@ function safeSetStorage(key: string, value: string) {
 
 function safeRemoveStorage(key: string) {
   try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.removeItem(key);
+    if (typeof window !== 'undefined') {
+      window.sessionStorage?.removeItem(key);
+      // Clean up any legacy persistent flag from earlier versions
+      window.localStorage?.removeItem(key);
     }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+// Clear legacy localStorage demo flag so reopening the app requires fresh sign-in
+if (typeof window !== 'undefined') {
+  try {
+    window.localStorage?.removeItem(DEMO_MODE_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -40,7 +52,7 @@ export function isDemoMode(): boolean {
   if (demoModeMemoryFlag) return true;
   if (typeof window === 'undefined') return false;
   try {
-    return localStorage.getItem(DEMO_MODE_KEY) === 'true';
+    return window.sessionStorage?.getItem(DEMO_MODE_KEY) === 'true';
   } catch {
     return false;
   }
@@ -217,13 +229,28 @@ export const authService = {
   signInWithGoogle(): Promise<AuthUser> {
     return getDataService().signInWithGoogle();
   },
-  signInLocal(email?: string, password?: string): Promise<AuthUser> {
-    return getDataService().signInLocal(email, password);
+  async signInLocal(email?: string, password?: string): Promise<AuthUser> {
+    markActiveSession();
+    try {
+      return await getDataService().signInLocal(email, password);
+    } catch (err) {
+      clearActiveSession();
+      throw err;
+    }
   },
   async enterDemoMode(): Promise<AuthUser> {
+    markActiveSession();
     demoModeMemoryFlag = true;
     safeSetStorage(DEMO_MODE_KEY, 'true');
-    const demoUser = await sqliteInstance.signInLocal('demo@smartaccounting.local', 'demo');
+    let demoUser: AuthUser;
+    try {
+      demoUser = await sqliteInstance.signInLocal('demo@smartaccounting.local', 'demo');
+    } catch (err) {
+      demoModeMemoryFlag = false;
+      safeRemoveStorage(DEMO_MODE_KEY);
+      clearActiveSession();
+      throw err;
+    }
     await Promise.race([
       seedDemoWorkspaceIfEmpty(demoUser.uid),
       new Promise<void>((resolve) => {
@@ -241,6 +268,7 @@ export const authService = {
   },
   async signOut(): Promise<void> {
     const wasDemo = isDemoMode();
+    clearActiveSession();
     demoModeMemoryFlag = false;
     safeRemoveStorage(DEMO_MODE_KEY);
     if (wasDemo) {

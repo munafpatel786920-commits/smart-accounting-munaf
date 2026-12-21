@@ -24,6 +24,7 @@ class ElectronSqliteEngine {
       employees: {},
       payheads: {},
       payruns: {},
+      priceLists: {},
       settings: {}
     };
     this.ensureDirectories();

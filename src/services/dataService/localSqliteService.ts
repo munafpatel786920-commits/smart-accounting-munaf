@@ -9,6 +9,7 @@ import {
   RestoreResult,
   ImportResult
 } from './types';
+import { markActiveSession, clearActiveSession } from '../../lib/authSession';
 
 declare global {
   interface Window {
@@ -60,27 +61,16 @@ export class LocalSqliteService implements IDataService {
 
   private restoreLocalUser() {
     try {
-      const saved = localStorage.getItem(LOCAL_STORAGE_USER_KEY);
+      // Remove legacy persistent offline user so reopening the app requires fresh login
+      localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
+      const saved = sessionStorage.getItem(LOCAL_STORAGE_USER_KEY);
       if (saved) {
         this.currentLocalUser = JSON.parse(saved);
       } else {
-        // Default local offline user
-        this.currentLocalUser = {
-          uid: 'offline_admin_user',
-          email: 'offline@smartaccounting.local',
-          displayName: 'Offline Admin',
-          role: 'admin',
-          isLocalUser: true
-        };
+        this.currentLocalUser = null;
       }
     } catch {
-      this.currentLocalUser = {
-        uid: 'offline_admin_user',
-        email: 'offline@smartaccounting.local',
-        displayName: 'Offline Admin',
-        role: 'admin',
-        isLocalUser: true
-      };
+      this.currentLocalUser = null;
     }
   }
 
@@ -460,6 +450,19 @@ export class LocalSqliteService implements IDataService {
         raw_json TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS priceLists (
+        id TEXT PRIMARY KEY,
+        name TEXT,
+        type TEXT,
+        applicableFrom TEXT,
+        isDefault INTEGER,
+        isActive INTEGER,
+        companyId TEXT,
+        createdBy TEXT,
+        createdAt TEXT,
+        raw_json TEXT
+      );
+
       CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT,
@@ -496,6 +499,7 @@ export class LocalSqliteService implements IDataService {
       CREATE INDEX IF NOT EXISTS idx_payruns_company ON payruns(companyId);
       CREATE INDEX IF NOT EXISTS idx_stockGroups_company ON stockGroups(companyId);
       CREATE INDEX IF NOT EXISTS idx_groups_company ON groups(companyId);
+      CREATE INDEX IF NOT EXISTS idx_priceLists_company ON priceLists(companyId);
     `;
 
     this.db.run(schema);
@@ -919,8 +923,14 @@ export class LocalSqliteService implements IDataService {
   }
 
   async signInLocal(email?: string, password?: string): Promise<AuthUser> {
+    markActiveSession();
     if (this.isElectron() && window.electronAPI) {
-      return window.electronAPI.auth.signInLocal(email, password);
+      try {
+        return await window.electronAPI.auth.signInLocal(email, password);
+      } catch (err) {
+        clearActiveSession();
+        throw err;
+      }
     }
 
     const isSuperAdmin = (email?.toLowerCase().trim() === 'patelmunaf90@gmail.com');
@@ -933,7 +943,8 @@ export class LocalSqliteService implements IDataService {
     };
     this.currentLocalUser = user;
     try {
-      localStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify(user));
+      localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
+      sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify(user));
     } catch {
       // Ignore storage errors in restricted contexts
     }
@@ -942,6 +953,7 @@ export class LocalSqliteService implements IDataService {
   }
 
   async signOut(): Promise<void> {
+    clearActiveSession();
     if (this.isElectron() && window.electronAPI) {
       await window.electronAPI.auth.signOut();
       return;
@@ -949,6 +961,7 @@ export class LocalSqliteService implements IDataService {
 
     this.currentLocalUser = null;
     try {
+      sessionStorage.removeItem(LOCAL_STORAGE_USER_KEY);
       localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
     } catch {
       // Ignore storage errors in restricted contexts

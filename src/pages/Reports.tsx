@@ -21,7 +21,8 @@ import {
   getAffectedProductIdsFromVoucher,
   cleanupOrphanedStockItemsAndGroups
 } from '../lib/voucherUtils';
-import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, Pencil, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity, ArrowLeft, Layers, ChevronRight, Upload, QrCode, Bell } from 'lucide-react';
+import { FileText, Download, Printer, Package, TrendingUp, TrendingDown, Landmark, Building2, Calendar, MapPin, X, Trash2, Pencil, MessageCircle, Sparkles, Loader2, Bot, Target, GitBranch, ArrowRight, Activity, ArrowLeft, Layers, ChevronRight, Upload, QrCode, Bell, Search } from 'lucide-react';
+import { getProductBarcode, matchesProductSearch } from '../lib/barcodeUtils';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -163,6 +164,7 @@ export default function Reports() {
   const [selectedCostCategoryId, setSelectedCostCategoryId] = useState<string>('all');
   const [selectedGodownId, setSelectedGodownId] = useState<string>('all');
   const [selectedStockGroup, setSelectedStockGroup] = useState<string>('ALL');
+  const [stockSearchTerm, setStockSearchTerm] = useState<string>('');
   const [selectedBudgetId, setSelectedBudgetId] = useState<string>(searchParams.get('budgetId') || '');
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>(searchParams.get('scenarioId') || '');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -453,8 +455,13 @@ export default function Reports() {
   }, [availableStockGroupNames, products, resolveProductStockGroup]);
 
   const filteredStockProducts = React.useMemo(() => {
-    return products.filter(p => selectedStockGroup === 'ALL' || resolveProductStockGroup(p) === selectedStockGroup);
-  }, [products, selectedStockGroup, resolveProductStockGroup]);
+    return products.filter(p => {
+      const matchesGroup = selectedStockGroup === 'ALL' || resolveProductStockGroup(p) === selectedStockGroup;
+      if (!matchesGroup) return false;
+      if (!stockSearchTerm.trim()) return true;
+      return matchesProductSearch(p, stockSearchTerm, [resolveProductStockGroup(p)]);
+    });
+  }, [products, selectedStockGroup, stockSearchTerm, resolveProductStockGroup]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -2797,39 +2804,87 @@ export default function Reports() {
             ))}
           </div>
           {reportType === 'STOCK' && (
-            <div className="space-y-0.5 flex-1 min-w-[200px] max-w-[280px]">
-              <label className="text-[10px] font-bold text-[#0f2942] uppercase">Stock Group</label>
-              <select
-                value={selectedStockGroup}
-                onChange={(e) => { setSelectedStockGroup(e.target.value); setSelectedIndex(0); }}
-                className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
-              >
-                <option value="ALL">All Stock Groups ({products.length})</option>
-                {displayStockGroupNames.map(groupName => (
-                  <option key={groupName} value={groupName}>
-                    {groupName} ({products.filter(p => resolveProductStockGroup(p) === groupName).length})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {reportType === 'GODOWN_SUMMARY' && (
-            <div className="space-y-0.5 flex-1 min-w-[200px] flex items-end gap-2">
-              <div className="flex-1">
-                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Select Godown</label>
+            <>
+              <div className="space-y-0.5 flex-1 min-w-[200px] max-w-[280px]">
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Stock Group</label>
                 <select
-                  value={selectedGodownId}
-                  onChange={(e) => setSelectedGodownId(e.target.value)}
+                  value={selectedStockGroup}
+                  onChange={(e) => { setSelectedStockGroup(e.target.value); setSelectedIndex(0); }}
                   className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
                 >
-                  <option value="all">All Godowns</option>
-                  <option value="Main Location">Main Location</option>
-                  {godowns.map(g => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
+                  <option value="ALL">All Stock Groups ({products.length})</option>
+                  {displayStockGroupNames.map(groupName => (
+                    <option key={groupName} value={groupName}>
+                      {groupName} ({products.filter(p => resolveProductStockGroup(p) === groupName).length})
+                    </option>
                   ))}
                 </select>
               </div>
-            </div>
+              <div className="space-y-0.5 flex-1 min-w-[220px] max-w-[300px]">
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Search Item / SKU / Barcode</label>
+                <div className="relative">
+                  <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={stockSearchTerm}
+                    onChange={(e) => { setStockSearchTerm(e.target.value); setSelectedIndex(0); }}
+                    placeholder="Item name, SKU, barcode, HSN..."
+                    className="block w-full pl-8 pr-7 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-semibold font-mono outline-none focus:border-[#0f2942]"
+                  />
+                  {stockSearchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setStockSearchTerm('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+          {reportType === 'GODOWN_SUMMARY' && (
+            <>
+              <div className="space-y-0.5 flex-1 min-w-[200px] flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="text-[10px] font-bold text-[#0f2942] uppercase">Select Godown</label>
+                  <select
+                    value={selectedGodownId}
+                    onChange={(e) => setSelectedGodownId(e.target.value)}
+                    className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
+                  >
+                    <option value="all">All Godowns</option>
+                    <option value="Main Location">Main Location</option>
+                    {godowns.map(g => (
+                      <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="space-y-0.5 flex-1 min-w-[220px] max-w-[300px]">
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Search Item / SKU / Barcode</label>
+                <div className="relative">
+                  <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={stockSearchTerm}
+                    onChange={(e) => { setStockSearchTerm(e.target.value); setSelectedIndex(0); }}
+                    placeholder="Item name, SKU, barcode, HSN..."
+                    className="block w-full pl-8 pr-7 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-semibold font-mono outline-none focus:border-[#0f2942]"
+                  />
+                  {stockSearchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setStockSearchTerm('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
           )}
           {reportType === 'LEDGER' && (
             <div className="space-y-0.5 flex-1 min-w-[200px] flex items-end gap-2">
@@ -5351,7 +5406,7 @@ export default function Reports() {
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs shadow-xs pb-8">
               <table className="w-full text-left">
             {reportType === 'STOCK' ? (
-              selectedStockGroup === 'ALL' ? (
+              selectedStockGroup === 'ALL' && !stockSearchTerm.trim() ? (
                 <>
                   <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                     <tr>
@@ -5467,7 +5522,11 @@ export default function Reports() {
                             </button>
                             <span className="text-amber-300 text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5">
                               <Layers size={14} />
-                              <span>Stock Group: {selectedStockGroup}</span>
+                              <span>
+                                {selectedStockGroup === 'ALL' && stockSearchTerm.trim()
+                                  ? `Search: "${stockSearchTerm.trim()}"`
+                                  : `Stock Group: ${selectedStockGroup}`}
+                              </span>
                             </span>
                             <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold normal-case">
                               {filteredStockProducts.length} {filteredStockProducts.length === 1 ? 'item' : 'items'}
@@ -5504,7 +5563,11 @@ export default function Reports() {
                               <Package size={14} className="text-[#0f2942]" />
                               <div>
                                 <span className="text-xs font-bold text-[#0f2942] block">{p.name}</span>
-                                <span className="text-[10px] text-slate-500">{p.hsnCode || '-'}</span>
+                                <span className="text-[10px] text-slate-500 font-mono">
+                                  {p.hsnCode || '-'}
+                                  {p.sku?.trim() ? ` · SKU: ${p.sku}` : ''}
+                                  {` · ${p.barcode?.trim() ? p.barcode : `${getProductBarcode(p)} (Auto)`}`}
+                                </span>
                               </div>
                             </div>
                           </td>
@@ -5534,7 +5597,9 @@ export default function Reports() {
                     {filteredStockProducts.length === 0 && (
                       <tr>
                         <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
-                          No stock items found in Stock Group &quot;{selectedStockGroup}&quot;
+                          {stockSearchTerm.trim()
+                            ? `No stock items matched "${stockSearchTerm.trim()}" (try Name, SKU, Barcode, or HSN)`
+                            : `No stock items found in Stock Group "${selectedStockGroup}"`}
                         </td>
                       </tr>
                     )}
@@ -5542,7 +5607,9 @@ export default function Reports() {
                   {filteredStockProducts.length > 0 && (
                     <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300 border-b border-slate-200">
                       <tr>
-                        <td colSpan={6} className="px-4 py-2.5 text-[#0f2942]">Total Value ({selectedStockGroup})</td>
+                        <td colSpan={6} className="px-4 py-2.5 text-[#0f2942]">
+                          Total Value ({selectedStockGroup === 'ALL' && stockSearchTerm.trim() ? 'Matching Items' : selectedStockGroup})
+                        </td>
                         <td className="px-4 py-2.5 text-right text-[#0f2942] tabular-nums">
                           {formatCurrency(filteredStockProducts.reduce((sum, p) => {
                             const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
@@ -5567,6 +5634,9 @@ export default function Reports() {
                 <tbody className="divide-y divide-slate-200/80">
                   {canonicalGodownList.filter(g => selectedGodownId === 'all' || normalizeGodownKey(selectedGodownId, godowns) === g.id).map((g) => {
                     const godownProducts = products.filter(p => {
+                      if (stockSearchTerm.trim() && !matchesProductSearch(p, stockSearchTerm, [resolveProductStockGroup(p)])) {
+                        return false;
+                      }
                       const stock = calculateGodownStock(p.id!, g.id, vouchers, p.openingStock || 0, godowns);
                       return stock !== 0;
                     });
@@ -5590,7 +5660,11 @@ export default function Reports() {
                                   <Package size={14} className="text-[#0f2942]" />
                                   <div>
                                     <span className="text-xs font-bold text-[#0f2942] block">{p.name}</span>
-                                    <span className="text-[10px] text-slate-500">{p.hsnCode || '-'}</span>
+                                    <span className="text-[10px] text-slate-500 font-mono">
+                                      {p.hsnCode || '-'}
+                                      {p.sku?.trim() ? ` · SKU: ${p.sku}` : ''}
+                                      {` · ${p.barcode?.trim() ? p.barcode : `${getProductBarcode(p)} (Auto)`}`}
+                                    </span>
                                   </div>
                                 </div>
                               </td>
