@@ -25,6 +25,8 @@ import {
   Play,
   Upload,
   Globe,
+  Bot,
+  Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTheme } from '../lib/useTheme';
@@ -627,16 +629,16 @@ export default function Login() {
           </div>
 
           {/* Core Editorial Body */}
-          <div className="px-6 sm:px-8 py-5 flex-1 flex flex-col justify-between gap-5 overflow-y-auto custom-scrollbar">
+          <div className="px-6 sm:px-8 py-4 flex-1 flex flex-col justify-between gap-3 overflow-y-auto custom-scrollbar">
             {/* Hero Intro Block */}
-            <div className="border-b-2 border-[#0c2038] dark:border-sky-400/60 pb-4">
-              <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400 mb-1.5">
-                Double-Entry <span aria-hidden="true">·</span> Inventory <span aria-hidden="true">·</span> Statutory
+            <div className="border-b-2 border-[#0c2038] dark:border-sky-400/60 pb-3">
+              <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400 mb-1">
+                Double-Entry <span aria-hidden="true">·</span> Inventory <span aria-hidden="true">·</span> Statutory <span aria-hidden="true">·</span> AI Edition
               </p>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0c2038] dark:text-white tracking-tight leading-tight mb-2 text-balance">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0c2038] dark:text-white tracking-tight leading-tight mb-1.5 text-balance">
                 Smart Accounting
               </h1>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
                 A classic keyboard-driven ledger built for multi-country GST, VAT, and Sales Tax accounting,
                 slab-based invoicing, godown inventory, and audit-ready financial statements.
               </p>
@@ -645,7 +647,7 @@ export default function Login() {
             {/* Numbered Module / Capability Matrix */}
             <div className="space-y-3">
               <div>
-                <div className="grid grid-cols-12 pb-1.5 border-b border-slate-300 dark:border-slate-700 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <div className="grid grid-cols-12 pb-1 border-b border-slate-300 dark:border-slate-700 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   <div className="col-span-1">No.</div>
                   <div className="col-span-8">Module / Capability</div>
                   <div className="col-span-3 text-right">Scope</div>
@@ -653,19 +655,19 @@ export default function Login() {
 
                 <div className="divide-y divide-slate-200 dark:divide-slate-800 border-b border-slate-200 dark:divide-slate-800">
                   {CAPABILITY_ROWS.map((row) => (
-                    <div key={row.no} className="grid grid-cols-12 py-2.5 items-start gap-2">
+                    <div key={row.no} className="grid grid-cols-12 py-2 items-start gap-2">
                       <div className="col-span-1 text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500 pt-0.5">
                         {row.no}
                       </div>
                       <div className="col-span-8 pr-3">
-                        <div className="text-xs sm:text-sm font-bold text-[#0c2038] dark:text-white leading-snug">
+                        <div className="text-xs font-bold text-[#0c2038] dark:text-white leading-snug">
                           {row.title}
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
                           {row.description}
                         </p>
                       </div>
-                      <div className="col-span-3 text-right text-xs font-mono tabular-nums font-medium text-slate-600 dark:text-slate-300 pt-0.5 whitespace-nowrap">
+                      <div className="col-span-3 text-right text-[11px] font-mono tabular-nums font-medium text-slate-600 dark:text-slate-300 pt-0.5 whitespace-nowrap">
                         {row.scope}
                       </div>
                     </div>
@@ -673,8 +675,34 @@ export default function Login() {
                 </div>
               </div>
 
+              {/* AI Assistant & AI Insight Highlight Showcase */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 border border-slate-300 dark:border-slate-700 divide-y sm:divide-y-0 sm:divide-x divide-slate-300 dark:divide-slate-700 bg-slate-50/80 dark:bg-slate-900/50">
+                <div className="p-3">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0c2038] dark:text-sky-300 mb-1.5">
+                    <Bot size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>AI Assistant</span>
+                  </div>
+                  <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                    <li>• Create Vouchers, Ledgers &amp; Items via voice or chat</li>
+                    <li>• Scan Bill Photos, PDFs &amp; Excel to draft entries</li>
+                    <li>• Check Cash/Bank balance &amp; open any report instantly</li>
+                  </ul>
+                </div>
+                <div className="p-3">
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0c2038] dark:text-amber-300 mb-1.5">
+                    <Sparkles size={13} className="text-amber-600 dark:text-amber-400 shrink-0" />
+                    <span>AI Insight</span>
+                  </div>
+                  <ul className="space-y-1 text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                    <li>• Live analysis of Sales, Purchase, Stock &amp; Net Profit</li>
+                    <li>• Cash-flow warnings &amp; high-expense trend highlights</li>
+                    <li>• One-click executive summary on P&amp;L &amp; Smart Desk</li>
+                  </ul>
+                </div>
+              </div>
+
               {/* Clean Text Metadata Summary Strip (Zero Pills) */}
-              <div className="grid grid-cols-3 border-b border-slate-200 dark:border-slate-800 py-2.5 text-center text-xs text-slate-600 dark:text-slate-300 font-medium divide-x divide-slate-200 dark:divide-slate-800 tabular-nums">
+              <div className="grid grid-cols-3 border-b border-slate-200 dark:border-slate-800 py-2 text-center text-[11px] text-slate-600 dark:text-slate-300 font-medium divide-x divide-slate-200 dark:divide-slate-800 tabular-nums">
                 <div>14 Voucher Types</div>
                 <div>GST · VAT · Sales Tax</div>
                 <div>Admin · Accountant · Staff</div>
