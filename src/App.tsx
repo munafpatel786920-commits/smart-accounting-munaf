@@ -139,7 +139,7 @@ function AppContent() {
               uid: uid,
               email: authUser.email || 'offline@smartaccounting.local',
               displayName: authUser.displayName || 'Offline Administrator',
-              role: 'admin',
+              role: authUser.role === 'staff' ? 'staff' : 'admin',
               suspended: false,
               createdAt: new Date().toISOString()
             };

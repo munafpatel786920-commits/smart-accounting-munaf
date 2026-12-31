@@ -25,11 +25,44 @@ export interface AuthUser {
   displayName: string | null;
   role?: 'admin' | 'staff';
   isLocalUser?: boolean;
+  activationKey?: string;
+}
+
+export interface LocalStoragePaths {
+  userDataPath: string;
+  dbDir: string;
+  dbPath: string;
+  backupDir: string;
+}
+
+export interface LocalLicenseInfo {
+  id: string;
+  email: string;
+  displayName: string;
+  role: 'admin' | 'staff';
+  activationKey: string;
+  verificationType: 'online-once' | 'airgapped-signed';
+  activatedAt: string;
+  expiresAt?: string | null;
+}
+
+export interface OfflineActivationPayload {
+  uid?: string;
+  email: string;
+  displayName?: string;
+  role?: 'admin' | 'staff';
+  password: string;
+  activationKey: string;
+  verificationType: 'online-once' | 'airgapped-signed';
+  signedToken?: string;
+  publicKeyPem?: string;
 }
 
 export interface BackupResult {
   success: boolean;
   filename: string;
+  path?: string;
+  canceled?: boolean;
   dataUrl?: string;
   binaryData?: Uint8Array;
   error?: string;
@@ -38,6 +71,7 @@ export interface BackupResult {
 
 export interface RestoreResult {
   success: boolean;
+  canceled?: boolean;
   count?: number;
   error?: string;
   restoredCollections?: Record<string, number>;

@@ -283,6 +283,16 @@ export const authService = {
   }
 };
 
+export const offlineStorageService = {
+  getStoragePaths: () => sqliteInstance.getStoragePaths(),
+  openDataFolder: () => sqliteInstance.openDataFolder(),
+  saveBackupDialog: () => sqliteInstance.saveBackupDialog(),
+  openRestoreDialog: () => sqliteInstance.openRestoreDialog(),
+  getLocalLicenseStatus: () => sqliteInstance.getLocalLicenseStatus(),
+  activateLocalLicense: (payload: Parameters<typeof sqliteInstance.activateLocalLicense>[0]) =>
+    sqliteInstance.activateLocalLicense(payload)
+};
+
 export * from './types';
 export { FirebaseDataService } from './firebaseService';
 export { LocalSqliteService } from './localSqliteService';

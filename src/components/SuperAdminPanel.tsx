@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Users, Receipt, LogOut, Search, 
   Trash2, ShieldCheck, ShieldAlert, Sparkles, RefreshCw, KeyRound, 
-  UserPlus, Check, X, Edit3, Eye, EyeOff, Key, UserCheck, ShieldClose, Copy, Clock, Ban, Maximize2, Minimize2, Sun, Moon 
+  UserPlus, Check, X, Edit3, Eye, EyeOff, Key, UserCheck, ShieldClose, Copy, Clock, Ban, Maximize2, Minimize2, Sun, Moon, Download 
 } from 'lucide-react';
 import { 
   collection, onSnapshot, doc, deleteDoc, updateDoc, setDoc,
@@ -210,6 +210,54 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
       toast.success('Activation key entry removed');
     } catch (err: any) {
       toast.error('Failed to delete key: ' + err.message);
+    }
+  };
+
+  const handleExportOfflineLicense = async (keyRecord: ActivationKeyRecord) => {
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        toast.error('Please sign in again to export an offline license.');
+        return;
+      }
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch('/api/admin/generate-offline-key', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`
+        },
+        body: JSON.stringify({ activationKey: keyRecord.activationKey })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        toast.error(data?.error || 'Could not generate offline .LIC file.');
+        return;
+      }
+
+      const fileContent = JSON.stringify(
+        {
+          format: 'SmartAccountingOfflineLicenseV1',
+          activationKey: keyRecord.activationKey,
+          email: keyRecord.email,
+          signedToken: data.signedToken,
+          payload: data.payload
+        },
+        null,
+        2
+      );
+      const blob = new Blob([fileContent], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = data.filename || `SmartAccounting_${keyRecord.activationKey}.lic`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      toast.success(`Downloaded offline license ${data.filename}`);
+    } catch (err: any) {
+      toast.error('Offline export failed: ' + (err?.message || 'Unknown error'));
     }
   };
 
@@ -841,7 +889,7 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
                         {lastIssuedKey.activationKey}
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="grid grid-cols-3 gap-1.5 pt-1">
                       <button
                         type="button"
                         onClick={() => handleCopyText(lastIssuedKey.activationKey, 'last-key-only')}
@@ -854,7 +902,7 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
                         type="button"
                         onClick={() =>
                           handleCopyText(
-                            `Smart Accounting Login Activation\nUser ID (Email): ${lastIssuedKey.email}\nActivation Key: ${lastIssuedKey.activationKey}\nSteps: Open Login Page -> Click "First-Time Activation" -> Enter Key, Email ID, Password & Retype Password.`,
+                            `Smart Accounting (AI Edition) Activation\nUser ID (Email): ${lastIssuedKey.email}\nActivation Key: ${lastIssuedKey.activationKey}\nWorks in Online Web & Offline Desktop PC.\nSteps: Open Login Page -> Click "Activate New License" -> Enter Key, Email ID, Create Password & Retype Password.`,
                             'last-key-full',
                             'Access invite details'
                           )
@@ -862,9 +910,21 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
                         className="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold uppercase flex items-center justify-center gap-1 cursor-pointer"
                       >
                         {copiedKeyId === 'last-key-full' ? <Check size={12} /> : <Copy size={12} />}
-                        <span>Copy Invite</span>
+                        <span>Invite</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportOfflineLicense(lastIssuedKey)}
+                        className="py-1.5 px-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-[10px] font-bold uppercase flex items-center justify-center gap-1 cursor-pointer"
+                        title="Download signed .LIC file for air-gapped offline PCs"
+                      >
+                        <Download size={12} />
+                        <span>.LIC</span>
                       </button>
                     </div>
+                    <p className="text-[10px] text-emerald-800/80 text-center">
+                      Supports both Online Web &amp; Offline Desktop PC activation.
+                    </p>
                   </div>
                 )}
               </form>
@@ -1047,6 +1107,17 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
                         </td>
                         <td className="p-3.5 text-center">
                           <div className="flex items-center justify-center gap-1.5">
+                            {k.status !== 'revoked' && (
+                              <button
+                                type="button"
+                                onClick={() => handleExportOfflineLicense(k)}
+                                className="px-2 py-1 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-md font-bold text-[10px] uppercase inline-flex items-center gap-1 cursor-pointer"
+                                title="Download signed offline .LIC file"
+                              >
+                                <Download size={10} />
+                                <span>.LIC</span>
+                              </button>
+                            )}
                             {k.status === 'pending' && (
                               <button
                                 type="button"

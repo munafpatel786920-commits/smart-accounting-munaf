@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "crypto";
 import { GoogleGenAI, Type } from "@google/genai";
 
 function parseJsonSafe(rawText) {
@@ -2551,13 +2552,82 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
     return { adminApp, authAdmin, dbAdmin, projectId, databaseId: databaseId || "(default)" };
   };
 
-  app.post("/api/auth/activate-key", async (req, res) => {
+  const getOfflineSigningKeyPem = () => {
+    const raw = (process.env.OFFLINE_LICENSE_PRIVATE_KEY || "").trim();
+    if (!raw || raw === "MY_OFFLINE_LICENSE_PRIVATE_KEY") return "";
+    return raw.replace(/\\n/g, "\n");
+  };
+
+  const getOfflinePublicKeyPem = () => {
+    const configured = (process.env.OFFLINE_LICENSE_PUBLIC_KEY || process.env.VITE_OFFLINE_LICENSE_PUBLIC_KEY || "").trim();
+    if (configured) return configured.replace(/\\n/g, "\n");
+    const priv = getOfflineSigningKeyPem();
+    if (!priv) return "";
     try {
-      const { activationKey, email, password, mode } = req.body || {};
+      const pubKey = crypto.createPublicKey(priv);
+      return pubKey.export({ type: "spki", format: "pem" }).toString();
+    } catch {
+      return "";
+    }
+  };
+
+  const signOfflineLicenseToken = (payloadObj) => {
+    const privPem = getOfflineSigningKeyPem();
+    if (!privPem) return null;
+    try {
+      const payloadBytes = Buffer.from(JSON.stringify(payloadObj), "utf8");
+      const signatureBytes = crypto.sign(null, payloadBytes, privPem);
+      return `SA1.${payloadBytes.toString("base64url")}.${signatureBytes.toString("base64url")}`;
+    } catch (err) {
+      console.error("Failed to sign offline license token:", err?.message || err);
+      return null;
+    }
+  };
+
+  const setDesktopActivationCors = (req, res) => {
+    const origin = String(req.headers.origin || "");
+    const appUrlOrigin = (() => {
+      try {
+        return process.env.APP_URL ? new URL(process.env.APP_URL).origin : "";
+      } catch {
+        return "";
+      }
+    })();
+    if (origin === "null" || origin.startsWith("file://")) {
+      res.setHeader("Access-Control-Allow-Origin", origin || "null");
+    } else if (origin && (origin === appUrlOrigin || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+    } else if (!origin) {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+    }
+    res.setHeader("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Vary", "Origin");
+  };
+
+  app.options("/api/auth/activate-key", (req, res) => {
+    setDesktopActivationCors(req, res);
+    res.sendStatus(204);
+  });
+
+  app.get("/api/auth/license-public-key", (req, res) => {
+    setDesktopActivationCors(req, res);
+    const publicKeyPem = getOfflinePublicKeyPem();
+    res.json({
+      configured: Boolean(publicKeyPem),
+      publicKeyPem: publicKeyPem || null,
+    });
+  });
+
+  app.post("/api/auth/activate-key", async (req, res) => {
+    setDesktopActivationCors(req, res);
+    try {
+      const { activationKey, email, password, mode, clientType } = req.body || {};
       const normalizedKey = typeof activationKey === "string" ? activationKey.trim().toUpperCase() : "";
       const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
       const cleanPassword = typeof password === "string" ? password : "";
       const flowMode = mode === "reactivate" ? "reactivate" : "activate";
+      const isOfflineDesktop = clientType === "offline_desktop";
 
       if (!normalizedKey || normalizedKey.length > 64 || !/^[A-Z0-9_-]+$/.test(normalizedKey)) {
         return res.status(400).json({ error: "Please enter a valid License / Activation Key." });
@@ -2566,6 +2636,9 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         return res.status(400).json({ error: "Please enter a valid Email ID." });
       }
       if (flowMode === "activate" && cleanPassword.length < 6) {
+        return res.status(400).json({ error: "Password must be at least 6 characters long." });
+      }
+      if (isOfflineDesktop && flowMode === "reactivate" && cleanPassword.length > 0 && cleanPassword.length < 6) {
         return res.status(400).json({ error: "Password must be at least 6 characters long." });
       }
 
@@ -2682,7 +2755,19 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         status: "activated",
         activatedAt: nowIso,
         activatedUid: registeredUid,
+        ...(isOfflineDesktop ? { lastOfflineActivationAt: nowIso } : {}),
       });
+
+      const licensePayload = {
+        uid: registeredUid,
+        email: cleanEmail,
+        displayName,
+        role: assignedRole,
+        activationKey: normalizedKey,
+        issuedAt: nowIso,
+        edition: "Smart Accounting (AI Edition)",
+      };
+      const signedOfflineToken = isOfflineDesktop ? signOfflineLicenseToken(licensePayload) : null;
 
       res.json({
         success: true,
@@ -2690,7 +2775,12 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         email: cleanEmail,
         displayName,
         role: assignedRole,
-        message: "License activated and verified successfully.",
+        activationKey: normalizedKey,
+        activatedAt: nowIso,
+        signedOfflineToken,
+        message: isOfflineDesktop
+          ? "Offline desktop license verified and activated successfully."
+          : "License activated and verified successfully.",
       });
     } catch (error) {
       console.error("Error in activate-key endpoint:", error);
@@ -2703,6 +2793,106 @@ Rules: Return costCenterAllocations array with { costCenterName, categoryName, a
         });
       }
       res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post("/api/admin/generate-offline-key", async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization || "";
+      if (typeof authHeader !== "string" || !authHeader.startsWith("Bearer ")) {
+        return res.status(401).json({ error: "Missing or invalid authorization token." });
+      }
+      const idToken = authHeader.slice(7).trim();
+      if (!idToken) {
+        return res.status(401).json({ error: "Missing authorization token." });
+      }
+
+      const privPem = getOfflineSigningKeyPem();
+      if (!privPem) {
+        return res.status(503).json({
+          error:
+            "OFFLINE_LICENSE_PRIVATE_KEY is not configured on the server yet. Standard GS-XXXX keys still work via one-time online activation on the offline PC.",
+        });
+      }
+
+      const { activationKey, expiresAt } = req.body || {};
+      const normalizedKey = typeof activationKey === "string" ? activationKey.trim().toUpperCase() : "";
+      if (!normalizedKey || !/^[A-Z0-9_-]+$/.test(normalizedKey)) {
+        return res.status(400).json({ error: "Please provide a valid activation key." });
+      }
+
+      const { authAdmin, dbAdmin } = await getAdminServices();
+      let decodedToken;
+      try {
+        decodedToken = await authAdmin.verifyIdToken(idToken, true);
+      } catch {
+        return res.status(401).json({ error: "Invalid or expired authentication token." });
+      }
+
+      const ROOT_SUPER_ADMIN_EMAIL = "patelmunaf90@gmail.com";
+      const callerEmail = (decodedToken.email || "").toLowerCase();
+      let isAuthorizedSuperAdmin =
+        (decodedToken.email_verified === true && callerEmail === ROOT_SUPER_ADMIN_EMAIL) ||
+        decodedToken.superAdmin === true ||
+        decodedToken.role === "super_admin";
+
+      if (!isAuthorizedSuperAdmin && decodedToken.uid) {
+        const callerSnap = await dbAdmin.collection("users").doc(decodedToken.uid).get();
+        const callerData = callerSnap.exists ? callerSnap.data() : null;
+        if (
+          callerData &&
+          callerData.role === "super_admin" &&
+          callerData.suspended !== true &&
+          callerData.accessRevoked !== true
+        ) {
+          isAuthorizedSuperAdmin = true;
+        }
+      }
+
+      if (!isAuthorizedSuperAdmin) {
+        return res.status(403).json({ error: "Forbidden: Super Admin privileges required." });
+      }
+
+      const keySnap = await dbAdmin.collection("activation_keys").doc(normalizedKey).get();
+      if (!keySnap.exists) {
+        return res.status(404).json({ error: "Activation key record not found." });
+      }
+      const keyData = keySnap.data() || {};
+      if (keyData.status === "revoked") {
+        return res.status(403).json({ error: "Cannot export an offline license for a revoked key." });
+      }
+
+      const nowIso = new Date().toISOString();
+      const payload = {
+        uid: typeof keyData.activatedUid === "string" && keyData.activatedUid ? keyData.activatedUid : undefined,
+        email: String(keyData.email || "").trim().toLowerCase(),
+        displayName: String(keyData.displayName || "").trim() || String(keyData.email || "").split("@")[0],
+        role: keyData.role === "admin" ? "admin" : "staff",
+        activationKey: normalizedKey,
+        issuedAt: nowIso,
+        ...(expiresAt ? { expiresAt: String(expiresAt) } : {}),
+        edition: "Smart Accounting (AI Edition)",
+      };
+
+      const signedToken = signOfflineLicenseToken(payload);
+      if (!signedToken) {
+        return res.status(500).json({ error: "Failed to sign offline license file." });
+      }
+
+      await dbAdmin.collection("activation_keys").doc(normalizedKey).set(
+        { offlineLicenseExportedAt: nowIso },
+        { merge: true }
+      );
+
+      res.json({
+        success: true,
+        filename: `SmartAccounting_${normalizedKey}.lic`,
+        signedToken,
+        payload,
+      });
+    } catch (error) {
+      console.error("Error in generate-offline-key:", error);
+      res.status(500).json({ error: error?.message || "Failed to generate offline license file." });
     }
   });
 

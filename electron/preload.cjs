@@ -20,8 +20,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('db:deleteDocuments', { collection, conditions }),
     batchWrite: (operations) =>
       ipcRenderer.invoke('db:batchWrite', { operations }),
+    getPaths: () =>
+      ipcRenderer.invoke('db:getPaths'),
+    openDataFolder: () =>
+      ipcRenderer.invoke('db:openDataFolder'),
     backupDatabase: () =>
       ipcRenderer.invoke('db:backupDatabase'),
+    saveBackupDialog: () =>
+      ipcRenderer.invoke('db:saveBackupDialog'),
+    openRestoreDialog: () =>
+      ipcRenderer.invoke('db:openRestoreDialog'),
     restoreDatabase: (data) =>
       ipcRenderer.invoke('db:restoreDatabase', { data }),
     importFromFirebase: (data) =>
@@ -34,6 +42,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on(channel, listener);
       return () => ipcRenderer.removeListener(channel, listener);
     }
+  },
+  license: {
+    getStatus: () =>
+      ipcRenderer.invoke('license:getStatus'),
+    activateOffline: (payload) =>
+      ipcRenderer.invoke('license:activateOffline', payload)
   },
   auth: {
     getAuthUser: () =>

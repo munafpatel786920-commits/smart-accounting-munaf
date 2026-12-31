@@ -3,7 +3,7 @@ import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth, db, authPersistenceReady } from '../firebase';
 import { markActiveSession, clearActiveSession } from '../lib/authSession';
 import { doc, getDoc, getDocFromServer, setDoc, query, collection, where, getDocs } from 'firebase/firestore';
-import { authService, isElectronEnvironment } from '../services/dataService';
+import { authService, isElectronEnvironment, offlineStorageService } from '../services/dataService';
 import { useTranslation } from 'react-i18next';
 import {
   LogIn,
@@ -23,6 +23,8 @@ import {
   Maximize2,
   Minimize2,
   Play,
+  Upload,
+  Globe,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTheme } from '../lib/useTheme';
@@ -138,6 +140,48 @@ export default function Login() {
   const [showDemoVideo, setShowDemoVideo] = useState(false);
   const [showQuickTour, setShowQuickTour] = useState(false);
   const isOffline = isElectronEnvironment();
+  const [showServerConfig, setShowServerConfig] = useState(false);
+  const [onlineApiUrl, setOnlineApiUrl] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('smartAccounting_onlineApiUrl');
+      if (saved) return saved;
+    } catch {
+      // Ignore storage errors
+    }
+    const envUrl = (import.meta as any).env?.VITE_ONLINE_API_URL || '';
+    if (envUrl) return String(envUrl).replace(/\/$/, '');
+    if (typeof window !== 'undefined' && /^https?:/i.test(window.location.protocol)) {
+      return window.location.origin;
+    }
+    return '';
+  });
+  const licFileInputRef = React.useRef<HTMLInputElement>(null);
+
+  const handleImportLicFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const raw = (await file.text()).trim();
+      let token = raw;
+      if (raw.startsWith('{')) {
+        const parsed = JSON.parse(raw);
+        token = String(parsed.signedToken || parsed.token || '').trim();
+        if (parsed.payload?.email && !email) {
+          setEmail(String(parsed.payload.email));
+        }
+      }
+      if (!token.startsWith('SA1.')) {
+        toast.error('Invalid .lic file format.');
+        return;
+      }
+      setActivationKey(token);
+      toast.success('Offline license file loaded! Enter your email and set a local password.');
+    } catch {
+      toast.error('Could not read the selected .lic file.');
+    } finally {
+      if (licFileInputRef.current) licFileInputRef.current.value = '';
+    }
+  };
 
   const switchView = useCallback((nextView: RightPanelView) => {
     setError('');
@@ -322,30 +366,26 @@ export default function Login() {
     }
   };
 
-  // Handle License Activation / Reactivation
+  // Handle License Activation / Reactivation (supports BOTH Online Web & Offline Desktop PC)
   const handleActivateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
-    if (isOffline) {
-      const msg = 'First-Time Activation requires Online Firebase mode.';
-      setError(msg);
-      toast.error(msg);
-      return;
-    }
-
-    const normalizedKey = activationKey.trim().toUpperCase();
+    const rawKey = activationKey.trim();
+    const isSignedOfflineToken = rawKey.startsWith('SA1.');
+    const normalizedKey = isSignedOfflineToken ? rawKey : rawKey.toUpperCase();
     const cleanEmail = email.toLowerCase().trim();
+    const needsPassword = licenseView === 'activate' || isOffline;
 
     if (!normalizedKey || !cleanEmail) {
       setError('Please enter both License / Activation Key and your Email ID.');
       return;
     }
-    if (licenseView === 'activate' && password.length < 6) {
+    if (needsPassword && password.length < 6) {
       setError('Password must be at least 6 characters long.');
       return;
     }
-    if (licenseView === 'activate' && password !== confirmPassword) {
+    if (needsPassword && password !== confirmPassword) {
       setError('Password and Retype Password do not match.');
       return;
     }
@@ -353,6 +393,75 @@ export default function Login() {
     setLoading(true);
 
     try {
+      // Path 1: 100% Air-Gapped Signed Offline License Token / .LIC file (no internet needed)
+      if (isSignedOfflineToken) {
+        const publicKeyPem = (import.meta as any).env?.VITE_OFFLINE_LICENSE_PUBLIC_KEY || '';
+        await offlineStorageService.activateLocalLicense({
+          email: cleanEmail,
+          password,
+          activationKey: normalizedKey,
+          verificationType: 'airgapped-signed',
+          signedToken: normalizedKey,
+          publicKeyPem: publicKeyPem || undefined,
+        });
+        toast.success('Offline license file verified and activated locally on this PC!');
+        return;
+      }
+
+      // Path 2: Standard Super Admin key (GS-XXXX-XXXX-XXXX)
+      if (isOffline) {
+        const base = onlineApiUrl.trim().replace(/\/$/, '');
+        if (!base) {
+          setShowServerConfig(true);
+          const msg = 'Enter the Online Server URL once to verify your Super Admin key (or import an offline .LIC file).';
+          setError(msg);
+          toast.error(msg);
+          setLoading(false);
+          return;
+        }
+        try {
+          localStorage.setItem('smartAccounting_onlineApiUrl', base);
+        } catch {
+          // Ignore storage errors
+        }
+
+        const response = await fetch(`${base}/api/auth/activate-key`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            activationKey: normalizedKey,
+            email: cleanEmail,
+            password,
+            mode: licenseView === 'reactivate' ? 'reactivate' : 'activate',
+            clientType: 'offline_desktop',
+          }),
+        });
+
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result?.success) {
+          const msg = result?.error || 'Online verification failed. Check key, email, or internet connection.';
+          setError(msg);
+          toast.error(msg);
+          setLoading(false);
+          return;
+        }
+
+        await offlineStorageService.activateLocalLicense({
+          uid: result.uid,
+          email: result.email || cleanEmail,
+          displayName: result.displayName,
+          role: result.role === 'staff' ? 'staff' : 'admin',
+          password,
+          activationKey: result.activationKey || normalizedKey,
+          verificationType: 'online-once',
+          signedToken: result.signedOfflineToken || undefined,
+        });
+
+        toast.success('License verified & saved on this PC! You can now work 100% offline.');
+        return;
+      }
+
+      // Path 3: Online Web Firebase activation
       const response = await fetch('/api/auth/activate-key', {
         method: 'POST',
         headers: {
@@ -386,8 +495,9 @@ export default function Login() {
       }
     } catch (err: any) {
       clearActiveSession();
-      setError(err.message || 'License verification failed. Please try again.');
-      toast.error(err.message || 'License verification failed');
+      const msg = err?.message || 'License verification failed. Please try again.';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -853,11 +963,32 @@ export default function Login() {
                       </div>
                     </div>
 
-                    <form onSubmit={handleActivateAccount} className="space-y-3.5">
+                    <form onSubmit={handleActivateAccount} className="space-y-3">
                       <div className="space-y-1">
-                        <label className="block text-xs font-bold text-[#0c2038] dark:text-slate-200 uppercase tracking-wider">
-                          {licenseView === 'activate' ? 'License / Activation Key' : 'Existing License Key'}
-                        </label>
+                        <div className="flex items-center justify-between">
+                          <label className="block text-xs font-bold text-[#0c2038] dark:text-slate-200 uppercase tracking-wider">
+                            {licenseView === 'activate' ? 'License / Activation Key' : 'Existing License Key'}
+                          </label>
+                          {isOffline && (
+                            <>
+                              <input
+                                ref={licFileInputRef}
+                                type="file"
+                                accept=".lic,.txt,.json"
+                                onChange={handleImportLicFile}
+                                className="hidden"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => licFileInputRef.current?.click()}
+                                className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-600 dark:text-sky-400 hover:underline uppercase cursor-pointer"
+                              >
+                                <Upload size={11} />
+                                <span>Import .LIC</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
                         <div className="relative">
                           <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-600" size={15} />
                           <input
@@ -865,12 +996,42 @@ export default function Login() {
                             required
                             autoFocus
                             value={activationKey}
-                            onChange={(e) => setActivationKey(e.target.value.toUpperCase())}
-                            className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-mono font-bold tracking-wider uppercase outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-blue-600"
-                            placeholder="GS-XXXX-XXXX-XXXX"
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setActivationKey(v.startsWith('SA1.') || v.startsWith('sa1.') ? v.trim() : v.toUpperCase());
+                            }}
+                            className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-mono font-bold tracking-wider outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-blue-600"
+                            placeholder={isOffline ? 'GS-XXXX-XXXX-XXXX or SA1...' : 'GS-XXXX-XXXX-XXXX'}
                           />
                         </div>
                       </div>
+
+                      {isOffline && !activationKey.trim().startsWith('SA1.') && (
+                        <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 px-2.5 py-2 space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px]">
+                            <span className="font-bold text-slate-600 dark:text-slate-300 inline-flex items-center gap-1">
+                              <Globe size={11} className="text-blue-600" />
+                              One-time online check, then 100% offline PC
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowServerConfig((s) => !s)}
+                              className="text-blue-600 dark:text-sky-400 font-bold hover:underline cursor-pointer"
+                            >
+                              {showServerConfig ? 'Hide URL' : 'Server URL'}
+                            </button>
+                          </div>
+                          {showServerConfig && (
+                            <input
+                              type="url"
+                              value={onlineApiUrl}
+                              onChange={(e) => setOnlineApiUrl(e.target.value)}
+                              className="w-full px-2 py-1.5 bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-600 text-[11px] font-mono text-slate-800 dark:text-slate-100 outline-none focus:border-blue-600"
+                              placeholder="https://your-online-server-url"
+                            />
+                          )}
+                        </div>
+                      )}
 
                       <div className="space-y-1">
                         <label className="block text-xs font-bold text-[#0c2038] dark:text-slate-200 uppercase tracking-wider">
@@ -889,7 +1050,7 @@ export default function Login() {
                         </div>
                       </div>
 
-                      {licenseView === 'activate' && (
+                      {(licenseView === 'activate' || isOffline) && (
                         <>
                           <div className="space-y-1">
                             <label className="block text-xs font-bold text-[#0c2038] dark:text-slate-200 uppercase tracking-wider">

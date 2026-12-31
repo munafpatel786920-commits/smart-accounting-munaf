@@ -7,7 +7,10 @@ import {
   AuthUser,
   BackupResult,
   RestoreResult,
-  ImportResult
+  ImportResult,
+  LocalLicenseInfo,
+  LocalStoragePaths,
+  OfflineActivationPayload
 } from './types';
 import { markActiveSession, clearActiveSession } from '../../lib/authSession';
 
@@ -25,11 +28,19 @@ declare global {
         deleteDocument: (collection: string, id: string) => Promise<void>;
         deleteDocuments: (collection: string, conditions: QueryCondition[]) => Promise<number>;
         batchWrite: (operations: BatchOperation[]) => Promise<void>;
+        getPaths?: () => Promise<LocalStoragePaths>;
+        openDataFolder?: () => Promise<{ success: boolean; path?: string; error?: string }>;
         backupDatabase: () => Promise<BackupResult>;
+        saveBackupDialog?: () => Promise<BackupResult>;
+        openRestoreDialog?: () => Promise<RestoreResult>;
         restoreDatabase: (data: string | Uint8Array | object) => Promise<RestoreResult>;
         importFromFirebase: (data: Record<string, any[]>) => Promise<ImportResult>;
         exportDatabase: () => Promise<{ success: boolean; data?: any; filename?: string; error?: string }>;
         onSnapshot: (collection: string, callback: (docs: any[]) => void) => () => void;
+      };
+      license?: {
+        getStatus: () => Promise<LocalLicenseInfo | null>;
+        activateOffline: (payload: OfflineActivationPayload) => Promise<AuthUser>;
       };
       auth: {
         getAuthUser: () => Promise<AuthUser | null>;
@@ -490,6 +501,16 @@ export class LocalSqliteService implements IDataService {
         raw_json TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS licenses (
+        id TEXT PRIMARY KEY,
+        activationKey TEXT,
+        email TEXT,
+        role TEXT,
+        status TEXT,
+        activatedAt TEXT,
+        raw_json TEXT
+      );
+
       CREATE INDEX IF NOT EXISTS idx_ledgers_company ON ledgers(companyId);
       CREATE INDEX IF NOT EXISTS idx_vouchers_company ON vouchers(companyId);
       CREATE INDEX IF NOT EXISTS idx_products_company ON products(companyId);
@@ -922,34 +943,224 @@ export class LocalSqliteService implements IDataService {
     return this.signInLocal();
   }
 
-  async signInLocal(email?: string, password?: string): Promise<AuthUser> {
+  private async derivePasswordHashHex(password: string, saltHex: string): Promise<string> {
+    const enc = new TextEncoder();
+    const saltBytes = new Uint8Array(saltHex.match(/.{1,2}/g)?.map((b) => parseInt(b, 16)) || []);
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+      const bits = await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', salt: saltBytes, iterations: 100000, hash: 'SHA-256' },
+        keyMaterial,
+        256
+      );
+      return Array.from(new Uint8Array(bits))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+    throw new Error('Secure WebCrypto hashing is unavailable in this environment.');
+  }
+
+  private generateRandomSaltHex(): string {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  async getStoragePaths(): Promise<LocalStoragePaths | null> {
+    if (this.isElectron() && window.electronAPI?.db?.getPaths) {
+      return window.electronAPI.db.getPaths();
+    }
+    return null;
+  }
+
+  async openDataFolder(): Promise<{ success: boolean; path?: string; error?: string }> {
+    if (this.isElectron() && window.electronAPI?.db?.openDataFolder) {
+      return window.electronAPI.db.openDataFolder();
+    }
+    return { success: false, error: 'Opening local folder is available in the Desktop app.' };
+  }
+
+  async saveBackupDialog(): Promise<BackupResult> {
+    if (this.isElectron() && window.electronAPI?.db?.saveBackupDialog) {
+      return window.electronAPI.db.saveBackupDialog();
+    }
+    return this.backupDatabase();
+  }
+
+  async openRestoreDialog(): Promise<RestoreResult> {
+    if (this.isElectron() && window.electronAPI?.db?.openRestoreDialog) {
+      return window.electronAPI.db.openRestoreDialog();
+    }
+    return { success: false, error: 'Use the file chooser button in browser mode.' };
+  }
+
+  async getLocalLicenseStatus(): Promise<LocalLicenseInfo | null> {
+    if (this.isElectron() && window.electronAPI?.license?.getStatus) {
+      return window.electronAPI.license.getStatus();
+    }
+    try {
+      const licenses = await this.getDocuments<LocalLicenseInfo & { status?: string }>('licenses');
+      const active = licenses
+        .filter((l) => l && l.status !== 'revoked')
+        .sort((a, b) => String(b.activatedAt || '').localeCompare(String(a.activatedAt || '')))[0];
+      return active || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async activateLocalLicense(payload: OfflineActivationPayload): Promise<AuthUser> {
     markActiveSession();
-    if (this.isElectron() && window.electronAPI) {
+    if (this.isElectron() && window.electronAPI?.license?.activateOffline) {
       try {
-        return await window.electronAPI.auth.signInLocal(email, password);
+        const user = await window.electronAPI.license.activateOffline(payload);
+        this.currentLocalUser = user;
+        return user;
       } catch (err) {
         clearActiveSession();
         throw err;
       }
     }
 
-    const isSuperAdmin = (email?.toLowerCase().trim() === 'patelmunaf90@gmail.com');
-    const user: AuthUser = {
-      uid: isSuperAdmin ? 'Lp55TQ0xXpVe6Rb5t2eu3eg0iEU2' : 'offline_admin_user',
-      email: email || 'offline@smartaccounting.local',
-      displayName: isSuperAdmin ? 'Super Admin' : 'Offline Admin',
-      role: 'admin',
-      isLocalUser: true
-    };
-    this.currentLocalUser = user;
+    // Browser-local fallback (for offline web preview)
     try {
-      localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
-      sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify(user));
-    } catch {
-      // Ignore storage errors in restricted contexts
+      const cleanEmail = payload.email.trim().toLowerCase();
+      const normalizedKey = payload.activationKey.trim().toUpperCase();
+      if (!cleanEmail || !normalizedKey || payload.password.length < 6) {
+        throw new Error('Email, activation key, and password (min 6 chars) are required.');
+      }
+      const uid = payload.uid || `offline_${normalizedKey.replace(/[^A-Z0-9]/g, '').slice(0, 12)}`;
+      const nowIso = new Date().toISOString();
+      const saltHex = this.generateRandomSaltHex();
+      const hashHex = await this.derivePasswordHashHex(payload.password, saltHex);
+
+      await this.setDocument('users', uid, {
+        uid,
+        id: uid,
+        email: cleanEmail,
+        displayName: payload.displayName || cleanEmail.split('@')[0],
+        role: payload.role === 'staff' ? 'staff' : 'admin',
+        activationKey: normalizedKey,
+        suspended: false,
+        passwordSalt: saltHex,
+        passwordHash: hashHex,
+        activatedAt: nowIso,
+        createdAt: nowIso
+      });
+
+      await this.setDocument('licenses', normalizedKey, {
+        id: normalizedKey,
+        activationKey: normalizedKey,
+        email: cleanEmail,
+        displayName: payload.displayName || cleanEmail.split('@')[0],
+        role: payload.role === 'staff' ? 'staff' : 'admin',
+        uid,
+        status: 'activated',
+        verificationType: payload.verificationType,
+        activatedAt: nowIso
+      });
+
+      const user: AuthUser = {
+        uid,
+        email: cleanEmail,
+        displayName: payload.displayName || cleanEmail.split('@')[0],
+        role: payload.role === 'staff' ? 'staff' : 'admin',
+        isLocalUser: true,
+        activationKey: normalizedKey
+      };
+      this.currentLocalUser = user;
+      try {
+        localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
+        sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify(user));
+      } catch {
+        // Ignore storage errors
+      }
+      this.authListeners.forEach((cb) => cb(user));
+      return user;
+    } catch (err) {
+      clearActiveSession();
+      throw err;
     }
-    this.authListeners.forEach((cb) => cb(user));
-    return user;
+  }
+
+  async signInLocal(email?: string, password?: string): Promise<AuthUser> {
+    markActiveSession();
+    if (this.isElectron() && window.electronAPI) {
+      try {
+        const authed = await window.electronAPI.auth.signInLocal(email, password);
+        this.currentLocalUser = authed;
+        return authed;
+      } catch (err) {
+        clearActiveSession();
+        throw err;
+      }
+    }
+
+    const cleanEmail = (email || '').toLowerCase().trim();
+    const cleanPassword = password || '';
+
+    // Educational Demo Mode bypass
+    if (cleanEmail === 'demo@smartaccounting.local' && cleanPassword === 'demo') {
+      const demoUser: AuthUser = {
+        uid: 'demo_offline_user',
+        email: 'demo@smartaccounting.local',
+        displayName: 'Demo Workspace',
+        role: 'admin',
+        isLocalUser: true
+      };
+      this.currentLocalUser = demoUser;
+      try {
+        localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
+        sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify(demoUser));
+      } catch {
+        // Ignore storage errors
+      }
+      this.authListeners.forEach((cb) => cb(demoUser));
+      return demoUser;
+    }
+
+    // Check locally activated users first
+    const localUsers = await this.getDocuments<any>('users');
+    if (localUsers.length > 0) {
+      const matched = localUsers.find((u) => (u.email || '').toLowerCase().trim() === cleanEmail);
+      if (!matched) {
+        clearActiveSession();
+        throw new Error('This Email ID is not activated on this device. Please activate your license key first.');
+      }
+      if (matched.suspended) {
+        clearActiveSession();
+        throw new Error('This local account has been suspended.');
+      }
+      if (matched.passwordSalt && matched.passwordHash) {
+        const computed = await this.derivePasswordHashHex(cleanPassword, matched.passwordSalt);
+        if (computed !== matched.passwordHash) {
+          clearActiveSession();
+          throw new Error('Invalid password. Please try again.');
+        }
+      }
+      const authedUser: AuthUser = {
+        uid: matched.uid || matched.id,
+        email: matched.email,
+        displayName: matched.displayName || 'Offline User',
+        role: matched.role === 'staff' ? 'staff' : 'admin',
+        isLocalUser: true,
+        activationKey: matched.activationKey
+      };
+      this.currentLocalUser = authedUser;
+      try {
+        localStorage.removeItem(LOCAL_STORAGE_USER_KEY);
+        sessionStorage.setItem(LOCAL_STORAGE_USER_KEY, JSON.stringify(authedUser));
+      } catch {
+        // Ignore storage errors
+      }
+      this.authListeners.forEach((cb) => cb(authedUser));
+      return authedUser;
+    }
+
+    clearActiveSession();
+    throw new Error('No license is activated on this device yet. Please click "Activate New License Key" first.');
   }
 
   async signOut(): Promise<void> {

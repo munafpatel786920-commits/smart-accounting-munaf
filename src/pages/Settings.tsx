@@ -1,13 +1,13 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
-import { dataService, authService } from '../services/dataService';
+import { dataService, authService, offlineStorageService, LocalLicenseInfo, LocalStoragePaths, isElectronEnvironment } from '../services/dataService';
 import { Company } from '../types';
 import { 
   Save, Landmark, Tag, Package, Box, Milestone, RefreshCw,
   Sliders, Settings2, SlidersHorizontal, Keyboard, CheckCircle, ShieldAlert,
   Database, HardDrive, Cloud, Download, Upload, ArrowDownToLine, FileSpreadsheet,
-  CheckCircle2, AlertTriangle, ShieldCheck, Server
+  CheckCircle2, AlertTriangle, ShieldCheck, Server, FolderOpen, KeyRound
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCompany } from '../contexts/CompanyContext';
@@ -23,6 +23,22 @@ export default function Settings() {
   const [restoreLoading, setRestoreLoading] = useState(false);
   const [importFirebaseLoading, setImportFirebaseLoading] = useState(false);
   const [lastBackupInfo, setLastBackupInfo] = useState<string | null>(null);
+  const [storagePaths, setStoragePaths] = useState<LocalStoragePaths | null>(null);
+  const [licenseInfo, setLicenseInfo] = useState<LocalLicenseInfo | null>(null);
+  const isDesktopElectron = isElectronEnvironment();
+
+  useEffect(() => {
+    if (activeTab !== 'configure') return;
+    offlineStorageService.getStoragePaths().then(setStoragePaths).catch(() => {});
+    offlineStorageService.getLocalLicenseStatus().then(setLicenseInfo).catch(() => {});
+  }, [activeTab]);
+
+  const handleOpenDataFolder = async () => {
+    const res = await offlineStorageService.openDataFolder();
+    if (!res.success) {
+      toast.error(res.error || 'Could not open local data folder.');
+    }
+  };
   
   // State for toggles
   const [enableGst, setEnableGst] = useState(true);
@@ -109,6 +125,18 @@ export default function Settings() {
   const handleCreateBackup = async () => {
     setBackupLoading(true);
     try {
+      if (isDesktopElectron) {
+        const res = await offlineStorageService.saveBackupDialog();
+        if (res.canceled) return;
+        if (res.success) {
+          setLastBackupInfo(`Saved to PC: ${res.path || res.filename}`);
+          toast.success(`Backup saved: ${res.filename}`);
+        } else {
+          throw new Error(res.error || 'Failed to save backup');
+        }
+        return;
+      }
+
       const res = await dataService.backupDatabase();
       if (res.success && res.dataUrl) {
         const a = document.createElement('a');
@@ -142,7 +170,7 @@ export default function Settings() {
 
     setRestoreLoading(true);
     try {
-      if (file.name.endsWith('.db')) {
+      if (file.name.endsWith('.db') && !isDesktopElectron) {
         const arrayBuffer = await file.arrayBuffer();
         const bytes = new Uint8Array(arrayBuffer);
         const res = await dataService.restoreDatabase(bytes);
@@ -156,7 +184,7 @@ export default function Settings() {
         const text = await file.text();
         const res = await dataService.restoreDatabase(text);
         if (res.success) {
-          toast.success(`Database restored successfully! (${res.count || 0} records processed)`);
+          toast.success(`Database restored successfully! (${res.count || 0} collections restored)`);
           refreshCompanies();
         } else {
           throw new Error(res.error || 'Failed to restore JSON backup');
@@ -260,9 +288,60 @@ export default function Settings() {
                 <span>Data Storage, Backup &amp; SQLite Migration</span>
               </h2>
               <span className="text-[10px] bg-white text-[#0c2038] px-2 py-0.5 rounded-[3px] font-bold uppercase border border-slate-300">
-                {isOfflineMode ? 'Desktop: SQLite .db' : 'Web: Cloud Firestore'}
+                {isDesktopElectron ? 'PC Desktop: Local File' : isOfflineMode ? 'Offline Preview: Local Browser' : 'Web: Cloud Firestore'}
               </span>
             </div>
+
+            {(isDesktopElectron || storagePaths || licenseInfo) && (
+              <div className="px-5 pt-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                      <HardDrive size={12} className="text-[#0c2038]" />
+                      <span>Local PC Data Folder</span>
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-800 truncate mt-1" title={storagePaths?.dbPath || 'Browser local storage'}>
+                      {storagePaths?.dbPath || (isDesktopElectron ? 'Loading local path...' : 'Stored locally in this browser')}
+                    </div>
+                  </div>
+                  {isDesktopElectron && (
+                    <button
+                      type="button"
+                      onClick={handleOpenDataFolder}
+                      className="shrink-0 px-2.5 py-1.5 bg-[#0c2038] hover:bg-[#163d66] text-amber-300 rounded text-[10px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <FolderOpen size={12} />
+                      <span>Open</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="p-3 bg-emerald-50/60 border border-emerald-200 rounded-lg flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                      <KeyRound size={12} />
+                      <span>Offline License Status</span>
+                    </div>
+                    {licenseInfo ? (
+                      <div className="text-[11px] text-slate-800 mt-1 truncate">
+                        <strong className="font-mono">{licenseInfo.activationKey}</strong> · {licenseInfo.email} ({licenseInfo.role})
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-600 mt-1">
+                        {isDesktopElectron ? 'Demo / No activated license stored yet' : 'Cloud / Preview session active'}
+                      </div>
+                    )}
+                  </div>
+                  <span className="shrink-0 px-2 py-0.5 bg-white border border-emerald-300 text-emerald-800 rounded text-[10px] font-bold uppercase">
+                    {licenseInfo
+                      ? licenseInfo.verificationType === 'airgapped-signed'
+                        ? '.LIC Verified'
+                        : 'Activated'
+                      : 'Local'}
+                  </span>
+                </div>
+              </div>
+            )}
 
             <div className="p-5 space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
