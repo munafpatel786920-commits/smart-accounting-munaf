@@ -47,6 +47,41 @@ export default function Groups() {
     }
   }, [isModalOpen]);
 
+  useEffect(() => {
+    const onAltC = (ev: Event) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (isModalOpen) return;
+      ev.preventDefault();
+      handleOpenCreate();
+    };
+    const onCtrlA = (ev: Event) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (isModalOpen) {
+        ev.preventDefault();
+        void handleSave({ preventDefault: () => {} } as unknown as React.FormEvent);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (isModalOpen) {
+          setIsModalOpen(false);
+        } else {
+          navigate(-1);
+        }
+      }
+    };
+    window.addEventListener('tally-alt-c', onAltC);
+    window.addEventListener('tally-ctrl-a', onCtrlA);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('tally-alt-c', onAltC);
+      window.removeEventListener('tally-ctrl-a', onCtrlA);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  });
+
   const handleOpenCreate = () => {
     setEditingGroup(null);
     setFormData({
@@ -151,50 +186,51 @@ export default function Groups() {
   );
 
   return (
-    <div className="space-y-5">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white rounded-xl p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
-            <Layers className="text-amber-300" size={24} />
-            <span>Account Groups</span>
-          </h1>
-          <p className="text-xs text-sky-200 mt-0.5">
-            Manage hierarchical chart of accounts and parent balance sheet groupings
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
+    <div className="space-y-3">
+      {/* Classic Header Bar */}
+      <div className="bg-[#0c2038] text-white rounded-[3px] border border-slate-800 px-3.5 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+        <div className="flex items-center gap-2.5">
           <button
             onClick={() => navigate(-1)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white/15 hover:bg-white/25 border border-white/20 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/10 hover:bg-white/20 border border-white/20 text-white rounded-[3px] text-xs font-bold transition-colors cursor-pointer shrink-0"
             title="Back (Esc)"
           >
-            <ArrowLeft size={14} />
-            <span>Esc · Back</span>
+            <ArrowLeft size={13} />
+            <span>Esc</span>
           </button>
-          <button
-            onClick={handleOpenCreate}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-extrabold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Plus size={16} />
-            <span>Add Custom Group</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <h1 className="px-2 py-0.5 bg-[#0f766e] text-white rounded-[3px] text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
+              <Layers size={13} />
+              <span>Account Groups</span>
+            </h1>
+            <p className="text-[11px] text-slate-300 hidden md:block">
+              Hierarchical chart of accounts and parent balance sheet groupings
+            </p>
+          </div>
         </div>
+
+        <button
+          onClick={handleOpenCreate}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0f766e] hover:bg-[#0d625c] text-white rounded-[3px] text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <Plus size={14} />
+          <span>Add Custom Group</span>
+        </button>
       </div>
 
       {/* Main Card */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-[3px] border border-slate-300 overflow-hidden">
         {/* Search Toolbar */}
-        <div className="p-4 border-b border-slate-200 bg-slate-50/80">
+        <div className="px-3 py-2 border-b-2 border-[#0c2038] bg-[#f8fafc]">
           <div className="relative max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
             <input
               type="text"
-              placeholder="Search groups by name or alias..."
+              data-global-search="true"
+              placeholder="Search groups by name or alias (Ctrl+F)..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600"
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-[3px] focus:outline-none focus:border-[#0c2038]"
             />
           </div>
         </div>

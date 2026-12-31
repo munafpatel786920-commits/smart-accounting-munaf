@@ -204,57 +204,78 @@ export default function StockGroups() {
       }
     };
 
+    const onAltC = (ev: Event) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (isModalOpen || deletingGroup) return;
+      ev.preventDefault();
+      setEditingId(null);
+      setFormData({ name: '', alias: '', parentGroup: 'Primary' });
+      setIsModalOpen(true);
+    };
+
+    const onCtrlA = (ev: Event) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (isModalOpen) {
+        ev.preventDefault();
+        void handleSubmit({ preventDefault: () => {} } as unknown as React.FormEvent);
+      }
+    };
+
+    window.addEventListener('tally-alt-c', onAltC);
+    window.addEventListener('tally-ctrl-a', onCtrlA);
     window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isModalOpen, deletingGroup, selectedIndex, stockGroups, navigate]);
+    return () => {
+      window.removeEventListener('tally-alt-c', onAltC);
+      window.removeEventListener('tally-ctrl-a', onCtrlA);
+      window.removeEventListener('keydown', handleKeyDown, { capture: true });
+    };
+  }, [isModalOpen, deletingGroup, selectedIndex, stockGroups, navigate, formData, editingId]);
 
   return (
     <div 
       ref={containerRef}
       tabIndex={0}
-      className="flex flex-col space-y-4 outline-none font-sans text-slate-800 select-none"
+      className="flex flex-col space-y-3 outline-none font-sans text-slate-800 select-none"
     >
-      {/* Top Executive Header */}
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white h-11 rounded-xl flex items-center px-4 text-xs font-medium shrink-0 justify-between shadow-sm">
-        <div className="flex items-center space-x-4">
-          <span className="font-extrabold text-amber-300 uppercase tracking-wider">
-            Stock Group Master
+      {/* Classic Header Bar */}
+      <div className="bg-[#0c2038] text-white h-10 rounded-[3px] border border-slate-800 flex items-center px-3.5 text-xs font-medium shrink-0 justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <button 
+            onClick={() => navigate(-1)} 
+            className="bg-white/10 hover:bg-white/20 px-2 py-1 rounded-[3px] text-white text-xs font-bold flex items-center gap-1 border border-white/20 cursor-pointer"
+            title="Back (Esc)"
+          >
+            <ArrowLeft size={13} />
+            <span>Esc</span>
+          </button>
+          <span className="px-2 py-0.5 bg-[#0f766e] text-white rounded-[3px] text-[11px] font-bold uppercase tracking-wide">
+            Stock Groups
           </span>
         </div>
-        <div className="flex-1 text-center font-bold text-sm text-white">
+        <div className="flex-1 text-center font-bold text-xs text-white truncate">
           {activeCompany?.name || 'Smart Accounting'}
         </div>
-        <div className="flex items-center space-x-4 font-mono text-xs text-sky-200 tabular-nums">
+        <div className="flex items-center font-mono text-[11px] text-slate-300 tabular-nums shrink-0">
           <span>{format(new Date(), 'd-MMM-yyyy')}</span>
         </div>
       </div>
 
       <div className="flex flex-col items-center">
-        <div className="w-full max-w-3xl bg-white border border-slate-200 rounded-xl shadow-md overflow-hidden flex flex-col">
-          <div className="bg-[#0f2942] text-white px-6 py-3.5 flex items-center justify-between text-xs font-bold uppercase tracking-wider">
-            <span className="text-amber-300">List of Stock Groups ({stockGroups.length})</span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingId(null);
-                  setFormData({ name: '', alias: '', parentGroup: 'Primary' });
-                  setIsModalOpen(true);
-                }}
-                className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
-              >
-                <Plus size={14} />
-                <span>Create Stock Group</span>
-              </button>
-              <button 
-                onClick={() => navigate(-1)} 
-                className="bg-white/15 hover:bg-white/25 px-2.5 py-1.5 rounded-lg text-white text-xs font-bold flex items-center gap-1 border border-white/20 cursor-pointer"
-                title="Back (Esc)"
-              >
-                <ArrowLeft size={13} />
-                <span>Esc</span>
-              </button>
-            </div>
+        <div className="w-full max-w-3xl bg-white border border-slate-300 rounded-[3px] overflow-hidden flex flex-col">
+          <div className="bg-[#f8fafc] border-b-2 border-[#0c2038] text-[#0c2038] px-4 py-2 flex items-center justify-between text-xs font-bold uppercase tracking-wider">
+            <span>List of Stock Groups ({stockGroups.length})</span>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setFormData({ name: '', alias: '', parentGroup: 'Primary' });
+                setIsModalOpen(true);
+              }}
+              className="px-3 py-1 bg-[#0f766e] hover:bg-[#0d625c] text-white rounded-[3px] text-xs font-bold normal-case flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus size={13} />
+              <span>Create Stock Group</span>
+            </button>
           </div>
 
           <div className="p-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">

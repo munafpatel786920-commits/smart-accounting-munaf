@@ -147,9 +147,29 @@ export default function PriceLists() {
         navigate(-1);
       }
     };
+    const onAltC = (ev: Event) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (deletingTarget) return;
+      ev.preventDefault();
+      startCreateNew('Sales', '');
+    };
+    const onCtrlA = (ev: Event) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (deletingTarget) return;
+      if (isCreatingNew || selectedId) {
+        ev.preventDefault();
+        void handleSave();
+      }
+    };
+    window.addEventListener('tally-alt-c', onAltC);
+    window.addEventListener('tally-ctrl-a', onCtrlA);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [deletingTarget, navigate]);
+    return () => {
+      window.removeEventListener('tally-alt-c', onAltC);
+      window.removeEventListener('tally-ctrl-a', onCtrlA);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  });
 
   const loadIntoDraft = (pl: PriceList) => {
     setSelectedId(pl.id || null);
@@ -576,43 +596,40 @@ export default function PriceLists() {
   const showEditor = isCreatingNew || Boolean(selectedId);
 
   return (
-    <div className="h-full flex flex-col bg-[#e8eef5] text-slate-800 font-sans overflow-hidden">
-      {/* Top Executive Header */}
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white h-12 px-4 flex items-center justify-between shrink-0 shadow-sm print:hidden">
-        <div className="flex items-center gap-3">
+    <div className="h-full flex flex-col bg-white text-slate-800 font-sans overflow-hidden">
+      {/* Classic Top Header */}
+      <div className="bg-[#0c2038] text-white h-11 px-3 flex items-center justify-between shrink-0 border-b border-slate-800 print:hidden">
+        <div className="flex items-center gap-2.5">
           <button
             onClick={() => navigate(-1)}
-            className="hover:bg-white/15 px-2.5 py-1.5 rounded-lg text-white text-xs flex items-center gap-1.5 border border-white/20 cursor-pointer"
+            className="hover:bg-white/15 px-2 py-1 rounded-[3px] text-white text-xs flex items-center gap-1 border border-white/20 cursor-pointer"
             title="Back (Esc)"
           >
-            <ArrowLeft size={14} />
+            <ArrowLeft size={13} />
             <span className="hidden sm:inline">Back</span>
           </button>
-          <div className="flex items-center gap-2">
-            <Tag size={18} className="text-amber-300" />
-            <div>
-              <h1 className="text-sm font-bold tracking-wide text-amber-300 leading-tight">
-                Price Lists &amp; Price Levels
-              </h1>
-              <p className="text-[10px] text-sky-200 leading-tight hidden sm:block">
-                {activeCompany?.name || 'Smart Accounting'} · Wholesale, Retail, Dealer &amp; Quantity Slabs
-              </p>
-            </div>
-          </div>
+          <span className="px-2 py-0.5 bg-[#0f766e] text-white text-[11px] font-bold rounded-[3px] tracking-wide flex items-center gap-1.5">
+            <Tag size={12} />
+            Price Lists
+          </span>
+          <span className="text-slate-400 text-xs hidden sm:inline">|</span>
+          <span className="text-xs text-slate-200 font-medium truncate hidden sm:inline">
+            {activeCompany?.name || 'Smart Accounting'} · Wholesale, Retail, Dealer &amp; Quantity Slabs
+          </span>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => startCreateNew('Sales', '')}
-            className="bg-amber-400 hover:bg-amber-300 text-[#0f2942] px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+            className="bg-[#0f766e] hover:bg-[#0d625c] text-white px-3 py-1 rounded-[3px] text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <Plus size={14} />
+            <Plus size={13} />
             <span>New Price List</span>
           </button>
         </div>
       </div>
 
       {/* Main Split Body */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 p-3 overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2.5 p-2.5 bg-[#f4f6f9] overflow-hidden">
         {/* Left Sidebar: Saved Price Levels */}
         <aside className="w-full lg:w-[290px] shrink-0 bg-white border border-slate-200 rounded-xl shadow-sm flex flex-col overflow-hidden print:hidden max-h-[240px] lg:max-h-none">
           <div className="p-3 border-b border-slate-200 bg-slate-50 space-y-2.5">
@@ -636,9 +653,10 @@ export default function PriceLists() {
               <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
+                data-global-search="true"
                 value={listSearch}
                 onChange={(e) => setListSearch(e.target.value)}
-                placeholder="Search price levels..."
+                placeholder="Search price levels (Ctrl+F)..."
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg outline-none focus:border-blue-600"
               />
             </div>

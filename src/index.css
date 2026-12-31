@@ -92,10 +92,376 @@ kbd {
   animation: splashProgressFill 3.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* Tally Prime-style blinking cursor & active field highlight in Voucher Entry */
+@keyframes tallyCaretBlink {
+  0%, 49% {
+    opacity: 1;
+  }
+  50%, 100% {
+    opacity: 0;
+  }
+}
+
+.tally-caret-blink {
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  min-height: 13px;
+  background-color: #0c2038;
+  vertical-align: middle;
+  flex-shrink: 0;
+  border-radius: 1px;
+  animation: tallyCaretBlink 0.9s step-end infinite;
+}
+
+html.dark .tally-caret-blink {
+  background-color: #fbbf24;
+}
+
+.tally-voucher-entry input:not([type="checkbox"]):not([type="radio"]):focus,
+.tally-voucher-entry textarea:focus,
+.tally-voucher-entry select:focus,
+.tally-voucher-entry button[data-tally-field]:not([data-tally-field="submit"]):focus {
+  background-color: #fef9c3 !important;
+  color: #091b2e !important;
+  caret-color: #0c2038 !important;
+  box-shadow: inset 0 0 0 1.5px #0c2038 !important;
+  outline: none !important;
+}
+
+.tally-voucher-entry input:not([type="checkbox"]):not([type="radio"]):focus {
+  caret-color: #0c2038 !important;
+}
+
+html.dark .tally-voucher-entry input:not([type="checkbox"]):not([type="radio"]):focus,
+html.dark .tally-voucher-entry textarea:focus,
+html.dark .tally-voucher-entry select:focus,
+html.dark .tally-voucher-entry button[data-tally-field]:not([data-tally-field="submit"]):focus {
+  background-color: #293818 !important;
+  color: #fef08a !important;
+  caret-color: #fbbf24 !important;
+  box-shadow: inset 0 0 0 1.5px #fbbf24 !important;
+}
+
+.tally-voucher-entry button[data-tally-field="submit"]:focus {
+  box-shadow: 0 0 0 2px #f59e0b, 0 0 0 4px rgba(12, 32, 56, 0.35) !important;
+  outline: none !important;
+}
+
+/* Keep the date field visually active when focused via keyboard */
+.tally-voucher-entry input[data-tally-field="date"]:focus {
+  opacity: 0.2 !important;
+}
+
+/* Global Classic Accounting Theme (Authentic Tally Prime Desktop Software Look) */
+@media screen {
+  /* Razor-crisp 2px desktop software corners (preserve circles/dots and print sheets) */
+  .classic-app-shell :where(.rounded-3xl, .rounded-2xl, .rounded-xl, .rounded-lg, .rounded-md):not(.voucher-print-paper):not(.voucher-print-paper *):not(.printable-payslip):not(.printable-payslip *):not(#cheque-print-area):not(#cheque-print-area *):not(.rounded-full) {
+    border-radius: 2px !important;
+  }
+
+  /* Flatten puffy card/button shadows on in-page elements while keeping modals/dropdowns elevated */
+  .classic-app-shell :where(.shadow-xs, .shadow-sm, .shadow, .shadow-md, .shadow-lg):not(.fixed):not(.fixed *):not([data-easy-picker-dropdown="true"]):not(.absolute):not(.voucher-print-paper):not(.voucher-print-paper *) {
+    box-shadow: none !important;
+  }
+
+  /* Replace navy gradient headers with solid classic #0c2038 (preserve light backdrops & print papers) */
+  .classic-app-shell :where(.from-\[\#0f2942\], .from-\[\#0b1f35\], .from-\[\#071423\], .from-indigo-600, .from-indigo-700, .from-blue-700, .from-purple-600, .from-purple-700, .from-violet-600, .from-teal-600, .from-emerald-600, .from-emerald-700, .from-sky-600, .from-cyan-600):not(.voucher-print-paper):not(.voucher-print-paper *):not(.printable-payslip):not(.printable-payslip *):not([data-keep-light="true"]) {
+    background-image: none !important;
+    background-color: #0c2038 !important;
+  }
+  .classic-app-shell :where(.from-rose-700, .from-red-700):not(.voucher-print-paper *) {
+    background-image: none !important;
+    background-color: #881337 !important;
+  }
+  .classic-app-shell .from-blue-600:not(.voucher-print-paper *) {
+    background-image: none !important;
+    background-color: #0c2038 !important;
+  }
+
+  /* Harmonize legacy navy #0f2942 and loud solid section headers to sober desktop #0c2038 */
+  .classic-app-shell :where(.bg-\[\#0f2942\], .bg-emerald-700, .bg-indigo-700, .bg-purple-700, .bg-violet-700, .bg-blue-700):not(button):not(a):not(span):not(.voucher-print-paper):not(.voucher-print-paper *):not(.printable-payslip):not(.printable-payslip *) {
+    background-color: #0c2038 !important;
+  }
+
+  /* Sober monochrome module title badge inside #0c2038 header bars */
+  .classic-app-shell .bg-\[\#0c2038\] :is(h1, span).bg-\[\#0f766e\] {
+    background-color: rgba(255, 255, 255, 0.12) !important;
+    color: #f8fafc !important;
+    border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  }
+
+  /* Harmonize dashboard soft canvas #e8eef5 inside sub-pages to crisp neutral desktop surface */
+  .classic-app-shell .bg-\[\#e8eef5\]:not(.voucher-print-paper):not(.voucher-print-paper *) {
+    background-color: #f4f6f9;
+  }
+
+  /* ========================================================================
+     NO MORE COLORFUL BUTTONS — Sober Tally Prime Desktop Button Hierarchy
+     ======================================================================== */
+  /* Primary / highlighted buttons (formerly amber/yellow/teal/emerald/blue/indigo) -> classic slate-navy */
+  .classic-app-shell :is(button, a):where(.bg-amber-300, .bg-amber-400, .bg-amber-500, .bg-yellow-400, .bg-emerald-600, .bg-emerald-700, .bg-green-600, .bg-teal-600, .bg-teal-700, .bg-\[\#0f766e\]):not(.voucher-print-paper *):not(.printable-payslip *):not([data-keep-color="true"]) {
+    background-color: #0c2038 !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    border-color: #0c2038 !important;
+  }
+  .classic-app-shell :is(button, a):where(.bg-amber-300, .bg-amber-400, .bg-amber-500, .bg-yellow-400, .bg-emerald-600, .bg-emerald-700, .bg-green-600, .bg-teal-600, .bg-teal-700, .bg-\[\#0f766e\]):hover:not(.voucher-print-paper *):not(.printable-payslip *):not([data-keep-color="true"]) {
+    background-color: #163252 !important;
+    border-color: #163252 !important;
+    color: #ffffff !important;
+  }
+  .classic-app-shell :is(button, a):where(.bg-amber-300, .bg-amber-400, .bg-amber-500, .bg-yellow-400, .bg-emerald-600, .bg-emerald-700, .bg-green-600, .bg-teal-600, .bg-teal-700, .bg-\[\#0f766e\]):not(.voucher-print-paper *):not([data-keep-color="true"]) :where(svg, span, kbd) {
+    color: inherit !important;
+  }
+
+  /* Inside dark #0c2038 headers, give primary buttons a crisp subtle outline so they pop cleanly without color noise */
+  .classic-app-shell .bg-\[\#0c2038\] :is(button, a):where(.bg-amber-300, .bg-amber-400, .bg-amber-500, .bg-emerald-600, .bg-teal-600, .bg-\[\#0f766e\], .bg-blue-600, .bg-indigo-600, .bg-sky-500, .bg-sky-600):not([data-keep-color="true"]) {
+    background-color: #f8fafc !important;
+    color: #0c2038 !important;
+    border-color: #cbd5e1 !important;
+  }
+  .classic-app-shell .bg-\[\#0c2038\] :is(button, a):where(.bg-amber-300, .bg-amber-400, .bg-amber-500, .bg-emerald-600, .bg-teal-600, .bg-\[\#0f766e\], .bg-blue-600, .bg-indigo-600, .bg-sky-500, .bg-sky-600):hover:not([data-keep-color="true"]) {
+    background-color: #fef9c3 !important;
+    color: #091b2e !important;
+    border-color: #0c2038 !important;
+  }
+
+  /* Secondary / utility colored buttons (blue/indigo/sky/cyan/violet/purple/orange/pink/emerald-500) -> flat desktop hairline buttons */
+  .classic-app-shell :is(button, a):where(.bg-blue-500, .bg-blue-600, .bg-blue-700, .bg-indigo-500, .bg-indigo-600, .bg-indigo-700, .bg-sky-500, .bg-sky-600, .bg-sky-700, .bg-cyan-500, .bg-cyan-600, .bg-cyan-700, .bg-violet-500, .bg-violet-600, .bg-violet-700, .bg-purple-500, .bg-purple-600, .bg-purple-700, .bg-orange-500, .bg-orange-600, .bg-pink-500, .bg-pink-600, .bg-fuchsia-500, .bg-fuchsia-600, .bg-lime-500, .bg-lime-600, .bg-emerald-500):not(.voucher-print-paper *):not(.printable-payslip *):not([data-keep-color="true"]) {
+    background-color: #f8fafc !important;
+    background-image: none !important;
+    color: #0c2038 !important;
+    border: 1px solid #94a3b8 !important;
+  }
+  .classic-app-shell :is(button, a):where(.bg-blue-500, .bg-blue-600, .bg-blue-700, .bg-indigo-500, .bg-indigo-600, .bg-indigo-700, .bg-sky-500, .bg-sky-600, .bg-sky-700, .bg-cyan-500, .bg-cyan-600, .bg-cyan-700, .bg-violet-500, .bg-violet-600, .bg-violet-700, .bg-purple-500, .bg-purple-600, .bg-purple-700, .bg-orange-500, .bg-orange-600, .bg-pink-500, .bg-pink-600, .bg-fuchsia-500, .bg-fuchsia-600, .bg-lime-500, .bg-lime-600, .bg-emerald-500):hover:not(.voucher-print-paper *):not(.printable-payslip *):not([data-keep-color="true"]) {
+    background-color: #e2e8f0 !important;
+    border-color: #0c2038 !important;
+    color: #0c2038 !important;
+  }
+  .classic-app-shell :is(button, a):where(.bg-blue-500, .bg-blue-600, .bg-blue-700, .bg-indigo-500, .bg-indigo-600, .bg-indigo-700, .bg-sky-500, .bg-sky-600, .bg-sky-700, .bg-cyan-500, .bg-cyan-600, .bg-cyan-700, .bg-violet-500, .bg-violet-600, .bg-violet-700, .bg-purple-500, .bg-purple-600, .bg-purple-700, .bg-orange-500, .bg-orange-600, .bg-pink-500, .bg-pink-600, .bg-fuchsia-500, .bg-fuchsia-600, .bg-lime-500, .bg-lime-600, .bg-emerald-500):not(.voucher-print-paper *):not([data-keep-color="true"]) :where(svg, span, kbd) {
+    color: #0c2038 !important;
+  }
+
+  /* Destructive buttons -> restrained crimson outline on white, never loud neon red */
+  .classic-app-shell :is(button, a):where(.bg-rose-500, .bg-rose-600, .bg-rose-700, .bg-red-500, .bg-red-600, .bg-red-700):not(.voucher-print-paper *):not([data-keep-color="true"]) {
+    background-color: #ffffff !important;
+    background-image: none !important;
+    color: #9f1239 !important;
+    border: 1px solid #be123c !important;
+  }
+  .classic-app-shell :is(button, a):where(.bg-rose-500, .bg-rose-600, .bg-rose-700, .bg-red-500, .bg-red-600, .bg-red-700):hover:not(.voucher-print-paper *):not([data-keep-color="true"]) {
+    background-color: #fff1f2 !important;
+    color: #881337 !important;
+    border-color: #881337 !important;
+  }
+  .classic-app-shell :is(button, a):where(.bg-rose-500, .bg-rose-600, .bg-rose-700, .bg-red-500, .bg-red-600, .bg-red-700):not(.voucher-print-paper *):not([data-keep-color="true"]) :where(svg, span) {
+    color: inherit !important;
+  }
+
+  /* Quiet monochrome badges / tags (strip candy-colored pills across tables & cards) */
+  .classic-app-shell :is(span, div):where(.bg-blue-100, .bg-indigo-100, .bg-violet-100, .bg-purple-100, .bg-sky-100, .bg-cyan-100, .bg-orange-100, .bg-pink-100, .bg-fuchsia-100, .bg-teal-100, .bg-amber-400, .bg-emerald-600):not(.voucher-print-paper *):not(.printable-payslip *):not(.recharts-wrapper *):not([data-keep-color="true"]) {
+    background-color: #f1f5f9 !important;
+    color: #0c2038 !important;
+    border: 1px solid #cbd5e1;
+  }
+
+  /* Dark Mode counterparts for sober Tally Prime desktop buttons & badges */
+  html.dark .classic-app-shell :is(button, a):where(.bg-amber-300, .bg-amber-400, .bg-amber-500, .bg-yellow-400, .bg-emerald-600, .bg-emerald-700, .bg-green-600, .bg-teal-600, .bg-teal-700, .bg-\[\#0f766e\]):not(.voucher-print-paper *):not([data-keep-color="true"]) {
+    background-color: #1e3a5f !important;
+    color: #f8fafc !important;
+    border-color: #475569 !important;
+  }
+  html.dark .classic-app-shell :is(button, a):where(.bg-amber-300, .bg-amber-400, .bg-amber-500, .bg-yellow-400, .bg-emerald-600, .bg-emerald-700, .bg-green-600, .bg-teal-600, .bg-teal-700, .bg-\[\#0f766e\]):hover:not(.voucher-print-paper *):not([data-keep-color="true"]) {
+    background-color: #2b4e7c !important;
+    border-color: #94a3b8 !important;
+  }
+  html.dark .classic-app-shell :is(button, a):where(.bg-blue-500, .bg-blue-600, .bg-blue-700, .bg-indigo-500, .bg-indigo-600, .bg-indigo-700, .bg-sky-500, .bg-sky-600, .bg-sky-700, .bg-cyan-500, .bg-cyan-600, .bg-cyan-700, .bg-violet-500, .bg-violet-600, .bg-violet-700, .bg-purple-500, .bg-purple-600, .bg-purple-700, .bg-orange-500, .bg-orange-600, .bg-pink-500, .bg-pink-600, .bg-fuchsia-500, .bg-fuchsia-600, .bg-lime-500, .bg-lime-600, .bg-emerald-500):not(.voucher-print-paper *):not([data-keep-color="true"]) {
+    background-color: #14273e !important;
+    color: #e2e8f0 !important;
+    border-color: #334e6f !important;
+  }
+  html.dark .classic-app-shell :is(button, a):where(.bg-blue-500, .bg-blue-600, .bg-blue-700, .bg-indigo-500, .bg-indigo-600, .bg-indigo-700, .bg-sky-500, .bg-sky-600, .bg-sky-700, .bg-cyan-500, .bg-cyan-600, .bg-cyan-700, .bg-violet-500, .bg-violet-600, .bg-violet-700, .bg-purple-500, .bg-purple-600, .bg-purple-700, .bg-orange-500, .bg-orange-600, .bg-pink-500, .bg-pink-600, .bg-fuchsia-500, .bg-fuchsia-600, .bg-lime-500, .bg-lime-600, .bg-emerald-500):not(.voucher-print-paper *):not([data-keep-color="true"]) :where(svg, span, kbd) {
+    color: #e2e8f0 !important;
+  }
+  html.dark .classic-app-shell :is(button, a):where(.bg-rose-500, .bg-rose-600, .bg-rose-700, .bg-red-500, .bg-red-600, .bg-red-700):not(.voucher-print-paper *):not([data-keep-color="true"]) {
+    background-color: #1a1622 !important;
+    color: #fda4af !important;
+    border-color: #9f1239 !important;
+  }
+  html.dark .classic-app-shell :is(span, div):where(.bg-blue-100, .bg-indigo-100, .bg-violet-100, .bg-purple-100, .bg-sky-100, .bg-cyan-100, .bg-orange-100, .bg-pink-100, .bg-fuchsia-100, .bg-teal-100, .bg-amber-400, .bg-emerald-600):not(.voucher-print-paper *):not(.printable-payslip *):not(.recharts-wrapper *):not([data-keep-color="true"]) {
+    background-color: #13253b !important;
+    color: #cbd5e1 !important;
+    border-color: #2b4a6f !important;
+  }
+
+  /* Classic desktop hairline table feel across Ledgers, Inventory, Reports, Payroll, Masters */
+  .classic-app-shell table:not(.voucher-print-paper table):not(.printable-payslip table):not(#cheque-print-area table) {
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  .classic-app-shell table:not(.voucher-print-paper table):not(.printable-payslip table) thead th {
+    background-color: #f8fafc;
+    color: #0c2038;
+    border-bottom: 1.5px solid #0c2038;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .classic-app-shell table:not(.voucher-print-paper table):not(.printable-payslip table) tbody tr:hover {
+    background-color: #f1f5f9;
+  }
+  /* Active Tally Prime Keyboard / Mouse Row Selection Cursor */
+  .classic-app-shell table:not(.voucher-print-paper table):not(.printable-payslip table) tbody tr[data-tally-row-active="true"],
+  .classic-app-shell table:not(.voucher-print-paper table):not(.printable-payslip table) tbody tr[data-tally-row-active="true"]:hover {
+    background-color: #fef9c3 !important;
+    color: #091b2e !important;
+    box-shadow: inset 3px 0 0 #0c2038 !important;
+  }
+
+  html.dark .classic-app-shell table:not(.voucher-print-paper table):not(.printable-payslip table) thead th {
+    background-color: #13253b;
+    color: #e2e8f0;
+    border-bottom-color: #475569;
+  }
+  html.dark .classic-app-shell table:not(.voucher-print-paper table):not(.printable-payslip table) tbody tr:hover {
+    background-color: #172d47;
+  }
+  html.dark .classic-app-shell table:not(.voucher-print-paper table):not(.printable-payslip table) tbody tr[data-tally-row-active="true"],
+  html.dark .classic-app-shell table:not(.voucher-print-paper table):not(.printable-payslip table) tbody tr[data-tally-row-active="true"]:hover {
+    background-color: #293818 !important;
+    color: #fef08a !important;
+    box-shadow: inset 3px 0 0 #fbbf24 !important;
+  }
+
+  /* Tally Prime-style active field highlight, dark blinking caret & button focus rings across ALL screens */
+  .classic-app-shell input:not([type="checkbox"]):not([type="radio"]):not([data-keep-light="true"]):focus,
+  .classic-app-shell textarea:focus,
+  .classic-app-shell select:focus {
+    background-color: #fef9c3 !important;
+    color: #091b2e !important;
+    caret-color: #0c2038 !important;
+    box-shadow: inset 0 0 0 1.5px #0c2038 !important;
+    outline: none !important;
+  }
+  .classic-app-shell :is(button, a):focus-visible {
+    outline: 2px solid #0c2038 !important;
+    outline-offset: 1px !important;
+    box-shadow: 0 0 0 3px #fef9c3 !important;
+  }
+
+  html.dark .classic-app-shell input:not([type="checkbox"]):not([type="radio"]):not([data-keep-light="true"]):focus,
+  html.dark .classic-app-shell textarea:focus,
+  html.dark .classic-app-shell select:focus {
+    background-color: #293818 !important;
+    color: #fef08a !important;
+    caret-color: #fbbf24 !important;
+    box-shadow: inset 0 0 0 1.5px #fbbf24 !important;
+  }
+  html.dark .classic-app-shell :is(button, a):focus-visible {
+    outline: 2px solid #fbbf24 !important;
+    outline-offset: 1px !important;
+    box-shadow: 0 0 0 3px rgba(41, 56, 24, 0.85) !important;
+  }
+
+  /* Classic crisp modal header & border polish */
+  .classic-app-shell .fixed.inset-0 > div:not(.voucher-print-modal-card) {
+    border-color: #94a3b8;
+  }
+
+  /* Tally Prime Classic Report Sheet Layer (all Reports & Statutory Compliance views, screen only) */
+  .tally-classic-report :where(.rounded-2xl, .rounded-xl, .rounded-lg, .rounded-md):not(.voucher-print-paper):not(.voucher-print-paper *) {
+    border-radius: 3px !important;
+  }
+  .tally-classic-report :where(.shadow-xs, .shadow-sm, .shadow, .shadow-md):not(.fixed):not(.fixed *):not(.voucher-print-paper):not(.voucher-print-paper *) {
+    box-shadow: none !important;
+  }
+
+  /* Convert legacy dark navy table headers inside reports to crisp Tally Prime light headers */
+  .tally-classic-report table:not(.voucher-print-paper table) thead,
+  .tally-classic-report table:not(.voucher-print-paper table) thead tr {
+    background-color: #f8fafc !important;
+    background-image: none !important;
+    color: #0c2038 !important;
+  }
+  .tally-classic-report table:not(.voucher-print-paper table) thead th {
+    background-color: #f8fafc !important;
+    color: #0c2038 !important;
+    border-color: #cbd5e1 !important;
+    border-bottom: 2px solid #0c2038 !important;
+    padding-top: 0.42rem !important;
+    padding-bottom: 0.42rem !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .tally-classic-report table:not(.voucher-print-paper table) thead th :where(span, div, p) {
+    color: inherit !important;
+  }
+  .tally-classic-report table:not(.voucher-print-paper table) tbody td {
+    border-color: #e2e8f0;
+    padding-top: 0.34rem !important;
+    padding-bottom: 0.34rem !important;
+    font-variant-numeric: tabular-nums;
+  }
+  .tally-classic-report table:not(.voucher-print-paper table) tbody tr:hover {
+    background-color: #f0fdfa !important;
+  }
+  .tally-classic-report table:not(.voucher-print-paper table) tfoot tr {
+    background-color: #f8fafc !important;
+    color: #0c2038 !important;
+    border-top: 2px solid #0c2038 !important;
+    border-bottom: 2px solid #0c2038 !important;
+    font-weight: 800;
+  }
+  .tally-classic-report table:not(.voucher-print-paper table) tfoot td,
+  .tally-classic-report table:not(.voucher-print-paper table) tfoot th {
+    color: #0c2038 !important;
+    padding-top: 0.42rem !important;
+    padding-bottom: 0.42rem !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Crisp report section headers (e.g. Liabilities / Assets / Trading Account bars) */
+  .tally-classic-report .border-slate-200:not(.voucher-print-paper *) {
+    border-color: #cbd5e1;
+  }
+
+  /* Dark Mode contrast for Tally Classic Report Sheet Layer */
+  html.dark .tally-classic-report table:not(.voucher-print-paper table) thead,
+  html.dark .tally-classic-report table:not(.voucher-print-paper table) thead tr,
+  html.dark .tally-classic-report table:not(.voucher-print-paper table) thead th {
+    background-color: #13253b !important;
+    color: #e2e8f0 !important;
+    border-color: #2b4a6f !important;
+    border-bottom-color: #475569 !important;
+  }
+  html.dark .tally-classic-report table:not(.voucher-print-paper table) tbody td {
+    border-color: #1e3756 !important;
+  }
+  html.dark .tally-classic-report table:not(.voucher-print-paper table) tbody tr:hover {
+    background-color: rgba(15, 118, 110, 0.18) !important;
+  }
+  html.dark .tally-classic-report table:not(.voucher-print-paper table) tfoot tr {
+    background-color: #13253b !important;
+    color: #e2e8f0 !important;
+    border-top-color: #475569 !important;
+    border-bottom-color: #475569 !important;
+  }
+  html.dark .tally-classic-report table:not(.voucher-print-paper table) tfoot td,
+  html.dark .tally-classic-report table:not(.voucher-print-paper table) tfoot th {
+    color: #f1f5f9 !important;
+  }
+  html.dark .tally-classic-report .border-slate-200:not(.voucher-print-paper *) {
+    border-color: #1e3756 !important;
+  }
+}
+
 /* Global Dark Mode Theme Layer (Screen Only - Preserves Print Sheets & White Badges) */
 @media screen {
   html.dark body,
-  html.dark .bg-\[\#e8eef5\] {
+  html.dark .bg-\[\#e8eef5\],
+  html.dark .bg-\[\#f4f6f9\] {
     background-color: #07111e !important;
     color: #e2e8f0;
   }
@@ -122,8 +488,16 @@ kbd {
   html.dark .bg-gray-50,
   html.dark .bg-\[\#f8fafc\],
   html.dark .bg-\[\#f9fafb\],
-  html.dark .bg-\[\#f1f5f9\] {
+  html.dark .bg-\[\#f1f5f9\],
+  html.dark .bg-\[\#e9edf2\],
+  html.dark .bg-\[\#eef2f6\],
+  html.dark .bg-\[\#fafcff\] {
     background-color: #14273e !important;
+  }
+
+  html.dark .bg-\[\#fef9c3\] {
+    background-color: #293818 !important;
+    color: #fef08a !important;
   }
 
   html.dark .bg-slate-100,
@@ -245,7 +619,7 @@ kbd {
     color: #f8fafc;
   }
 
-  html.dark :where(.text-slate-800, .text-gray-800, .text-\[\#0f2942\]):not(.voucher-print-paper *):not(.printable-payslip *) {
+  html.dark :where(.text-slate-800, .text-gray-800, .text-\[\#0f2942\], .text-\[\#0c2038\]):not(.voucher-print-paper *):not(.printable-payslip *) {
     color: #e2e8f0;
   }
 

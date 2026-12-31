@@ -84,11 +84,15 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
         });
       }
     } else if (v.mode === 'Normal') {
+      const isSalesSideNormal = v.type === 'Sales' || v.type === 'Debit Note' || v.type === 'Purchase Return';
+      const isPurchaseSideNormal = v.type === 'Purchase' || v.type === 'Credit Note' || v.type === 'Sales Return';
+      const isInvoiceLikeNormal = isSalesSideNormal || isPurchaseSideNormal;
+
       if (v.ledgerId && balances[v.ledgerId] !== undefined) {
         let balanceChange = 0;
-        if (v.type === 'Payment' || v.type === 'Journal') {
+        if (v.type === 'Payment' || v.type === 'Journal' || isPurchaseSideNormal) {
           balanceChange = -total;
-        } else if (v.type === 'Receipt' || v.type === 'Contra') {
+        } else if (v.type === 'Receipt' || v.type === 'Contra' || isSalesSideNormal) {
           balanceChange = total;
         }
         balances[v.ledgerId] += balanceChange;
@@ -97,11 +101,16 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
       if (v.items) {
         v.items.forEach(item => {
           if (item.ledgerId && balances[item.ledgerId] !== undefined) {
-            const itemAmt = Number(item.amount) || 0;
+            const rawItemAmt = Number(item.amount) || 0;
+            const itemGstRate = item.gstRate !== undefined ? Number(item.gstRate) : (Number(v.gstRate) || 0);
+            const itemAmt =
+              isInvoiceLikeNormal && v.taxInclusive && v.withTax !== false && itemGstRate > 0
+                ? Number((rawItemAmt / (1 + itemGstRate / 100)).toFixed(2))
+                : rawItemAmt;
             let itemBalanceChange = 0;
-            if (v.type === 'Payment') {
+            if (v.type === 'Payment' || isPurchaseSideNormal) {
               itemBalanceChange = itemAmt;
-            } else if (v.type === 'Receipt' || v.type === 'Contra') {
+            } else if (v.type === 'Receipt' || v.type === 'Contra' || isSalesSideNormal) {
               itemBalanceChange = -itemAmt;
             } else if (v.type === 'Journal' || v.type === 'Memorandum' || v.type === 'Reversing Journal') {
               itemBalanceChange = itemAmt;
@@ -109,6 +118,49 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
             balances[item.ledgerId] += itemBalanceChange;
           }
         });
+      }
+
+      if (isInvoiceLikeNormal) {
+        const cgst = Number(v.cgst) || 0;
+        const sgst = Number(v.sgst) || 0;
+        const utgst = Number(v.utgst) || 0;
+        const igst = Number(v.igst) || 0;
+        if (cgst > 0) {
+          const cgstLedger = ledgers.find(l =>
+            (l.companyId === v.companyId || !v.companyId) &&
+            (l.id === `default_cgst_${v.companyId}` || (l.name || '').toLowerCase() === 'cgst' || (l.name || '').toLowerCase().includes('cgst'))
+          );
+          if (cgstLedger && balances[cgstLedger.id!] !== undefined) {
+            balances[cgstLedger.id!] += (isSalesSideNormal ? -cgst : cgst);
+          }
+        }
+        if (sgst > 0) {
+          const sgstLedger = ledgers.find(l =>
+            (l.companyId === v.companyId || !v.companyId) &&
+            (l.id === `default_sgst_${v.companyId}` || (l.name || '').toLowerCase() === 'sgst' || (l.name || '').toLowerCase().includes('sgst'))
+          );
+          if (sgstLedger && balances[sgstLedger.id!] !== undefined) {
+            balances[sgstLedger.id!] += (isSalesSideNormal ? -sgst : sgst);
+          }
+        }
+        if (utgst > 0) {
+          const utgstLedger = ledgers.find(l =>
+            (l.companyId === v.companyId || !v.companyId) &&
+            (l.id === `default_utgst_${v.companyId}` || (l.name || '').toLowerCase() === 'utgst' || (l.name || '').toLowerCase().includes('utgst'))
+          );
+          if (utgstLedger && balances[utgstLedger.id!] !== undefined) {
+            balances[utgstLedger.id!] += (isSalesSideNormal ? -utgst : utgst);
+          }
+        }
+        if (igst > 0) {
+          const igstLedger = ledgers.find(l =>
+            (l.companyId === v.companyId || !v.companyId) &&
+            (l.id === `default_igst_${v.companyId}` || (l.name || '').toLowerCase() === 'igst' || (l.name || '').toLowerCase().includes('igst'))
+          );
+          if (igstLedger && balances[igstLedger.id!] !== undefined) {
+            balances[igstLedger.id!] += (isSalesSideNormal ? -igst : igst);
+          }
+        }
       }
 
       // Fallback for old single-ledger Normal mode
@@ -124,16 +176,16 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
       // Invoice Mode
       if (v.ledgerId && balances[v.ledgerId] !== undefined) {
         let balanceChange = 0;
-        if (v.type === 'Sales' || v.type === 'Debit Note' || v.type === 'Receipt') {
+        if (v.type === 'Sales' || v.type === 'Debit Note' || v.type === 'Purchase Return' || v.type === 'Receipt') {
           balanceChange = total;
-        } else if (v.type === 'Purchase' || v.type === 'Credit Note' || v.type === 'Payment') {
+        } else if (v.type === 'Purchase' || v.type === 'Credit Note' || v.type === 'Sales Return' || v.type === 'Payment') {
           balanceChange = -total;
         }
         balances[v.ledgerId] += balanceChange;
       }
 
-      const isSalesSide = v.type === 'Sales' || v.type === 'Debit Note';
-      const isPurchaseSide = v.type === 'Purchase' || v.type === 'Credit Note';
+      const isSalesSide = v.type === 'Sales' || v.type === 'Debit Note' || v.type === 'Purchase Return';
+      const isPurchaseSide = v.type === 'Purchase' || v.type === 'Credit Note' || v.type === 'Sales Return';
 
       if (isSalesSide || isPurchaseSide) {
         const hasTaxableAmount =
@@ -154,7 +206,12 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
         if (hasItemLedgers && v.items) {
           let allocated = 0;
           v.items.forEach(item => {
-            const itemAmt = Number(item.amount) || 0;
+            const rawItemAmt = Number(item.amount) || 0;
+            const itemGstRate = item.gstRate !== undefined ? Number(item.gstRate) : (Number(v.gstRate) || 0);
+            const itemAmt =
+              v.taxInclusive && v.withTax !== false && itemGstRate > 0
+                ? Number((rawItemAmt / (1 + itemGstRate / 100)).toFixed(2))
+                : rawItemAmt;
             const lid =
               item.ledgerId && balances[item.ledgerId] !== undefined
                 ? item.ledgerId
@@ -172,9 +229,10 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
           balances[targetSpLedgerId] += (isSalesSide ? -amountToUpdate : amountToUpdate);
         }
 
-        // Handle GST in Invoice Mode
+        // Handle GST in Invoice Mode (CGST, SGST, UTGST, IGST)
         const cgst = Number(v.cgst) || 0;
         const sgst = Number(v.sgst) || 0;
+        const utgst = Number(v.utgst) || 0;
         const igst = Number(v.igst) || 0;
 
         if (cgst > 0) {
@@ -194,6 +252,16 @@ export const calculateLedgerBalances = (ledgers: Ledger[], vouchers: Voucher[]) 
           );
           if (sgstLedger && balances[sgstLedger.id!] !== undefined) {
             balances[sgstLedger.id!] += (isSalesSide ? -sgst : sgst);
+          }
+        }
+
+        if (utgst > 0) {
+          const utgstLedger = ledgers.find(l => 
+            (l.companyId === v.companyId || !v.companyId) && 
+            (l.id === `default_utgst_${v.companyId}` || (l.name || '').toLowerCase() === 'utgst' || (l.name || '').toLowerCase().includes('utgst'))
+          );
+          if (utgstLedger && balances[utgstLedger.id!] !== undefined) {
+            balances[utgstLedger.id!] += (isSalesSide ? -utgst : utgst);
           }
         }
 
@@ -476,7 +544,7 @@ export const calculateGodownStock = (
         v.mode !== 'Normal' &&
         Array.isArray(v.items) &&
         v.items.length > 0 &&
-        ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type));
+        ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Sales Return', 'Purchase Return', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type));
 
     if (isItemVoucher && v.items) {
       v.items.forEach(item => {
@@ -493,9 +561,9 @@ export const calculateGodownStock = (
              if (srcKey === targetKey) stock = qty;
           } else {
              if (srcKey === targetKey) {
-               if (type === 'Sales' || type === 'Debit Note' || type === 'Delivery Note' || type === 'Rejection Out') {
+               if (type === 'Sales' || type === 'Debit Note' || type === 'Purchase Return' || type === 'Delivery Note' || type === 'Rejection Out') {
                  stock -= qty;
-               } else if (type === 'Purchase' || type === 'Credit Note' || type === 'Receipt Note' || type === 'Rejection In') {
+               } else if (type === 'Purchase' || type === 'Credit Note' || type === 'Sales Return' || type === 'Receipt Note' || type === 'Rejection In') {
                  stock += qty;
                }
              }
@@ -555,7 +623,7 @@ export const calculateProductStocks = (
         v.mode !== 'Normal' &&
         Array.isArray(v.items) &&
         v.items.length > 0 &&
-        ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type));
+        ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Sales Return', 'Purchase Return', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type));
 
     if (isItemVoucher && v.items) {
       v.items.forEach(item => {
@@ -570,9 +638,9 @@ export const calculateProductStocks = (
             godownStocks[item.productId][dstKey] = (godownStocks[item.productId][dstKey] || 0) + qty;
           } else if (type === 'Physical Stock') {
             godownStocks[item.productId][srcKey] = qty;
-          } else if (type === 'Sales' || type === 'Debit Note' || type === 'Delivery Note' || type === 'Rejection Out') {
+          } else if (type === 'Sales' || type === 'Debit Note' || type === 'Purchase Return' || type === 'Delivery Note' || type === 'Rejection Out') {
             godownStocks[item.productId][srcKey] = (godownStocks[item.productId][srcKey] || 0) - qty;
-          } else if (type === 'Purchase' || type === 'Credit Note' || type === 'Receipt Note' || type === 'Rejection In') {
+          } else if (type === 'Purchase' || type === 'Credit Note' || type === 'Sales Return' || type === 'Receipt Note' || type === 'Rejection In') {
             godownStocks[item.productId][srcKey] = (godownStocks[item.productId][srcKey] || 0) + qty;
           }
         }
@@ -760,13 +828,17 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
         }
       }
     } else if (voucher.mode === 'Normal') {
-      // Single Entry Style: Account at top, multiple particulars in items
+      const isSalesSideNormal = voucher.type === 'Sales' || voucher.type === 'Debit Note' || voucher.type === 'Purchase Return';
+      const isPurchaseSideNormal = voucher.type === 'Purchase' || voucher.type === 'Credit Note' || voucher.type === 'Sales Return';
+      const isInvoiceLikeNormal = isSalesSideNormal || isPurchaseSideNormal;
+
+      // Single Entry / Accounting Invoice Style: Account/Party at top, multiple particulars in items
       if (voucher.ledgerId && voucher.ledgerId.trim() !== '') {
         const ledgerRef = doc(db, 'ledgers', voucher.ledgerId);
         let balanceChange = 0;
-        if (voucher.type === 'Payment') {
+        if (voucher.type === 'Payment' || isPurchaseSideNormal) {
           balanceChange = -total;
-        } else if (voucher.type === 'Receipt' || voucher.type === 'Contra') {
+        } else if (voucher.type === 'Receipt' || voucher.type === 'Contra' || isSalesSideNormal) {
           balanceChange = total;
         }
         await safeUpdateDoc(ledgerRef, { currentBalance: increment(balanceChange * multiplier) });
@@ -777,16 +849,42 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
         for (const item of voucher.items) {
           if (item.ledgerId && item.ledgerId.trim() !== '') {
             const itemLedgerRef = doc(db, 'ledgers', item.ledgerId);
+            const rawAmt = Number(item.amount) || 0;
+            const itemGstRate = item.gstRate !== undefined ? Number(item.gstRate) : (Number(voucher.gstRate) || 0);
+            const itemAmt =
+              isInvoiceLikeNormal && voucher.taxInclusive && voucher.withTax !== false && itemGstRate > 0
+                ? Number((rawAmt / (1 + itemGstRate / 100)).toFixed(2))
+                : rawAmt;
             let itemBalanceChange = 0;
-            if (voucher.type === 'Payment') {
-              itemBalanceChange = item.amount;
-            } else if (voucher.type === 'Receipt' || voucher.type === 'Contra') {
-              itemBalanceChange = -item.amount;
+            if (voucher.type === 'Payment' || isPurchaseSideNormal) {
+              itemBalanceChange = itemAmt;
+            } else if (voucher.type === 'Receipt' || voucher.type === 'Contra' || isSalesSideNormal) {
+              itemBalanceChange = -itemAmt;
             } else if (voucher.type === 'Journal') {
-              itemBalanceChange = item.amount; // Default to debit
+              itemBalanceChange = itemAmt; // Default to debit
             }
             await safeUpdateDoc(itemLedgerRef, { currentBalance: increment(itemBalanceChange * multiplier) });
           }
+        }
+      }
+
+      // Update GST Ledgers for Accounting Invoice (Normal mode)
+      if (isInvoiceLikeNormal && voucher.companyId) {
+        const cgst = Number(voucher.cgst) || 0;
+        const sgst = Number(voucher.sgst) || 0;
+        const utgst = Number(voucher.utgst) || 0;
+        const igst = Number(voucher.igst) || 0;
+        if (cgst > 0) {
+          await safeUpdateDoc(doc(db, 'ledgers', `default_cgst_${voucher.companyId}`), { currentBalance: increment((isSalesSideNormal ? -cgst : cgst) * multiplier) });
+        }
+        if (sgst > 0) {
+          await safeUpdateDoc(doc(db, 'ledgers', `default_sgst_${voucher.companyId}`), { currentBalance: increment((isSalesSideNormal ? -sgst : sgst) * multiplier) });
+        }
+        if (utgst > 0) {
+          await safeUpdateDoc(doc(db, 'ledgers', `default_utgst_${voucher.companyId}`), { currentBalance: increment((isSalesSideNormal ? -utgst : utgst) * multiplier) });
+        }
+        if (igst > 0) {
+          await safeUpdateDoc(doc(db, 'ledgers', `default_igst_${voucher.companyId}`), { currentBalance: increment((isSalesSideNormal ? -igst : igst) * multiplier) });
         }
       }
 
@@ -806,9 +904,9 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
       if (voucher.ledgerId && voucher.ledgerId.trim() !== '') {
         const ledgerRef = doc(db, 'ledgers', voucher.ledgerId);
         let balanceChange = 0;
-        if (voucher.type === 'Sales' || voucher.type === 'Debit Note' || voucher.type === 'Payment') {
+        if (voucher.type === 'Sales' || voucher.type === 'Debit Note' || voucher.type === 'Purchase Return' || voucher.type === 'Payment') {
           balanceChange = total;
-        } else if (voucher.type === 'Purchase' || voucher.type === 'Credit Note' || voucher.type === 'Receipt') {
+        } else if (voucher.type === 'Purchase' || voucher.type === 'Credit Note' || voucher.type === 'Sales Return' || voucher.type === 'Receipt') {
           balanceChange = -total;
         }
         
@@ -818,19 +916,24 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
       }
 
       // Update Sales/Purchase Ledger(s) — supporting per-item rate-wise Sales/Purchase ledgers
-      const isSpType = ['Sales', 'Debit Note', 'Purchase', 'Credit Note'].includes(voucher.type || '');
+      const isSpType = ['Sales', 'Debit Note', 'Purchase Return', 'Purchase', 'Credit Note', 'Sales Return'].includes(voucher.type || '');
       const hasItemSpLedgers =
         isSpType &&
         Array.isArray(voucher.items) &&
         voucher.items.some(it => it.ledgerId && it.ledgerId.trim() !== '');
 
       if (hasItemSpLedgers && voucher.items) {
-        const isCreditOnSp = voucher.type === 'Sales' || voucher.type === 'Debit Note';
+        const isCreditOnSp = voucher.type === 'Sales' || voucher.type === 'Debit Note' || voucher.type === 'Purchase Return';
         const spAllocations: Record<string, number> = {};
         let allocatedSum = 0;
 
         for (const item of voucher.items) {
-          const itemAmt = Number(item.amount) || 0;
+          const rawItemAmt = Number(item.amount) || 0;
+          const itemGstRate = item.gstRate !== undefined ? Number(item.gstRate) : (Number(voucher.gstRate) || 0);
+          const itemAmt =
+            voucher.taxInclusive && voucher.withTax !== false && itemGstRate > 0
+              ? Number((rawItemAmt / (1 + itemGstRate / 100)).toFixed(2))
+              : rawItemAmt;
           const lid =
             item.ledgerId && item.ledgerId.trim() !== ''
               ? item.ledgerId
@@ -863,9 +966,9 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
           : (Number(voucher.amount) || 0);
           
         let balanceChange = 0;
-        if (voucher.type === 'Sales' || voucher.type === 'Debit Note' || voucher.type === 'Payment') {
+        if (voucher.type === 'Sales' || voucher.type === 'Debit Note' || voucher.type === 'Purchase Return' || voucher.type === 'Payment') {
           balanceChange = amountToUpdate;
-        } else if (voucher.type === 'Purchase' || voucher.type === 'Credit Note' || voucher.type === 'Receipt') {
+        } else if (voucher.type === 'Purchase' || voucher.type === 'Credit Note' || voucher.type === 'Sales Return' || voucher.type === 'Receipt') {
           balanceChange = -amountToUpdate;
         }
         
@@ -880,7 +983,7 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
           if (charge.ledgerId && charge.ledgerId.trim() !== '') {
             const chargeRef = doc(db, 'ledgers', charge.ledgerId);
             const amt = Number(charge.amount) || 0;
-            const chargeChange = (voucher.type === 'Sales' || voucher.type === 'Debit Note') ? -amt : amt;
+            const chargeChange = (voucher.type === 'Sales' || voucher.type === 'Debit Note' || voucher.type === 'Purchase Return') ? -amt : amt;
             await safeUpdateDoc(chargeRef, {
               currentBalance: increment(chargeChange * multiplier)
             });
@@ -890,11 +993,12 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
 
       // Update GST Ledgers if present for active company
       if (voucher.companyId) {
-        const isSalesSide = voucher.type === 'Sales' || voucher.type === 'Debit Note';
-        const isPurchaseSide = voucher.type === 'Purchase' || voucher.type === 'Credit Note';
+        const isSalesSide = voucher.type === 'Sales' || voucher.type === 'Debit Note' || voucher.type === 'Purchase Return';
+        const isPurchaseSide = voucher.type === 'Purchase' || voucher.type === 'Credit Note' || voucher.type === 'Sales Return';
         if (isSalesSide || isPurchaseSide) {
           const cgst = Number(voucher.cgst) || 0;
           const sgst = Number(voucher.sgst) || 0;
+          const utgst = Number(voucher.utgst) || 0;
           const igst = Number(voucher.igst) || 0;
 
           if (cgst > 0) {
@@ -906,6 +1010,11 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
             const sgstRef = doc(db, 'ledgers', `default_sgst_${voucher.companyId}`);
             const sgstChange = isSalesSide ? -sgst : sgst;
             await safeUpdateDoc(sgstRef, { currentBalance: increment(sgstChange * multiplier) });
+          }
+          if (utgst > 0) {
+            const utgstRef = doc(db, 'ledgers', `default_utgst_${voucher.companyId}`);
+            const utgstChange = isSalesSide ? -utgst : utgst;
+            await safeUpdateDoc(utgstRef, { currentBalance: increment(utgstChange * multiplier) });
           }
           if (igst > 0) {
             const igstRef = doc(db, 'ledgers', `default_igst_${voucher.companyId}`);
@@ -974,7 +1083,7 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
         (voucher.mode === 'Invoice' ||
           (voucher.mode !== 'Double Entry' &&
             voucher.mode !== 'Normal' &&
-            ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type))) &&
+            ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Sales Return', 'Purchase Return', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type))) &&
         voucher.items &&
         !(voucher.skipStockUpdate === true && canSkip)
       ) {
@@ -983,9 +1092,9 @@ export const updateBalances = async (db: Firestore, voucher: Partial<Voucher>, m
             const productRef = doc(db, 'products', item.productId);
             const qty = item.actualQuantity !== undefined ? item.actualQuantity : (item.quantity || 0);
             let stockChange = 0;
-            if (type === 'Sales' || type === 'Debit Note' || type === 'Delivery Note' || type === 'Rejection Out') {
+            if (type === 'Sales' || type === 'Debit Note' || type === 'Purchase Return' || type === 'Delivery Note' || type === 'Rejection Out') {
               stockChange = -qty;
-            } else if (type === 'Purchase' || type === 'Credit Note' || type === 'Receipt Note' || type === 'Rejection In') {
+            } else if (type === 'Purchase' || type === 'Credit Note' || type === 'Sales Return' || type === 'Receipt Note' || type === 'Rejection In') {
               stockChange = qty;
             }
             

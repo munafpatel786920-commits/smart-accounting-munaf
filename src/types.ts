@@ -175,6 +175,7 @@ export interface VoucherItem {
   gstRate?: number;
   cgst?: number;
   sgst?: number;
+  utgst?: number;
   igst?: number;
   amount: number;
   type?: 'Dr' | 'Cr'; // For Double Entry mode
@@ -211,7 +212,7 @@ export interface EWayBillDetails {
 
 export interface Voucher {
   id?: string;
-  type: 'Sales' | 'Purchase' | 'Payment' | 'Receipt' | 'Journal' | 'Contra' | 'Credit Note' | 'Debit Note' | 'Stock Journal' | 'Sales Order' | 'Purchase Order' | 'Delivery Note' | 'Receipt Note' | 'Rejection In' | 'Rejection Out' | 'Manufacturing Journal' | 'Physical Stock' | 'Memorandum' | 'Reversing Journal';
+  type: 'Sales' | 'Purchase' | 'Payment' | 'Receipt' | 'Journal' | 'Contra' | 'Credit Note' | 'Debit Note' | 'Sales Return' | 'Purchase Return' | 'Stock Journal' | 'Sales Order' | 'Purchase Order' | 'Delivery Note' | 'Receipt Note' | 'Rejection In' | 'Rejection Out' | 'Manufacturing Journal' | 'Physical Stock' | 'Memorandum' | 'Reversing Journal';
   mode: 'Normal' | 'Invoice' | 'Double Entry';
   date: string;
   voucherNumber: string;
@@ -229,7 +230,10 @@ export interface Voucher {
   withTax?: boolean;
   cgst: number;
   sgst: number;
+  utgst?: number;
   igst: number;
+  useUtgst?: boolean;
+  taxInclusive?: boolean;
   taxType?: 'GST' | 'VAT' | 'Sales Tax' | 'Tax' | 'TDS' | 'Excise' | 'Service Tax';
   vatAmount?: number;
   tdsAmount?: number;
@@ -389,6 +393,13 @@ export interface VoucherSettings {
   suffix?: string;
   padding?: number;
   startingNumber?: number;
+  label?: string;
+  parentType?: string;
+  numberingMethod?: 'Automatic' | 'Manual';
+  requireNarration?: boolean;
+  allowPrintAfterSave?: boolean;
+  isCustom?: boolean;
+  isActive?: boolean;
 }
 
 export interface Company {

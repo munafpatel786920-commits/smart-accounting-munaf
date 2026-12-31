@@ -3,6 +3,7 @@ import { Ledger, PriceList, PriceListItem, PriceListSlab, Product, VoucherItem }
 export const SALES_SIDE_VOUCHERS = [
   'Sales',
   'Credit Note',
+  'Sales Return',
   'Sales Order',
   'Delivery Note',
   'Rejection In',
@@ -11,6 +12,7 @@ export const SALES_SIDE_VOUCHERS = [
 export const PURCHASE_SIDE_VOUCHERS = [
   'Purchase',
   'Debit Note',
+  'Purchase Return',
   'Purchase Order',
   'Receipt Note',
   'Rejection Out',

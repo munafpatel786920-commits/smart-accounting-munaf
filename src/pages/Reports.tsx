@@ -158,17 +158,32 @@ export default function Reports() {
   const [aiInsights, setAiInsights] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
-  const [reportType, setReportType] = useState<'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'DAYBOOK' | 'LEDGER' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS' | 'AUDIT_TRAIL'>((searchParams.get('type') as any) || 'DAYBOOK');
+  const [reportType, setReportType] = useState<'PL' | 'BS' | 'GST' | 'STOCK' | 'STOCK_MOVEMENT' | 'GODOWN_SUMMARY' | 'DAYBOOK' | 'LEDGER' | 'CASH_BOOK' | 'BANK_BOOK' | 'SALES_REGISTER' | 'PURCHASE_REGISTER' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'FUND_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS' | 'AUDIT_TRAIL'>((searchParams.get('type') as any) || 'DAYBOOK');
   const [selectedLedgerId, setSelectedLedgerId] = useState<string>(searchParams.get('ledgerId') || '');
+  const [selectedCashLedgerId, setSelectedCashLedgerId] = useState<string>('ALL');
+  const [registerViewMode, setRegisterViewMode] = useState<'VOUCHERS' | 'MONTHLY'>('VOUCHERS');
+  const [registerPartyFilter, setRegisterPartyFilter] = useState<string>('ALL');
+  const [stockMovementTab, setStockMovementTab] = useState<'MOVEMENT' | 'PROFITABILITY'>('MOVEMENT');
   const [selectedCostCenterId, setSelectedCostCenterId] = useState<string>('all');
   const [selectedCostCategoryId, setSelectedCostCategoryId] = useState<string>('all');
   const [selectedGodownId, setSelectedGodownId] = useState<string>('all');
   const [selectedStockGroup, setSelectedStockGroup] = useState<string>('ALL');
   const [stockSearchTerm, setStockSearchTerm] = useState<string>('');
+  const [stockSummaryViewMode, setStockSummaryViewMode] = useState<'GROUP' | 'ITEM' | 'BILL'>('GROUP');
+  const [stockSummaryDetailed, setStockSummaryDetailed] = useState<boolean>(false);
+  const [stockShowOpening, setStockShowOpening] = useState<boolean>(false);
+  const [stockShowInOut, setStockShowInOut] = useState<boolean>(false);
+  const [stockShowRates, setStockShowRates] = useState<boolean>(true);
+  const [stockShowZero, setStockShowZero] = useState<boolean>(true);
+  const [stockShowConfig, setStockShowConfig] = useState<boolean>(false);
+  const [stockShowHsnSku, setStockShowHsnSku] = useState<boolean>(false);
+  const [stockBillTypeFilter, setStockBillTypeFilter] = useState<'ALL' | 'IN' | 'OUT'>('ALL');
+  const [stockBillUseDateFilter, setStockBillUseDateFilter] = useState<boolean>(false);
+  const stockSummaryVisibleRef = React.useRef<any[]>([]);
   const [selectedBudgetId, setSelectedBudgetId] = useState<string>(searchParams.get('budgetId') || '');
   const [selectedScenarioId, setSelectedScenarioId] = useState<string>(searchParams.get('scenarioId') || '');
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [outstandingType, setOutstandingType] = useState<'RECEIVABLES' | 'PAYABLES'>('RECEIVABLES');
+  const [outstandingType, setOutstandingType] = useState<'RECEIVABLES' | 'PAYABLES'>(searchParams.get('sub') === 'PAYABLES' ? 'PAYABLES' : 'RECEIVABLES');
   const [showOutstandingAging, setShowOutstandingAging] = useState(false);
   const [gstSubTab, setGstSubTab] = useState<'OVERVIEW' | 'GSTR1' | 'GSTR3B' | 'GSTR2B' | 'HSN_SUMMARY' | 'OTHER_TAXES'>('OVERVIEW');
   const [hsnSupplyScope, setHsnSupplyScope] = useState<'OUTWARD' | 'INWARD'>('OUTWARD');
@@ -407,16 +422,26 @@ export default function Reports() {
 
   useEffect(() => {
     const type = searchParams.get('type') as any;
+    const sub = searchParams.get('sub');
     const ledgerId = searchParams.get('ledgerId');
     const budgetId = searchParams.get('budgetId');
     const scenarioId = searchParams.get('scenarioId');
+    const fromParam = searchParams.get('from');
+    const toParam = searchParams.get('to');
     if (type) setReportType(type);
+    if (sub === 'PAYABLES' || sub === 'RECEIVABLES') setOutstandingType(sub);
     if (ledgerId) setSelectedLedgerId(ledgerId);
     if (budgetId) setSelectedBudgetId(budgetId);
     if (scenarioId) setSelectedScenarioId(scenarioId);
+    if (fromParam || toParam) {
+      setDateRange(prev => ({
+        from: fromParam || prev.from,
+        to: toParam || prev.to,
+      }));
+    }
   }, [searchParams]);
 
-  const reportTypes: ('DAYBOOK' | 'LEDGER' | 'PL' | 'BS' | 'GST' | 'STOCK' | 'GODOWN_SUMMARY' | 'OUTSTANDING' | 'TRIAL_BALANCE' | 'CASH_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS' | 'AUDIT_TRAIL')[] = ['DAYBOOK', 'LEDGER', 'PL', 'BS', 'GST', 'STOCK', 'GODOWN_SUMMARY', 'OUTSTANDING', 'TRIAL_BALANCE', 'CASH_FLOW', 'BRS', 'COST_CENTER', 'POS_REGISTER', 'BUDGET_VARIANCE', 'SCENARIO_REPORT', 'RATIO_ANALYSIS', 'AUDIT_TRAIL'];
+  const reportTypes: ('DAYBOOK' | 'CASH_BOOK' | 'BANK_BOOK' | 'LEDGER' | 'TRIAL_BALANCE' | 'PL' | 'BS' | 'OUTSTANDING' | 'SALES_REGISTER' | 'PURCHASE_REGISTER' | 'GST' | 'STOCK' | 'STOCK_MOVEMENT' | 'GODOWN_SUMMARY' | 'CASH_FLOW' | 'FUND_FLOW' | 'BRS' | 'COST_CENTER' | 'POS_REGISTER' | 'BUDGET_VARIANCE' | 'SCENARIO_REPORT' | 'RATIO_ANALYSIS' | 'AUDIT_TRAIL')[] = ['DAYBOOK', 'CASH_BOOK', 'BANK_BOOK', 'LEDGER', 'TRIAL_BALANCE', 'PL', 'BS', 'OUTSTANDING', 'SALES_REGISTER', 'PURCHASE_REGISTER', 'GST', 'STOCK', 'STOCK_MOVEMENT', 'GODOWN_SUMMARY', 'CASH_FLOW', 'FUND_FLOW', 'BRS', 'COST_CENTER', 'POS_REGISTER', 'BUDGET_VARIANCE', 'SCENARIO_REPORT', 'RATIO_ANALYSIS', 'AUDIT_TRAIL'];
 
   const calculatedProductStocks = React.useMemo(
     () => calculateProductStocks(products, vouchers, godowns),
@@ -487,6 +512,11 @@ export default function Reports() {
           setSelectedSummaryProduct(null);
           return;
         }
+        if (reportType === 'STOCK' && stockShowConfig) {
+          e.preventDefault();
+          setStockShowConfig(false);
+          return;
+        }
         if (reportType === 'STOCK' && selectedStockGroup !== 'ALL') {
           e.preventDefault();
           setSelectedStockGroup('ALL');
@@ -502,6 +532,42 @@ export default function Reports() {
         return;
       }
 
+      if (reportType === 'STOCK' && !selectedSummaryProduct && !document.querySelector('[data-global-modal="true"]')) {
+        if (e.altKey && e.key === 'F1') {
+          e.preventDefault();
+          setStockSummaryDetailed(prev => !prev);
+          setSelectedIndex(0);
+          return;
+        }
+        if (e.key === 'F5' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          setStockSummaryViewMode(prev => (prev === 'GROUP' ? 'ITEM' : 'GROUP'));
+          setSelectedIndex(0);
+          return;
+        }
+        if (e.key === 'F6' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          setStockSummaryViewMode(prev => (prev === 'BILL' ? 'GROUP' : 'BILL'));
+          setSelectedIndex(0);
+          return;
+        }
+        if (e.key === 'F7' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          setStockShowInOut(prev => !prev);
+          return;
+        }
+        if (e.key === 'F8' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          setStockShowOpening(prev => !prev);
+          return;
+        }
+        if (e.key === 'F12' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+          e.preventDefault();
+          setStockShowConfig(prev => !prev);
+          return;
+        }
+      }
+
       const currentReportVouchers = reportType === 'DAYBOOK' 
         ? vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to)
         : reportType === 'LEDGER'
@@ -509,21 +575,45 @@ export default function Reports() {
         : [];
       
       const itemsCount = reportType === 'STOCK'
-        ? (selectedStockGroup === 'ALL' ? displayStockGroupNames.length : filteredStockProducts.length)
+        ? stockSummaryVisibleRef.current.length
         : currentReportVouchers.length;
 
-      if (e.key === 'ArrowDown') {
-        setSelectedIndex(prev => Math.min(prev + 1, Math.max(0, itemsCount - 1)));
-      } else if (e.key === 'ArrowUp') {
-        setSelectedIndex(prev => Math.max(prev - 1, 0));
+      if (e.key === 'ArrowDown' && !['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
+        if (reportType === 'STOCK') e.preventDefault();
+        setSelectedIndex(prev => {
+          const next = Math.min(prev + 1, Math.max(0, itemsCount - 1));
+          if (reportType === 'STOCK') {
+            requestAnimationFrame(() => {
+              document.querySelector(`[data-stock-row-idx="${next}"]`)?.scrollIntoView({ block: 'nearest' });
+            });
+          }
+          return next;
+        });
+      } else if (e.key === 'ArrowUp' && !['INPUT', 'SELECT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
+        if (reportType === 'STOCK') e.preventDefault();
+        setSelectedIndex(prev => {
+          const next = Math.max(prev - 1, 0);
+          if (reportType === 'STOCK') {
+            requestAnimationFrame(() => {
+              document.querySelector(`[data-stock-row-idx="${next}"]`)?.scrollIntoView({ block: 'nearest' });
+            });
+          }
+          return next;
+        });
       } else if (e.key === 'Enter' && reportType === 'STOCK' && !['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes((e.target as HTMLElement).tagName)) {
-        if (selectedStockGroup === 'ALL' && displayStockGroupNames[selectedIndex]) {
+        const activeRow = stockSummaryVisibleRef.current[selectedIndex];
+        if (activeRow) {
           e.preventDefault();
-          setSelectedStockGroup(displayStockGroupNames[selectedIndex]);
-          setSelectedIndex(0);
-        } else if (selectedStockGroup !== 'ALL' && filteredStockProducts[selectedIndex]) {
-          e.preventDefault();
-          setSelectedSummaryProduct(filteredStockProducts[selectedIndex]);
+          if (activeRow.kind === 'group') {
+            setSelectedStockGroup(activeRow.groupName);
+            setSelectedIndex(0);
+          } else if (activeRow.kind === 'bill' && activeRow.voucher) {
+            setSelectedSummaryVoucher(activeRow.voucher);
+          } else if (activeRow.kind === 'item' && activeRow.product) {
+            setSelectedSummaryProduct(activeRow.product);
+          } else if (activeRow.kind === 'bill-item-header' && activeRow.product) {
+            setSelectedSummaryProduct(activeRow.product);
+          }
         }
       } else if (e.altKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
@@ -543,7 +633,7 @@ export default function Reports() {
 
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [reportType, vouchers, products, dateRange, selectedLedgerId, selectedSummaryVoucher, selectedSummaryProduct, selectedStockGroup, displayStockGroupNames, filteredStockProducts, selectedIndex, isDeleteModalOpen, isAiModalOpen]);
+  }, [reportType, vouchers, products, dateRange, selectedLedgerId, selectedSummaryVoucher, selectedSummaryProduct, selectedStockGroup, displayStockGroupNames, filteredStockProducts, selectedIndex, isDeleteModalOpen, isAiModalOpen, stockShowConfig, stockSummaryDetailed, stockSummaryViewMode, stockShowInOut, stockShowOpening]);
 
   const canonicalGodownList = React.useMemo(() => {
     const entries: Array<{ id: string; name: string }> = [{ id: 'Main Location', name: 'Main Location' }];
@@ -602,17 +692,17 @@ export default function Reports() {
           v.mode !== 'Normal' &&
           Array.isArray(v.items) &&
           v.items.length > 0 &&
-          ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type));
+          ['Sales', 'Purchase', 'Sales Return', 'Purchase Return', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type));
 
       if (isItemVoucher && v.items) {
         v.items.forEach(item => {
           if (item.productId === productId && !isSkippedByNote) {
             const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
             const srcKey = normalizeGodownKey(item.godownId, godowns);
-            if (type === 'Purchase' || type === 'Credit Note' || type === 'Receipt Note' || type === 'Rejection In') {
+            if (type === 'Purchase' || type === 'Sales Return' || type === 'Credit Note' || type === 'Receipt Note' || type === 'Rejection In') {
               runningGodown[srcKey] = (runningGodown[srcKey] || 0) + qty;
               inwards += qty;
-            } else if (type === 'Sales' || type === 'Debit Note' || type === 'Delivery Note' || type === 'Rejection Out') {
+            } else if (type === 'Sales' || type === 'Purchase Return' || type === 'Debit Note' || type === 'Delivery Note' || type === 'Rejection Out') {
               runningGodown[srcKey] = (runningGodown[srcKey] || 0) - qty;
               outwards += qty;
             } else if (type === 'Stock Journal') {
@@ -634,6 +724,435 @@ export default function Reports() {
     return { inwards, outwards };
   };
 
+  // Build unified Tally Prime Stock Summary rows & grand totals
+  const stockSummaryModel = React.useMemo(() => {
+    const buildItemRow = (p: Product, groupName: string, isNested: boolean) => {
+      const { inwards, outwards } = getStockStats(p.id!);
+      const openingQty = Number(p.openingStock) || 0;
+      const rate = Number(p.purchasePrice) || 0;
+      const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined)
+        ? calculatedProductStocks[p.id]
+        : (Number(p.stockQuantity) || 0);
+      return {
+        kind: 'item' as const,
+        key: `item:${groupName}:${p.id}`,
+        product: p,
+        groupName,
+        isNested,
+        unit: p.unit || '',
+        openingQty,
+        openingValue: openingQty * rate,
+        inwardsQty: inwards,
+        outwardsQty: outwards,
+        closingQty,
+        rate,
+        closingValue: closingQty * rate,
+      };
+    };
+
+    const isGroupView = stockSummaryViewMode === 'GROUP' && selectedStockGroup === 'ALL' && !stockSearchTerm.trim();
+    const rows: Array<
+      | {
+          kind: 'group';
+          key: string;
+          groupName: string;
+          itemCount: number;
+          unitLabel: string;
+          openingQty: number;
+          openingValue: number;
+          inwardsQty: number;
+          outwardsQty: number;
+          closingQty: number;
+          closingValue: number;
+          avgRate: number;
+        }
+      | ReturnType<typeof buildItemRow>
+    > = [];
+
+    let totalOpeningValue = 0;
+    let totalClosingValue = 0;
+    let totalClosingQty = 0;
+    let totalInwardsQty = 0;
+    let totalOutwardsQty = 0;
+    let totalOpeningQty = 0;
+    let totalItemsCount = 0;
+    const allUnits = new Set<string>();
+
+    if (isGroupView) {
+      displayStockGroupNames.forEach((groupName) => {
+        const rawItems = products
+          .filter((p) => resolveProductStockGroup(p) === groupName)
+          .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        const itemRows = rawItems
+          .map((p) => buildItemRow(p, groupName, true))
+          .filter((it) => stockShowZero || it.openingQty !== 0 || it.inwardsQty !== 0 || it.outwardsQty !== 0 || it.closingQty !== 0);
+
+        if (itemRows.length === 0) return;
+
+        const gUnits = new Set<string>();
+        let gOpeningQty = 0;
+        let gOpeningVal = 0;
+        let gInQty = 0;
+        let gOutQty = 0;
+        let gCloseQty = 0;
+        let gCloseVal = 0;
+
+        itemRows.forEach((it) => {
+          gOpeningQty += it.openingQty;
+          gOpeningVal += it.openingValue;
+          gInQty += it.inwardsQty;
+          gOutQty += it.outwardsQty;
+          gCloseQty += it.closingQty;
+          gCloseVal += it.closingValue;
+          if (it.unit) {
+            gUnits.add(it.unit);
+            allUnits.add(it.unit);
+          }
+        });
+
+        totalOpeningQty += gOpeningQty;
+        totalOpeningValue += gOpeningVal;
+        totalInwardsQty += gInQty;
+        totalOutwardsQty += gOutQty;
+        totalClosingQty += gCloseQty;
+        totalClosingValue += gCloseVal;
+        totalItemsCount += itemRows.length;
+
+        rows.push({
+          kind: 'group',
+          key: `group:${groupName}`,
+          groupName,
+          itemCount: itemRows.length,
+          unitLabel: gUnits.size === 1 ? Array.from(gUnits)[0] : '',
+          openingQty: gOpeningQty,
+          openingValue: gOpeningVal,
+          inwardsQty: gInQty,
+          outwardsQty: gOutQty,
+          closingQty: gCloseQty,
+          closingValue: gCloseVal,
+          avgRate: gCloseQty !== 0 ? gCloseVal / gCloseQty : 0,
+        });
+
+        if (stockSummaryDetailed) {
+          itemRows.forEach((it) => rows.push(it));
+        }
+      });
+    } else {
+      const flatItems = [...filteredStockProducts]
+        .sort((a, b) => resolveProductStockGroup(a).localeCompare(resolveProductStockGroup(b)) || (a.name || '').localeCompare(b.name || ''))
+        .map((p) => buildItemRow(p, resolveProductStockGroup(p), false))
+        .filter((it) => stockShowZero || it.openingQty !== 0 || it.inwardsQty !== 0 || it.outwardsQty !== 0 || it.closingQty !== 0);
+
+      flatItems.forEach((it) => {
+        totalOpeningQty += it.openingQty;
+        totalOpeningValue += it.openingValue;
+        totalInwardsQty += it.inwardsQty;
+        totalOutwardsQty += it.outwardsQty;
+        totalClosingQty += it.closingQty;
+        totalClosingValue += it.closingValue;
+        if (it.unit) allUnits.add(it.unit);
+        rows.push(it);
+      });
+      totalItemsCount = flatItems.length;
+    }
+
+    // Build Bill-wise Stock Summary model (exact per-item running closing balance)
+    const billProductMap = new Map<string, Product>();
+    products.forEach((p) => {
+      if (p.id) billProductMap.set(p.id, p);
+    });
+    const ledgerNameMap = new Map<string, string>();
+    ledgers.forEach((l: any) => {
+      if (l.id) ledgerNameMap.set(l.id, l.name || '');
+    });
+
+    const runningItemQty: Record<string, number> = {};
+    const runningItemGodownQty: Record<string, Record<string, number>> = {};
+    products.forEach((p) => {
+      if (!p.id) return;
+      const openQ = Number(p.openingStock) || 0;
+      runningItemQty[p.id] = openQ;
+      runningItemGodownQty[p.id] = { 'Main Location': openQ };
+    });
+
+    const sortedStockVouchers = [...vouchers].sort(
+      (a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '')
+    );
+
+    const searchQ = stockSearchTerm.trim().toLowerCase();
+    const allBillEntries: Array<{
+      kind: 'bill';
+      key: string;
+      voucher: Voucher;
+      product: Product;
+      groupName: string;
+      date: string;
+      voucherType: string;
+      voucherNumber: string;
+      partyName: string;
+      godownName: string;
+      flowType: 'IN' | 'OUT' | 'TRANSFER';
+      inQty: number;
+      inRate: number;
+      inValue: number;
+      outQty: number;
+      outRate: number;
+      outValue: number;
+      closingQty: number;
+      closingValue: number;
+      unit: string;
+    }> = [];
+
+    const pushBillEntry = (
+      v: Voucher,
+      product: Product,
+      flowType: 'IN' | 'OUT' | 'TRANSFER',
+      qty: number,
+      rate: number,
+      amount: number,
+      partyName: string,
+      godownName: string,
+      lineIdx: number
+    ) => {
+      if (!product.id) return;
+      const groupName = resolveProductStockGroup(product);
+      if (selectedStockGroup !== 'ALL' && groupName !== selectedStockGroup) return;
+
+      const closingQty = runningItemQty[product.id] ?? (Number(product.openingStock) || 0);
+      const valRate = Number(product.purchasePrice) || rate || 0;
+      const closingValue = closingQty * valRate;
+
+      if (stockBillUseDateFilter && (v.date < dateRange.from || v.date > dateRange.to)) return;
+      if (stockBillTypeFilter === 'IN' && flowType !== 'IN') return;
+      if (stockBillTypeFilter === 'OUT' && flowType !== 'OUT') return;
+
+      if (searchQ) {
+        const matchesProd = matchesProductSearch(product, stockSearchTerm, [groupName]);
+        const matchesBill =
+          (v.voucherNumber || '').toLowerCase().includes(searchQ) ||
+          (v.type || '').toLowerCase().includes(searchQ) ||
+          (partyName || '').toLowerCase().includes(searchQ) ||
+          (v.referenceOrderNo || '').toLowerCase().includes(searchQ);
+        if (!matchesProd && !matchesBill) return;
+      }
+
+      allBillEntries.push({
+        kind: 'bill',
+        key: `bill:${v.id || v.voucherNumber}:${product.id}:${lineIdx}`,
+        voucher: v,
+        product,
+        groupName,
+        date: v.date || '',
+        voucherType: (v.type || '').trim(),
+        voucherNumber: v.voucherNumber || v.referenceOrderNo || '-',
+        partyName,
+        godownName,
+        flowType,
+        inQty: flowType === 'IN' ? qty : 0,
+        inRate: flowType === 'IN' ? rate : 0,
+        inValue: flowType === 'IN' ? amount : 0,
+        outQty: flowType === 'OUT' ? qty : 0,
+        outRate: flowType === 'OUT' ? rate : 0,
+        outValue: flowType === 'OUT' ? amount : 0,
+        closingQty,
+        closingValue,
+        unit: product.unit || '',
+      });
+    };
+
+    sortedStockVouchers.forEach((v) => {
+      if (isNonPostingVoucher(v)) return;
+      const type = (v.type || '').trim();
+      const canSkip = ['Sales', 'Purchase'].includes(type);
+      const isSkippedByNote = v.skipStockUpdate === true && canSkip;
+      const partyId = v.ledgerId || v.debitLedgerId || v.creditLedgerId || '';
+      const basePartyName = (partyId && ledgerNameMap.get(partyId)) || 'Cash / Direct';
+
+      if (type === 'Manufacturing Journal') {
+        if (v.manufacturedProductId && billProductMap.has(v.manufacturedProductId)) {
+          const mp = billProductMap.get(v.manufacturedProductId)!;
+          const mQty = Number(v.manufacturedQuantity) || 0;
+          const destKey = normalizeGodownKey(v.manufacturedGodownId, godowns);
+          const gName = destKey === 'Main Location' ? 'Main Location' : godowns.find((g) => g.id === destKey)?.name || destKey;
+          runningItemQty[mp.id!] = (runningItemQty[mp.id!] || 0) + mQty;
+          runningItemGodownQty[mp.id!][destKey] = (runningItemGodownQty[mp.id!][destKey] || 0) + mQty;
+          const mRate = Number(mp.purchasePrice) || 0;
+          pushBillEntry(v, mp, 'IN', mQty, mRate, mQty * mRate, 'Manufactured Output', gName, 0);
+        }
+        (v.items || []).forEach((item, idx) => {
+          const cp = item.productId ? billProductMap.get(item.productId) : undefined;
+          if (!cp) return;
+          const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
+          const srcKey = normalizeGodownKey(item.godownId, godowns);
+          const gName = srcKey === 'Main Location' ? 'Main Location' : godowns.find((g) => g.id === srcKey)?.name || srcKey;
+          runningItemQty[cp.id!] = (runningItemQty[cp.id!] || 0) - qty;
+          runningItemGodownQty[cp.id!][srcKey] = (runningItemGodownQty[cp.id!][srcKey] || 0) - qty;
+          const r = Number(item.rate) || Number(cp.purchasePrice) || 0;
+          pushBillEntry(v, cp, 'OUT', qty, r, Number(item.amount) || qty * r, 'Manufacturing Consumed', gName, idx + 1);
+        });
+        return;
+      }
+
+      const isItemVoucher =
+        v.mode === 'Invoice' ||
+        (v.mode !== 'Double Entry' &&
+          v.mode !== 'Normal' &&
+          Array.isArray(v.items) &&
+          v.items.length > 0 &&
+          ['Sales', 'Purchase', 'Sales Return', 'Purchase Return', 'Credit Note', 'Debit Note', 'Delivery Note', 'Receipt Note', 'Rejection In', 'Rejection Out', 'Stock Journal', 'Physical Stock'].includes(type));
+
+      if (!isItemVoucher || !v.items) return;
+
+      v.items.forEach((item, idx) => {
+        if (!item.productId || isSkippedByNote) return;
+        const p = billProductMap.get(item.productId);
+        if (!p) return;
+        const qty = item.actualQuantity !== undefined ? Number(item.actualQuantity) : (Number(item.quantity) || 0);
+        const rate = Number(item.rate) || Number(p.purchasePrice) || 0;
+        const amount = Number(item.amount) || qty * rate;
+        const srcKey = normalizeGodownKey(item.godownId, godowns);
+        const gName = srcKey === 'Main Location' ? 'Main Location' : godowns.find((g) => g.id === srcKey)?.name || srcKey;
+        const gMap = runningItemGodownQty[p.id!] || (runningItemGodownQty[p.id!] = { 'Main Location': Number(p.openingStock) || 0 });
+
+        if (type === 'Purchase' || type === 'Sales Return' || type === 'Credit Note' || type === 'Receipt Note' || type === 'Rejection In') {
+          runningItemQty[p.id!] = (runningItemQty[p.id!] || 0) + qty;
+          gMap[srcKey] = (gMap[srcKey] || 0) + qty;
+          pushBillEntry(v, p, 'IN', qty, rate, amount, basePartyName, gName, idx);
+        } else if (type === 'Sales' || type === 'Purchase Return' || type === 'Debit Note' || type === 'Delivery Note' || type === 'Rejection Out') {
+          runningItemQty[p.id!] = (runningItemQty[p.id!] || 0) - qty;
+          gMap[srcKey] = (gMap[srcKey] || 0) - qty;
+          pushBillEntry(v, p, 'OUT', qty, rate, amount, basePartyName, gName, idx);
+        } else if (type === 'Stock Journal') {
+          const dstKey = normalizeGodownKey(item.destinationGodownId, godowns);
+          const dstName = dstKey === 'Main Location' ? 'Main Location' : godowns.find((g) => g.id === dstKey)?.name || dstKey;
+          gMap[srcKey] = (gMap[srcKey] || 0) - qty;
+          gMap[dstKey] = (gMap[dstKey] || 0) + qty;
+          pushBillEntry(v, p, 'TRANSFER', qty, rate, amount, `Transfer (${gName} → ${dstName})`, gName, idx);
+        } else if (type === 'Physical Stock') {
+          const bookBefore = gMap[srcKey] || 0;
+          const diff = qty - bookBefore;
+          gMap[srcKey] = qty;
+          runningItemQty[p.id!] = (runningItemQty[p.id!] || 0) + diff;
+          const flow: 'IN' | 'OUT' | 'TRANSFER' = diff > 0 ? 'IN' : diff < 0 ? 'OUT' : 'TRANSFER';
+          const absDiff = Math.abs(diff);
+          pushBillEntry(v, p, flow, absDiff, rate, absDiff * rate, `Physical Stock (Count: ${qty}, Book: ${bookBefore})`, gName, idx);
+        }
+      });
+    });
+
+    // Latest bills first in flat mode, or grouped by Stock Item in Detailed mode
+    const billRows: Array<
+      | {
+          kind: 'bill-item-header';
+          key: string;
+          product: Product;
+          groupName: string;
+          openingQty: number;
+          openingValue: number;
+          closingQty: number;
+          closingValue: number;
+          billCount: number;
+        }
+      | (typeof allBillEntries)[number]
+    > = [];
+
+    let billTotalInQty = 0;
+    let billTotalInVal = 0;
+    let billTotalOutQty = 0;
+    let billTotalOutVal = 0;
+    const billUnits = new Set<string>();
+    allBillEntries.forEach((b) => {
+      billTotalInQty += b.inQty;
+      billTotalInVal += b.inValue;
+      billTotalOutQty += b.outQty;
+      billTotalOutVal += b.outValue;
+      if (b.unit) billUnits.add(b.unit);
+    });
+
+    if (stockSummaryViewMode === 'BILL') {
+      if (stockSummaryDetailed) {
+        const groupedByProd = new Map<string, typeof allBillEntries>();
+        allBillEntries.forEach((b) => {
+          const pid = b.product.id!;
+          const arr = groupedByProd.get(pid) || [];
+          arr.push(b);
+          groupedByProd.set(pid, arr);
+        });
+        Array.from(groupedByProd.entries())
+          .sort((a, b) => (billProductMap.get(a[0])?.name || '').localeCompare(billProductMap.get(b[0])?.name || ''))
+          .forEach(([pid, entries]) => {
+            const prod = billProductMap.get(pid)!;
+            const openQ = Number(prod.openingStock) || 0;
+            const openV = openQ * (Number(prod.purchasePrice) || 0);
+            const closeQ = (pid && calculatedProductStocks[pid] !== undefined)
+              ? calculatedProductStocks[pid]
+              : (Number(prod.stockQuantity) || 0);
+            billRows.push({
+              kind: 'bill-item-header',
+              key: `bill-hdr:${pid}`,
+              product: prod,
+              groupName: resolveProductStockGroup(prod),
+              openingQty: openQ,
+              openingValue: openV,
+              closingQty: closeQ,
+              closingValue: closeQ * (Number(prod.purchasePrice) || 0),
+              billCount: entries.length,
+            });
+            entries.forEach((en) => billRows.push(en));
+          });
+      } else {
+        // Chronological flat bill register (latest first like Day Book)
+        [...allBillEntries].reverse().forEach((en) => billRows.push(en));
+      }
+      stockSummaryVisibleRef.current = billRows;
+    } else {
+      stockSummaryVisibleRef.current = rows;
+    }
+
+    return {
+      isGroupView,
+      rows,
+      billRows,
+      billEntries: allBillEntries,
+      billTotals: {
+        billCount: allBillEntries.length,
+        totalInQty: billTotalInQty,
+        totalInVal: billTotalInVal,
+        totalOutQty: billTotalOutQty,
+        totalOutVal: billTotalOutVal,
+        singleUnitLabel: billUnits.size === 1 ? Array.from(billUnits)[0] : '',
+      },
+      totals: {
+        totalItemsCount,
+        totalOpeningQty,
+        totalOpeningValue,
+        totalInwardsQty,
+        totalOutwardsQty,
+        totalClosingQty,
+        totalClosingValue,
+        singleUnitLabel: allUnits.size === 1 ? Array.from(allUnits)[0] : '',
+      },
+    };
+  }, [
+    products,
+    vouchers,
+    ledgers,
+    godowns,
+    calculatedProductStocks,
+    displayStockGroupNames,
+    filteredStockProducts,
+    selectedStockGroup,
+    stockSearchTerm,
+    stockSummaryViewMode,
+    stockSummaryDetailed,
+    stockShowZero,
+    stockBillTypeFilter,
+    stockBillUseDateFilter,
+    dateRange.from,
+    dateRange.to,
+    resolveProductStockGroup,
+  ]);
+
   const currencySymbol = activeCompany?.currencySymbol || (activeCompany?.country === 'India' ? '₹' : (activeCompany?.country ? '' : '₹'));
 
   const formatCurrency = (amount: number) => {
@@ -647,33 +1166,38 @@ export default function Reports() {
   const reportLedgers = React.useMemo(() => {
     const list = [...ledgers];
     const hasCgst = ledgers.some(l => (l.name || '').toLowerCase().includes('cgst') || (l.name || '').toLowerCase().includes('central'));
-    const hasSgst = ledgers.some(l => (l.name || '').toLowerCase().includes('sgst') || (l.name || '').toLowerCase().includes('state') || (l.name || '').toLowerCase().includes('utgst'));
+    const hasSgst = ledgers.some(l => (l.name || '').toLowerCase().includes('sgst') || (l.name || '').toLowerCase().includes('state'));
+    const hasUtgst = ledgers.some(l => (l.name || '').toLowerCase().includes('utgst') || (l.name || '').toLowerCase().includes('union territory'));
     const hasIgst = ledgers.some(l => (l.name || '').toLowerCase().includes('igst') || (l.name || '').toLowerCase().includes('integrated'));
     const hasDuties = ledgers.some(l => (l.group || '').toLowerCase().includes('duties') || (l.group || '').toLowerCase().includes('tax'));
 
     // Compute unposted invoice tax across all vouchers
     let unpostedCgst = 0;
     let unpostedSgst = 0;
+    let unpostedUtgst = 0;
     let unpostedIgst = 0;
 
     vouchers.forEach(v => {
       if (isNonPostingVoucher(v)) return;
       if (v.mode !== 'Invoice') return;
-      const isSalesSide = v.type === 'Sales' || v.type === 'Debit Note';
-      const isPurchaseSide = v.type === 'Purchase' || v.type === 'Credit Note';
+      const isSalesSide = v.type === 'Sales' || v.type === 'Debit Note' || v.type === 'Purchase Return';
+      const isPurchaseSide = v.type === 'Purchase' || v.type === 'Credit Note' || v.type === 'Sales Return';
       if (!isSalesSide && !isPurchaseSide) return;
 
       const cgst = Number(v.cgst) || 0;
       const sgst = Number(v.sgst) || 0;
+      const utgst = Number(v.utgst) || 0;
       const igst = Number(v.igst) || 0;
 
       if (isSalesSide) {
         if (!hasCgst && !hasDuties) unpostedCgst -= cgst;
         if (!hasSgst && !hasDuties) unpostedSgst -= sgst;
+        if (!hasUtgst && !hasDuties) unpostedUtgst -= utgst;
         if (!hasIgst && !hasDuties) unpostedIgst -= igst;
       } else {
         if (!hasCgst && !hasDuties) unpostedCgst += cgst;
         if (!hasSgst && !hasDuties) unpostedSgst += sgst;
+        if (!hasUtgst && !hasDuties) unpostedUtgst += utgst;
         if (!hasIgst && !hasDuties) unpostedIgst += igst;
       }
     });
@@ -704,6 +1228,19 @@ export default function Reports() {
         createdAt: new Date().toISOString()
       });
     }
+    if (!hasUtgst && !hasDuties && Math.abs(unpostedUtgst) > 0.001) {
+      list.push({
+        id: 'virtual_utgst',
+        name: 'UTGST',
+        group: 'Duties & Taxes',
+        openingBalance: 0,
+        currentBalance: unpostedUtgst,
+        companyId: activeCompany?.id || '',
+        balanceType: unpostedUtgst >= 0 ? 'Dr' : 'Cr',
+        createdBy: '',
+        createdAt: new Date().toISOString()
+      });
+    }
     if (!hasIgst && !hasDuties && Math.abs(unpostedIgst) > 0.001) {
       list.push({
         id: 'virtual_igst',
@@ -728,8 +1265,8 @@ export default function Reports() {
     const isDuties = group.includes('duties') || group.includes('tax') || name.includes('gst');
     if (!isDuties) return 0;
 
-    const isSalesSide = v.type === 'Sales' || v.type === 'Debit Note';
-    const isPurchaseSide = v.type === 'Purchase' || v.type === 'Credit Note';
+    const isSalesSide = v.type === 'Sales' || v.type === 'Debit Note' || v.type === 'Purchase Return';
+    const isPurchaseSide = v.type === 'Purchase' || v.type === 'Credit Note' || v.type === 'Sales Return';
     if (!isSalesSide && !isPurchaseSide) return 0;
 
     if (name.includes('input') && isSalesSide) return 0;
@@ -737,11 +1274,14 @@ export default function Reports() {
 
     let taxAmount = 0;
     const isCgst = name.includes('cgst') || name.includes('central');
-    const isSgst = name.includes('sgst') || name.includes('utgst') || name.includes('state');
+    const isUtgst = name.includes('utgst') || name.includes('union territory');
+    const isSgst = !isUtgst && (name.includes('sgst') || name.includes('state'));
     const isIgst = name.includes('igst') || name.includes('integrated');
 
     if (isCgst) {
       taxAmount = Number(v.cgst) || 0;
+    } else if (isUtgst) {
+      taxAmount = Number(v.utgst) || 0;
     } else if (isSgst) {
       taxAmount = Number(v.sgst) || 0;
     } else if (isIgst) {
@@ -749,11 +1289,13 @@ export default function Reports() {
     } else if (name === 'gst' || name === 'duties & taxes' || group === 'duties & taxes') {
       const otherLedgers = reportLedgers.filter(l => l.id !== ledger.id);
       const hasOtherCgst = otherLedgers.some(l => (l.name || '').toLowerCase().includes('cgst') || (l.name || '').toLowerCase().includes('central'));
-      const hasOtherSgst = otherLedgers.some(l => (l.name || '').toLowerCase().includes('sgst') || (l.name || '').toLowerCase().includes('state') || (l.name || '').toLowerCase().includes('utgst'));
+      const hasOtherSgst = otherLedgers.some(l => (l.name || '').toLowerCase().includes('sgst') || (l.name || '').toLowerCase().includes('state'));
+      const hasOtherUtgst = otherLedgers.some(l => (l.name || '').toLowerCase().includes('utgst') || (l.name || '').toLowerCase().includes('union territory'));
       const hasOtherIgst = otherLedgers.some(l => (l.name || '').toLowerCase().includes('igst') || (l.name || '').toLowerCase().includes('integrated'));
 
       taxAmount = (!hasOtherCgst ? (Number(v.cgst) || 0) : 0) +
                   (!hasOtherSgst ? (Number(v.sgst) || 0) : 0) +
+                  (!hasOtherUtgst ? (Number(v.utgst) || 0) : 0) +
                   (!hasOtherIgst ? (Number(v.igst) || 0) : 0);
     }
 
@@ -779,7 +1321,7 @@ export default function Reports() {
     const vouchersTotal = vouchers
       .filter(v => v.date <= toDate && !isNonPostingVoucher(v))
       .reduce((sum, v) => {
-        if (['Sales Order', 'Purchase Order', 'Delivery Note', 'Receipt Note'].includes(v.type)) return sum;
+        if (['Sales Order', 'Purchase Order', 'Delivery Note', 'Receipt Note', 'Stock Journal', 'Physical Stock', 'Rejection In', 'Rejection Out'].includes(v.type)) return sum;
         let ledgerChange = 0;
         const amountToUse = (useTaxableForPNL || isPNLAccountType) && v.mode === 'Invoice' ? (v.amount ?? v.totalAmount) : v.totalAmount;
 
@@ -807,20 +1349,23 @@ export default function Reports() {
             if (v.creditLedgerId === ledgerId) ledgerChange -= v.totalAmount;
           }
         } else if (v.mode === 'Invoice') {
+          const isSalesSide = ['Sales', 'Debit Note', 'Purchase Return'].includes(v.type);
+          const isPurchaseSide = ['Purchase', 'Credit Note', 'Sales Return'].includes(v.type);
+
           if (v.ledgerId === ledgerId) {
-            if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange += v.totalAmount;
-            else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange -= v.totalAmount;
+            if (isSalesSide) ledgerChange += v.totalAmount;
+            else if (isPurchaseSide) ledgerChange -= v.totalAmount;
             else if (v.type === 'Payment') ledgerChange -= v.totalAmount;
             else if (v.type === 'Receipt') ledgerChange += v.totalAmount;
           }
 
-          const isSpVoucherType = ['Sales', 'Debit Note', 'Purchase', 'Credit Note'].includes(v.type);
+          const isSpVoucherType = isSalesSide || isPurchaseSide;
           const hasItemSpecificLedgers =
             isSpVoucherType && Array.isArray(v.items) && v.items.some(item => !!item.ledgerId);
 
           const isMatchedSalesPurchaseLedger = v.salesPurchaseLedgerId
             ? v.salesPurchaseLedgerId === ledgerId
-            : ['Sales', 'Debit Note'].includes(v.type)
+            : isSalesSide
               ? ledger.group === 'Sales Accounts' || ledger.name.toLowerCase() === 'sales a/c'
               : ledger.group === 'Purchase Accounts' || ledger.name.toLowerCase() === 'purchase a/c';
 
@@ -828,7 +1373,12 @@ export default function Reports() {
             let itemSumForLedger = 0;
             let totalItemsAmt = 0;
             v.items.forEach(item => {
-              const itemAmt = Number(item.amount) || 0;
+              const rawItemAmt = Number(item.amount) || 0;
+              const itemRate = item.gstRate !== undefined ? Number(item.gstRate) : (Number(v.gstRate) || 0);
+              const itemAmt =
+                v.taxInclusive && v.withTax !== false && itemRate > 0
+                  ? Number((rawItemAmt / (1 + itemRate / 100)).toFixed(2))
+                  : rawItemAmt;
               totalItemsAmt += itemAmt;
               const matches = item.ledgerId ? item.ledgerId === ledgerId : isMatchedSalesPurchaseLedger;
               if (matches) itemSumForLedger += itemAmt;
@@ -838,20 +1388,26 @@ export default function Reports() {
               if (Math.abs(diff) > 0.001) itemSumForLedger += diff;
             }
             if (itemSumForLedger !== 0) {
-              if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= itemSumForLedger;
-              else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange += itemSumForLedger;
+              if (isSalesSide) ledgerChange -= itemSumForLedger;
+              else if (isPurchaseSide) ledgerChange += itemSumForLedger;
             }
           } else {
             if (isMatchedSalesPurchaseLedger) {
-              if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= amountToUse;
-              else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange += amountToUse;
+              if (isSalesSide) ledgerChange -= amountToUse;
+              else if (isPurchaseSide) ledgerChange += amountToUse;
             }
 
             if (!isMatchedSalesPurchaseLedger && v.items && Array.isArray(v.items)) {
               v.items.forEach(item => {
                 if (item.ledgerId === ledgerId) {
-                  if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= Number(item.amount) || 0;
-                  else ledgerChange += Number(item.amount) || 0;
+                  const rawItemAmt = Number(item.amount) || 0;
+                  const itemRate = item.gstRate !== undefined ? Number(item.gstRate) : (Number(v.gstRate) || 0);
+                  const itemAmt =
+                    v.taxInclusive && v.withTax !== false && itemRate > 0
+                      ? Number((rawItemAmt / (1 + itemRate / 100)).toFixed(2))
+                      : rawItemAmt;
+                  if (isSalesSide) ledgerChange -= itemAmt;
+                  else ledgerChange += itemAmt;
                 }
               });
             }
@@ -861,7 +1417,7 @@ export default function Reports() {
             v.additionalCharges.forEach(charge => {
               if (charge.ledgerId === ledgerId) {
                 const chargeAmt = Number(charge.amount) || 0;
-                if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= chargeAmt;
+                if (isSalesSide) ledgerChange -= chargeAmt;
                 else ledgerChange += chargeAmt;
               }
             });
@@ -903,9 +1459,9 @@ export default function Reports() {
       .filter(v => v.date <= dateRange.to && v.ledgerId === ledgerId)
       .filter(v => {
         if (type === 'RECEIVABLES') {
-          return ['Sales', 'Credit Note'].includes(v.type) || (v.mode === 'Double Entry' && v.items?.some(i => i.ledgerId === ledgerId && i.type === 'Dr'));
+          return ['Sales', 'Credit Note', 'Sales Return'].includes(v.type) || (v.mode === 'Double Entry' && v.items?.some(i => i.ledgerId === ledgerId && i.type === 'Dr'));
         } else {
-          return ['Purchase', 'Debit Note'].includes(v.type) || (v.mode === 'Double Entry' && v.items?.some(i => i.ledgerId === ledgerId && i.type === 'Cr'));
+          return ['Purchase', 'Debit Note', 'Purchase Return'].includes(v.type) || (v.mode === 'Double Entry' && v.items?.some(i => i.ledgerId === ledgerId && i.type === 'Cr'));
         }
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -952,7 +1508,7 @@ export default function Reports() {
     
     let ledgerChange = 0;
     if (isNonPostingVoucher(v)) return 0;
-    if (['Sales Order', 'Purchase Order', 'Delivery Note', 'Receipt Note'].includes(v.type)) return 0;
+    if (['Sales Order', 'Purchase Order', 'Delivery Note', 'Receipt Note', 'Stock Journal', 'Physical Stock', 'Rejection In', 'Rejection Out'].includes(v.type)) return 0;
     
     const amountToUse = (useTaxableForPNL || isPNLAccountType) && v.mode === 'Invoice' ? (v.amount ?? v.totalAmount) : v.totalAmount;
 
@@ -980,20 +1536,23 @@ export default function Reports() {
         if (v.creditLedgerId === ledgerId) ledgerChange -= v.totalAmount;
       }
     } else if (v.mode === 'Invoice') {
+      const isSalesSide = ['Sales', 'Debit Note', 'Purchase Return'].includes(v.type);
+      const isPurchaseSide = ['Purchase', 'Credit Note', 'Sales Return'].includes(v.type);
+
       if (v.ledgerId === ledgerId) {
-        if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange += v.totalAmount;
-        else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange -= v.totalAmount;
+        if (isSalesSide) ledgerChange += v.totalAmount;
+        else if (isPurchaseSide) ledgerChange -= v.totalAmount;
         else if (v.type === 'Payment') ledgerChange -= v.totalAmount;
         else if (v.type === 'Receipt') ledgerChange += v.totalAmount;
       }
 
-      const isSpVoucherType = ['Sales', 'Debit Note', 'Purchase', 'Credit Note'].includes(v.type);
+      const isSpVoucherType = isSalesSide || isPurchaseSide;
       const hasItemSpecificLedgers =
         isSpVoucherType && Array.isArray(v.items) && v.items.some(item => !!item.ledgerId);
 
       const isMatchedSalesPurchaseLedger = v.salesPurchaseLedgerId
         ? v.salesPurchaseLedgerId === ledgerId
-        : ['Sales', 'Debit Note'].includes(v.type)
+        : isSalesSide
           ? ledger.group === 'Sales Accounts' || ledger.name.toLowerCase() === 'sales a/c'
           : ledger.group === 'Purchase Accounts' || ledger.name.toLowerCase() === 'purchase a/c';
 
@@ -1001,7 +1560,12 @@ export default function Reports() {
         let itemSumForLedger = 0;
         let totalItemsAmt = 0;
         v.items.forEach(item => {
-          const itemAmt = Number(item.amount) || 0;
+          const rawItemAmt = Number(item.amount) || 0;
+          const itemRate = item.gstRate !== undefined ? Number(item.gstRate) : (Number(v.gstRate) || 0);
+          const itemAmt =
+            v.taxInclusive && v.withTax !== false && itemRate > 0
+              ? Number((rawItemAmt / (1 + itemRate / 100)).toFixed(2))
+              : rawItemAmt;
           totalItemsAmt += itemAmt;
           const matches = item.ledgerId ? item.ledgerId === ledgerId : isMatchedSalesPurchaseLedger;
           if (matches) itemSumForLedger += itemAmt;
@@ -1011,20 +1575,26 @@ export default function Reports() {
           if (Math.abs(diff) > 0.001) itemSumForLedger += diff;
         }
         if (itemSumForLedger !== 0) {
-          if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= itemSumForLedger;
-          else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange += itemSumForLedger;
+          if (isSalesSide) ledgerChange -= itemSumForLedger;
+          else if (isPurchaseSide) ledgerChange += itemSumForLedger;
         }
       } else {
         if (isMatchedSalesPurchaseLedger) {
-          if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= amountToUse;
-          else if (['Purchase', 'Credit Note'].includes(v.type)) ledgerChange += amountToUse;
+          if (isSalesSide) ledgerChange -= amountToUse;
+          else if (isPurchaseSide) ledgerChange += amountToUse;
         }
 
         if (!isMatchedSalesPurchaseLedger && v.items && Array.isArray(v.items)) {
           v.items.forEach(item => {
             if (item.ledgerId === ledgerId) {
-              if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= Number(item.amount) || 0;
-              else ledgerChange += Number(item.amount) || 0;
+              const rawItemAmt = Number(item.amount) || 0;
+              const itemRate = item.gstRate !== undefined ? Number(item.gstRate) : (Number(v.gstRate) || 0);
+              const itemAmt =
+                v.taxInclusive && v.withTax !== false && itemRate > 0
+                  ? Number((rawItemAmt / (1 + itemRate / 100)).toFixed(2))
+                  : rawItemAmt;
+              if (isSalesSide) ledgerChange -= itemAmt;
+              else ledgerChange += itemAmt;
             }
           });
         }
@@ -1034,7 +1604,7 @@ export default function Reports() {
         v.additionalCharges.forEach(charge => {
           if (charge.ledgerId === ledgerId) {
             const chargeAmt = Number(charge.amount) || 0;
-            if (['Sales', 'Debit Note'].includes(v.type)) ledgerChange -= chargeAmt;
+            if (isSalesSide) ledgerChange -= chargeAmt;
             else ledgerChange += chargeAmt;
           }
         });
@@ -1177,7 +1747,7 @@ export default function Reports() {
       .forEach(v => {
         const headerTaxable = Number(v.amount) || 0;
         const headerCgst = v.withTax === false ? 0 : (Number(v.cgst) || 0);
-        const headerSgst = v.withTax === false ? 0 : (Number(v.sgst) || 0);
+        const headerSgst = v.withTax === false ? 0 : ((Number(v.sgst) || 0) + (Number(v.utgst) || 0));
         const headerIgst = v.withTax === false ? 0 : (Number(v.igst) || 0);
         const headerRate = Number(v.gstRate) || 0;
 
@@ -1194,12 +1764,12 @@ export default function Reports() {
             const uqc = prod?.unit || 'Nos';
             const gstRate = it.gstRate !== undefined ? Number(it.gstRate) : (prod?.gstRate !== undefined ? Number(prod.gstRate) : headerRate);
             const itemTaxable = Number(it.amount) || 0;
-            const hasExplicitItemTax = it.cgst !== undefined || it.sgst !== undefined || it.igst !== undefined;
+            const hasExplicitItemTax = it.cgst !== undefined || it.sgst !== undefined || it.utgst !== undefined || it.igst !== undefined;
             const weight = weightedTaxSum > 0
               ? (itemTaxable * gstRate) / weightedTaxSum
               : (itemSum > 0 ? itemTaxable / itemSum : 1 / v.items!.length);
             const cgst = v.withTax === false ? 0 : (hasExplicitItemTax ? (Number(it.cgst) || 0) : headerCgst * weight);
-            const sgst = v.withTax === false ? 0 : (hasExplicitItemTax ? (Number(it.sgst) || 0) : headerSgst * weight);
+            const sgst = v.withTax === false ? 0 : (hasExplicitItemTax ? ((Number(it.sgst) || 0) + (Number(it.utgst) || 0)) : headerSgst * weight);
             const igst = v.withTax === false ? 0 : (hasExplicitItemTax ? (Number(it.igst) || 0) : headerIgst * weight);
             const totalTax = cgst + sgst + igst;
             const key = `${hsnCode}__${uqc}__${gstRate}`;
@@ -1428,30 +1998,631 @@ export default function Reports() {
     };
   }, [reportLedgers, vouchers, products, financialData, dateRange.to]);
 
+  const getPreviousDayStr = React.useCallback((dateStr: string) => {
+    const parts = (dateStr || '').split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return dateStr;
+    const d = new Date(parts[0], parts[1] - 1, parts[2] - 1);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }, []);
+
+  const cashLedgers = React.useMemo(
+    () =>
+      reportLedgers.filter(
+        l =>
+          (l.group || '').trim().toLowerCase() === 'cash-in-hand' ||
+          ['cash', 'cash a/c', 'petty cash'].includes((l.name || '').trim().toLowerCase())
+      ),
+    [reportLedgers]
+  );
+
+  const bankLedgers = React.useMemo(
+    () =>
+      reportLedgers.filter(l =>
+        ['bank accounts', 'bank account', 'bank occ a/c', 'bank od a/c'].includes(
+          (l.group || '').trim().toLowerCase()
+        )
+      ),
+    [reportLedgers]
+  );
+
+  const computeBookStatement = React.useCallback(
+    (targetLedgers: Ledger[]) => {
+      const targetIds = targetLedgers.map(l => l.id!).filter(Boolean);
+      const dayBeforeFrom = getPreviousDayStr(dateRange.from);
+      const openingBalance = targetLedgers.reduce((sum, l) => {
+        if (!l.id) return sum;
+        const groupCat = getGroupCategory(l.group);
+        let init = Number(l.openingBalance) || 0;
+        if (l.balanceType === 'Cr' || (l.balanceType !== 'Dr' && (groupCat === 'Liabilities' || groupCat === 'Income'))) {
+          init = -Math.abs(init);
+        } else {
+          init = Math.abs(init);
+        }
+        const priorChange = vouchers
+          .filter(v => v.date < dateRange.from && !isNonPostingVoucher(v))
+          .reduce((s, v) => s + getVoucherLedgerChange(v, l.id!), 0);
+        return sum + init + priorChange;
+      }, 0);
+
+      let running = openingBalance;
+      let totalReceipts = 0;
+      let totalPayments = 0;
+
+      const sortedVouchers = vouchers
+        .filter(v => v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v))
+        .sort((a, b) => a.date.localeCompare(b.date) || (a.voucherNumber || '').localeCompare(b.voucherNumber || ''));
+
+      const entries: {
+        voucher: Voucher;
+        particulars: string;
+        accountName: string;
+        debit: number;
+        credit: number;
+        balance: number;
+      }[] = [];
+
+      sortedVouchers.forEach(v => {
+        if (targetIds.length === 0) return;
+        let netChange = 0;
+        const matchedAccountNames: string[] = [];
+        targetLedgers.forEach(l => {
+          if (!l.id) return;
+          const chg = getVoucherLedgerChange(v, l.id);
+          if (Math.abs(chg) >= 0.001) {
+            netChange += chg;
+            matchedAccountNames.push(l.name);
+          }
+        });
+        if (Math.abs(netChange) < 0.001) return;
+
+        const dr = netChange > 0 ? netChange : 0;
+        const cr = netChange < 0 ? -netChange : 0;
+        running += netChange;
+        totalReceipts += dr;
+        totalPayments += cr;
+
+        let counterLedgerId = v.ledgerId;
+        if (targetIds.includes(v.ledgerId || '')) {
+          counterLedgerId =
+            v.items?.find(it => it.ledgerId && !targetIds.includes(it.ledgerId))?.ledgerId ||
+            (v.debitLedgerId && !targetIds.includes(v.debitLedgerId) ? v.debitLedgerId : undefined) ||
+            (v.creditLedgerId && !targetIds.includes(v.creditLedgerId) ? v.creditLedgerId : undefined) ||
+            v.salesPurchaseLedgerId ||
+            v.ledgerId;
+        }
+        const particulars =
+          ledgers.find(l => l.id === counterLedgerId)?.name ||
+          (v.items && v.items.length > 0
+            ? v.items.map(it => ledgers.find(l => l.id === it.ledgerId)?.name || it.productName).filter(Boolean).slice(0, 2).join(', ')
+            : v.narration) ||
+          v.type;
+
+        entries.push({
+          voucher: v,
+          particulars,
+          accountName: matchedAccountNames.join(', '),
+          debit: dr,
+          credit: cr,
+          balance: running,
+        });
+      });
+
+      return {
+        openingBalance,
+        closingBalance: running,
+        totalReceipts,
+        totalPayments,
+        dayBeforeFrom,
+        entries,
+      };
+    },
+    [vouchers, ledgers, dateRange.from, dateRange.to, getPreviousDayStr]
+  );
+
+  const cashBookData = React.useMemo(() => {
+    const active = selectedCashLedgerId === 'ALL'
+      ? cashLedgers
+      : cashLedgers.filter(l => l.id === selectedCashLedgerId);
+    return computeBookStatement(active);
+  }, [cashLedgers, selectedCashLedgerId, computeBookStatement]);
+
+  const bankBookData = React.useMemo(() => {
+    const active = !selectedBankLedgerId || selectedBankLedgerId === 'ALL'
+      ? bankLedgers
+      : bankLedgers.filter(l => l.id === selectedBankLedgerId);
+    return computeBookStatement(active);
+  }, [bankLedgers, selectedBankLedgerId, computeBookStatement]);
+
+  const buildRegisterData = React.useCallback(
+    (kind: 'SALES' | 'PURCHASE') => {
+      const targetTypes =
+        kind === 'SALES'
+          ? ['Sales', 'Sales Return', 'Credit Note']
+          : ['Purchase', 'Purchase Return', 'Debit Note'];
+      const filtered = vouchers
+        .filter(
+          v =>
+            v.date >= dateRange.from &&
+            v.date <= dateRange.to &&
+            !isNonPostingVoucher(v) &&
+            targetTypes.includes(v.type) &&
+            (registerPartyFilter === 'ALL' || v.ledgerId === registerPartyFilter)
+        )
+        .sort((a, b) => a.date.localeCompare(b.date) || (a.voucherNumber || '').localeCompare(b.voucherNumber || ''));
+
+      const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const monthMap = new Map<
+        string,
+        {
+          monthKey: string;
+          monthLabel: string;
+          count: number;
+          grossTaxable: number;
+          returnTaxable: number;
+          netTaxable: number;
+          cgst: number;
+          sgstUtgst: number;
+          igst: number;
+          netTotal: number;
+        }
+      >();
+
+      let netTaxable = 0;
+      let netCgst = 0;
+      let netSgstUtgst = 0;
+      let netIgst = 0;
+      let netTotal = 0;
+      let grossInvoiceTotal = 0;
+      let returnsTotal = 0;
+
+      const rows = filtered.map(v => {
+        const isReturn =
+          v.type === 'Sales Return' ||
+          v.type === 'Credit Note' ||
+          v.type === 'Purchase Return' ||
+          v.type === 'Debit Note';
+        const sign = isReturn ? -1 : 1;
+        const taxable = (Number(v.amount) || 0) * sign;
+        const cgst = (Number(v.cgst) || 0) * sign;
+        const sgstUtgst = ((Number(v.sgst) || 0) + (Number(v.utgst) || 0)) * sign;
+        const igst = (Number(v.igst) || 0) * sign;
+        const total = (Number(v.totalAmount) || 0) * sign;
+
+        netTaxable += taxable;
+        netCgst += cgst;
+        netSgstUtgst += sgstUtgst;
+        netIgst += igst;
+        netTotal += total;
+        if (isReturn) returnsTotal += Number(v.totalAmount) || 0;
+        else grossInvoiceTotal += Number(v.totalAmount) || 0;
+
+        const mKey = (v.date || '').slice(0, 7) || 'Unknown';
+        const [yr, mo] = mKey.split('-').map(Number);
+        const mLabel = yr && mo ? `${monthNames[(mo - 1) % 12]} ${yr}` : mKey;
+        const existing = monthMap.get(mKey) || {
+          monthKey: mKey,
+          monthLabel: mLabel,
+          count: 0,
+          grossTaxable: 0,
+          returnTaxable: 0,
+          netTaxable: 0,
+          cgst: 0,
+          sgstUtgst: 0,
+          igst: 0,
+          netTotal: 0,
+        };
+        existing.count += 1;
+        if (isReturn) existing.returnTaxable += Number(v.amount) || 0;
+        else existing.grossTaxable += Number(v.amount) || 0;
+        existing.netTaxable += taxable;
+        existing.cgst += cgst;
+        existing.sgstUtgst += sgstUtgst;
+        existing.igst += igst;
+        existing.netTotal += total;
+        monthMap.set(mKey, existing);
+
+        return {
+          voucher: v,
+          partyName: ledgers.find(l => l.id === v.ledgerId)?.name || 'Cash / Walk-in',
+          gstin: ledgers.find(l => l.id === v.ledgerId)?.gstNumber || '-',
+          isReturn,
+          taxable,
+          cgst,
+          sgstUtgst,
+          igst,
+          total,
+        };
+      });
+
+      const monthlyRows = Array.from(monthMap.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+      return {
+        rows,
+        monthlyRows,
+        netTaxable,
+        netCgst,
+        netSgstUtgst,
+        netIgst,
+        netTotal,
+        grossInvoiceTotal,
+        returnsTotal,
+      };
+    },
+    [vouchers, ledgers, dateRange.from, dateRange.to, registerPartyFilter]
+  );
+
+  const salesRegisterData = React.useMemo(() => buildRegisterData('SALES'), [buildRegisterData]);
+  const purchaseRegisterData = React.useMemo(() => buildRegisterData('PURCHASE'), [buildRegisterData]);
+
+  const stockMovementData = React.useMemo(() => {
+    const filteredProducts = products
+      .filter(p => {
+        if (selectedStockGroup !== 'ALL' && resolveProductStockGroup(p) !== selectedStockGroup) return false;
+        if (stockSearchTerm.trim() && !matchesProductSearch(p, stockSearchTerm, [resolveProductStockGroup(p)])) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    const sortedVouchers = [...vouchers]
+      .filter(v => !isNonPostingVoucher(v))
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    const rows = filteredProducts.map(p => {
+      const pid = p.id!;
+      let openingQty = Number(p.openingStock) || 0;
+      let runningQty = openingQty;
+      let inwardsQty = 0;
+      let inwardsValue = 0;
+      let outwardsQty = 0;
+      let outwardsValue = 0;
+      let soldQty = 0;
+      let salesRevenue = 0;
+
+      sortedVouchers.forEach(v => {
+        if (v.date > dateRange.to) return;
+        const type = (v.type || '').trim();
+        const isBeforePeriod = v.date < dateRange.from;
+
+        const canSkip = ['Sales', 'Purchase'].includes(type);
+        if (v.skipStockUpdate === true && canSkip) return;
+
+        if (type === 'Manufacturing Journal') {
+          if (v.manufacturedProductId === pid) {
+            const mQty = Number(v.manufacturedQuantity) || 0;
+            const mRate = mQty > 0 && Number(v.amount) > 0 ? Number(v.amount) / mQty : (Number(p.purchasePrice) || 0);
+            if (isBeforePeriod) openingQty += mQty;
+            else {
+              inwardsQty += mQty;
+              inwardsValue += mQty * mRate;
+            }
+            runningQty += mQty;
+          }
+          v.items?.forEach(it => {
+            if (it.productId === pid) {
+              const q = Number(it.actualQuantity ?? it.quantity) || 0;
+              const val = Number(it.amount) || q * (Number(p.purchasePrice) || 0);
+              if (isBeforePeriod) openingQty -= q;
+              else {
+                outwardsQty += q;
+                outwardsValue += val;
+              }
+              runningQty -= q;
+            }
+          });
+          return;
+        }
+
+        const isItemVoucher =
+          v.mode === 'Invoice' ||
+          (v.mode !== 'Double Entry' &&
+            v.mode !== 'Normal' &&
+            Array.isArray(v.items) &&
+            v.items.length > 0);
+        if (!isItemVoucher || !v.items) return;
+
+        v.items.forEach(it => {
+          if (it.productId !== pid) return;
+          const q = Number(it.actualQuantity ?? it.quantity) || 0;
+          const billedQ = Number(it.billedQuantity ?? it.quantity) || q;
+          const rawAmt = Number(it.amount) || billedQ * (Number(it.rate) || 0);
+          const itemRate = it.gstRate !== undefined ? Number(it.gstRate) : (Number(v.gstRate) || 0);
+          const netAmt =
+            v.taxInclusive && v.withTax !== false && itemRate > 0
+              ? Number((rawAmt / (1 + itemRate / 100)).toFixed(2))
+              : rawAmt;
+
+          if (['Purchase', 'Sales Return', 'Credit Note', 'Receipt Note', 'Rejection In'].includes(type)) {
+            if (isBeforePeriod) {
+              openingQty += q;
+            } else {
+              inwardsQty += q;
+              inwardsValue += netAmt || q * (Number(p.purchasePrice) || 0);
+              if (type === 'Sales Return' || type === 'Credit Note') {
+                soldQty -= billedQ;
+                salesRevenue -= netAmt;
+              }
+            }
+            runningQty += q;
+          } else if (['Sales', 'Purchase Return', 'Debit Note', 'Delivery Note', 'Rejection Out'].includes(type)) {
+            if (isBeforePeriod) {
+              openingQty -= q;
+            } else {
+              outwardsQty += q;
+              outwardsValue += netAmt || q * (Number(p.salesPrice) || 0);
+              if (type === 'Sales') {
+                soldQty += billedQ;
+                salesRevenue += netAmt;
+              }
+            }
+            runningQty -= q;
+          } else if (type === 'Physical Stock') {
+            const diff = q - runningQty;
+            if (isBeforePeriod) {
+              openingQty = q;
+            } else if (diff > 0) {
+              inwardsQty += diff;
+              inwardsValue += diff * (Number(p.purchasePrice) || 0);
+            } else if (diff < 0) {
+              outwardsQty += Math.abs(diff);
+              outwardsValue += Math.abs(diff) * (Number(p.purchasePrice) || 0);
+            }
+            runningQty = q;
+          }
+        });
+      });
+
+      const unitCost =
+        (Number(p.purchasePrice) || 0) > 0
+          ? Number(p.purchasePrice) || 0
+          : inwardsQty > 0
+          ? inwardsValue / inwardsQty
+          : 0;
+      const openingValue = openingQty * unitCost;
+      const closingValue = runningQty * unitCost;
+      const cogs = soldQty * unitCost;
+      const grossProfit = salesRevenue - cogs;
+      const marginPercent = Math.abs(salesRevenue) > 0.001 ? (grossProfit / Math.abs(salesRevenue)) * 100 : 0;
+
+      return {
+        product: p,
+        stockGroup: resolveProductStockGroup(p),
+        openingQty,
+        openingValue,
+        inwardsQty,
+        inwardsValue,
+        outwardsQty,
+        outwardsValue,
+        closingQty: runningQty,
+        closingValue,
+        unitCost,
+        soldQty,
+        salesRevenue,
+        cogs,
+        grossProfit,
+        marginPercent,
+      };
+    });
+
+    return {
+      rows,
+      totalOpeningValue: rows.reduce((s, r) => s + r.openingValue, 0),
+      totalInwardsValue: rows.reduce((s, r) => s + r.inwardsValue, 0),
+      totalOutwardsValue: rows.reduce((s, r) => s + r.outwardsValue, 0),
+      totalClosingValue: rows.reduce((s, r) => s + r.closingValue, 0),
+      totalSalesRevenue: rows.reduce((s, r) => s + r.salesRevenue, 0),
+      totalCogs: rows.reduce((s, r) => s + r.cogs, 0),
+      totalGrossProfit: rows.reduce((s, r) => s + r.grossProfit, 0),
+    };
+  }, [products, vouchers, dateRange.from, dateRange.to, selectedStockGroup, stockSearchTerm, resolveProductStockGroup]);
+
+  const fundFlowData = React.useMemo(() => {
+    const dayBeforeFrom = getPreviousDayStr(dateRange.from);
+    const hasPriorPeriod = dateRange.from > '2000-01-01';
+
+    const getGroupSignedAsOf = (groups: string[], asOf: string, negate: boolean = false) => {
+      const sum = reportLedgers
+        .filter(l => groups.includes(l.group))
+        .reduce((s, l) => s + getLedgerBalanceAsOf(l.id!, asOf), 0);
+      return negate ? -sum : sum;
+    };
+
+    const getOpeningStockVal = () =>
+      products.reduce((s, p) => s + (Number(p.openingStock) || 0) * (Number(p.purchasePrice) || 0), 0);
+
+    const openFin = hasPriorPeriod
+      ? calculateFinancialSummary(reportLedgers, vouchers, products, godowns, dayBeforeFrom)
+      : null;
+
+    const closeStockVal = financialData.closingStockValue;
+    const openStockVal = openFin ? openFin.closingStockValue : getOpeningStockVal();
+
+    const getOpeningCashBankDebtors = (groups: string[], negate: boolean = false) => {
+      if (hasPriorPeriod) return getGroupSignedAsOf(groups, dayBeforeFrom, negate);
+      return reportLedgers
+        .filter(l => groups.includes(l.group))
+        .reduce((s, l) => {
+          const cat = getGroupCategory(l.group);
+          let op = Number(l.openingBalance) || 0;
+          if (l.balanceType === 'Cr' || (l.balanceType !== 'Dr' && (cat === 'Liabilities' || cat === 'Income'))) {
+            op = -Math.abs(op);
+          } else {
+            op = Math.abs(op);
+          }
+          return s + (negate ? -op : op);
+        }, 0);
+    };
+
+    const wcItems = [
+      {
+        label: 'Cash-in-Hand & Bank Balances',
+        kind: 'Asset' as const,
+        opening: getOpeningCashBankDebtors(['Cash-in-Hand', 'Bank Accounts']),
+        closing: getGroupSignedAsOf(['Cash-in-Hand', 'Bank Accounts'], dateRange.to),
+      },
+      {
+        label: 'Sundry Debtors (Receivables)',
+        kind: 'Asset' as const,
+        opening: getOpeningCashBankDebtors(['Sundry Debtors']),
+        closing: getGroupSignedAsOf(['Sundry Debtors'], dateRange.to),
+      },
+      {
+        label: 'Closing Stock / Inventory',
+        kind: 'Asset' as const,
+        opening: openStockVal,
+        closing: closeStockVal,
+      },
+      {
+        label: 'Other Current Assets & Advances',
+        kind: 'Asset' as const,
+        opening: getOpeningCashBankDebtors(['Current Assets', 'Deposits (Asset)', 'Loans & Advances (Asset)', 'Misc. Expenses (Asset)']),
+        closing: getGroupSignedAsOf(['Current Assets', 'Deposits (Asset)', 'Loans & Advances (Asset)', 'Misc. Expenses (Asset)'], dateRange.to),
+      },
+      {
+        label: 'Sundry Creditors (Payables)',
+        kind: 'Liability' as const,
+        opening: getOpeningCashBankDebtors(['Sundry Creditors'], true),
+        closing: getGroupSignedAsOf(['Sundry Creditors'], dateRange.to, true),
+      },
+      {
+        label: 'Duties & Taxes',
+        kind: 'Liability' as const,
+        opening: getOpeningCashBankDebtors(['Duties & Taxes'], true),
+        closing: getGroupSignedAsOf(['Duties & Taxes'], dateRange.to, true),
+      },
+      {
+        label: 'Other Current Liabilities & Provisions',
+        kind: 'Liability' as const,
+        opening: getOpeningCashBankDebtors(['Current Liabilities', 'Provisions', 'Suspense Account'], true),
+        closing: getGroupSignedAsOf(['Current Liabilities', 'Provisions', 'Suspense Account'], dateRange.to, true),
+      },
+    ].map(item => {
+      const delta = item.closing - item.opening;
+      // For Asset: increase => +WC; For Liability: increase => -WC
+      const wcImpact = item.kind === 'Asset' ? delta : -delta;
+      return {
+        ...item,
+        delta,
+        wcImpact,
+      };
+    });
+
+    const openingWorkingCapital = wcItems.reduce(
+      (s, it) => s + (it.kind === 'Asset' ? it.opening : -it.opening),
+      0
+    );
+    const closingWorkingCapital = wcItems.reduce(
+      (s, it) => s + (it.kind === 'Asset' ? it.closing : -it.closing),
+      0
+    );
+    const netChangeInWorkingCapital = closingWorkingCapital - openingWorkingCapital;
+
+    // Non-current movements -> Sources & Applications
+    const periodProfit = openFin
+      ? financialData.currentNetProfit - openFin.currentNetProfit
+      : financialData.currentNetProfit;
+
+    const capitalChange =
+      getGroupSignedAsOf(['Capital Account', 'Reserves & Surplus'], dateRange.to, true) -
+      getOpeningCashBankDebtors(['Capital Account', 'Reserves & Surplus'], true);
+
+    const loanChange =
+      getGroupSignedAsOf(['Loans (Liability)', 'Secured Loans', 'Unsecured Loans', 'Bank OCC A/c', 'Bank OD A/c'], dateRange.to, true) -
+      getOpeningCashBankDebtors(['Loans (Liability)', 'Secured Loans', 'Unsecured Loans', 'Bank OCC A/c', 'Bank OD A/c'], true);
+
+    const fixedAssetChange =
+      getGroupSignedAsOf(['Fixed Assets'], dateRange.to) -
+      getOpeningCashBankDebtors(['Fixed Assets']);
+
+    const investmentChange =
+      getGroupSignedAsOf(['Investments'], dateRange.to) -
+      getOpeningCashBankDebtors(['Investments']);
+
+    const sources: { label: string; amount: number }[] = [];
+    const applications: { label: string; amount: number }[] = [];
+
+    if (periodProfit > 0.005) sources.push({ label: 'Funds from Operations (Net Profit)', amount: periodProfit });
+    else if (periodProfit < -0.005) applications.push({ label: 'Net Operating Loss (Outflow)', amount: Math.abs(periodProfit) });
+
+    if (capitalChange > 0.005) sources.push({ label: 'Capital Introduced / Reserves Added', amount: capitalChange });
+    else if (capitalChange < -0.005) applications.push({ label: 'Capital Drawings / Withdrawals', amount: Math.abs(capitalChange) });
+
+    if (loanChange > 0.005) sources.push({ label: 'Long-Term Borrowings & Loans Raised', amount: loanChange });
+    else if (loanChange < -0.005) applications.push({ label: 'Repayment of Loans & Borrowings', amount: Math.abs(loanChange) });
+
+    if (fixedAssetChange < -0.005) sources.push({ label: 'Sale / Disposal of Fixed Assets', amount: Math.abs(fixedAssetChange) });
+    else if (fixedAssetChange > 0.005) applications.push({ label: 'Purchase of Fixed Assets', amount: fixedAssetChange });
+
+    if (investmentChange < -0.005) sources.push({ label: 'Realisation / Sale of Investments', amount: Math.abs(investmentChange) });
+    else if (investmentChange > 0.005) applications.push({ label: 'Purchase of Investments', amount: investmentChange });
+
+    if (netChangeInWorkingCapital < -0.005) {
+      sources.push({ label: 'Net Decrease in Working Capital', amount: Math.abs(netChangeInWorkingCapital) });
+    } else if (netChangeInWorkingCapital > 0.005) {
+      applications.push({ label: 'Net Increase in Working Capital', amount: netChangeInWorkingCapital });
+    }
+
+    const totalSources = sources.reduce((s, x) => s + x.amount, 0);
+    const totalApplications = applications.reduce((s, x) => s + x.amount, 0);
+
+    return {
+      wcItems,
+      openingWorkingCapital,
+      closingWorkingCapital,
+      netChangeInWorkingCapital,
+      sources,
+      applications,
+      totalSources,
+      totalApplications,
+    };
+  }, [reportLedgers, vouchers, products, godowns, financialData, dateRange.from, dateRange.to, getPreviousDayStr]);
+
   const exportToExcel = () => {
     let data: any[] = [];
     let filename = "Accounting_Report.xlsx";
 
     if (reportType === 'STOCK') {
-      data = [...filteredStockProducts]
-        .sort((a, b) => resolveProductStockGroup(a).localeCompare(resolveProductStockGroup(b)) || a.name.localeCompare(b.name))
-        .map(p => {
-          const { inwards, outwards } = getStockStats(p.id!);
-          const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
-          return {
-            [t('product_name')]: p.name,
-            'Stock Group': resolveProductStockGroup(p),
-            [t('hsn_code')]: p.hsnCode || '',
-            [t('opening_qty')]: p.openingStock || 0,
-            [t('inwards_purchase')]: inwards,
-            [t('outwards_sales')]: outwards,
-            [t('closing_qty')]: closingQty,
-            [t('unit')]: p.unit,
-            [t('rate')]: p.purchasePrice,
-            [t('value')]: closingQty * p.purchasePrice
-          };
-        });
-      filename = "Stock_Summary.xlsx";
+      if (stockSummaryViewMode === 'BILL') {
+        data = stockSummaryModel.billEntries.map((b) => ({
+          'Date': b.date,
+          'Voucher Type': b.voucherType,
+          'Bill / Vch No.': b.voucherNumber,
+          'Party Name': b.partyName,
+          'Stock Item': b.product.name,
+          'Stock Group': b.groupName,
+          'Unit': b.unit,
+          'Inwards Qty': b.inQty,
+          'Inwards Rate': b.inRate,
+          'Inwards Value': b.inValue,
+          'Outwards Qty': b.outQty,
+          'Outwards Rate': b.outRate,
+          'Outwards Value': b.outValue,
+          'Closing Qty': b.closingQty,
+          'Closing Value': b.closingValue,
+        }));
+        filename = 'Stock_Summary_Billwise.xlsx';
+      } else {
+        data = [...filteredStockProducts]
+          .sort((a, b) => resolveProductStockGroup(a).localeCompare(resolveProductStockGroup(b)) || a.name.localeCompare(b.name))
+          .map(p => {
+            const { inwards, outwards } = getStockStats(p.id!);
+            const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
+            return {
+              [t('product_name')]: p.name,
+              'Stock Group': resolveProductStockGroup(p),
+              [t('hsn_code')]: p.hsnCode || '',
+              [t('opening_qty')]: p.openingStock || 0,
+              [t('inwards_purchase')]: inwards,
+              [t('outwards_sales')]: outwards,
+              [t('closing_qty')]: closingQty,
+              [t('unit')]: p.unit,
+              [t('rate')]: p.purchasePrice,
+              [t('value')]: closingQty * p.purchasePrice
+            };
+          });
+        filename = "Stock_Summary.xlsx";
+      }
     } else if (reportType === 'POS_REGISTER') {
       data = vouchers
         .filter(v => v.type === 'Sales' && v.isPos && v.date >= dateRange.from && v.date <= dateRange.to)
@@ -1464,13 +2635,99 @@ export default function Reports() {
             'Customer Name': ledgers.find(l => l.id === v.ledgerId)?.name || 'Walk-in Customer',
             'Payment Mode': v.posPaymentMode || 'Cash',
             'Sub Total': v.amount || 0,
-            'Tax (GST)': (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0),
+            'Tax (GST)': (v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0),
             'Total Amount': v.totalAmount || 0,
             'Cash Amount': cashAmt,
             'Card Amount': cardAmt,
           };
         });
       filename = `POS_Register_${dateRange.from}_to_${dateRange.to}.xlsx`;
+    } else if (reportType === 'CASH_BOOK' || reportType === 'BANK_BOOK') {
+      const book = reportType === 'CASH_BOOK' ? cashBookData : bankBookData;
+      data = [
+        {
+          [t('date')]: dateRange.from,
+          'Voucher': 'Opening Balance',
+          'Particulars': reportType === 'CASH_BOOK' ? 'Cash-in-Hand' : 'Bank Account',
+          [t('debit')]: book.openingBalance > 0 ? book.openingBalance : 0,
+          [t('credit')]: book.openingBalance < 0 ? Math.abs(book.openingBalance) : 0,
+          [t('balance')]: formatBalance(book.openingBalance)
+        },
+        ...book.entries.map(e => ({
+          [t('date')]: e.voucher.date,
+          'Voucher': `${e.voucher.type} #${e.voucher.voucherNumber}`,
+          'Particulars': e.particulars,
+          [t('debit')]: e.debit,
+          [t('credit')]: e.credit,
+          [t('balance')]: formatBalance(e.balance)
+        }))
+      ];
+      filename = `${reportType === 'CASH_BOOK' ? 'Cash_Book' : 'Bank_Book'}_${dateRange.from}_to_${dateRange.to}.xlsx`;
+    } else if (reportType === 'SALES_REGISTER' || reportType === 'PURCHASE_REGISTER') {
+      const reg = reportType === 'SALES_REGISTER' ? salesRegisterData : purchaseRegisterData;
+      if (registerViewMode === 'MONTHLY') {
+        data = reg.monthlyRows.map(m => ({
+          'Month': m.monthLabel,
+          'Vouchers': m.count,
+          'Gross Taxable': m.grossTaxable,
+          'Returns / Notes': m.returnTaxable,
+          'Net Taxable': m.netTaxable,
+          'CGST': m.cgst,
+          'SGST / UTGST': m.sgstUtgst,
+          'IGST': m.igst,
+          'Net Total': m.netTotal,
+        }));
+      } else {
+        data = reg.rows.map(r => ({
+          'Date': r.voucher.date,
+          'Voucher Type': r.voucher.type,
+          'Voucher No': r.voucher.voucherNumber,
+          'Party Name': r.partyName,
+          'GSTIN': r.gstin,
+          'Taxable': r.taxable,
+          'CGST': r.cgst,
+          'SGST / UTGST': r.sgstUtgst,
+          'IGST': r.igst,
+          'Total Amount': r.total,
+        }));
+      }
+      filename = `${reportType === 'SALES_REGISTER' ? 'Sales_Register' : 'Purchase_Register'}_${dateRange.from}_to_${dateRange.to}.xlsx`;
+    } else if (reportType === 'STOCK_MOVEMENT') {
+      if (stockMovementTab === 'PROFITABILITY') {
+        data = stockMovementData.rows.map(r => ({
+          'Item Name': r.product.name,
+          'Stock Group': r.stockGroup,
+          'Unit': r.product.unit,
+          'Net Sold Qty': r.soldQty,
+          'Sales Revenue': r.salesRevenue,
+          'Cost of Goods Sold': r.cogs,
+          'Gross Profit': r.grossProfit,
+          'Margin %': Number(r.marginPercent.toFixed(1)),
+        }));
+        filename = `Item_Profitability_${dateRange.from}_to_${dateRange.to}.xlsx`;
+      } else {
+        data = stockMovementData.rows.map(r => ({
+          'Item Name': r.product.name,
+          'Stock Group': r.stockGroup,
+          'Unit': r.product.unit,
+          'Opening Qty': r.openingQty,
+          'Opening Value': r.openingValue,
+          'Inwards Qty': r.inwardsQty,
+          'Inwards Value': r.inwardsValue,
+          'Outwards Qty': r.outwardsQty,
+          'Outwards Value': r.outwardsValue,
+          'Closing Qty': r.closingQty,
+          'Closing Value': r.closingValue,
+        }));
+        filename = `Stock_Movement_${dateRange.from}_to_${dateRange.to}.xlsx`;
+      }
+    } else if (reportType === 'FUND_FLOW') {
+      data = [
+        ...fundFlowData.sources.map(s => ({ 'Section': 'Source of Funds', 'Particulars': s.label, 'Amount': s.amount })),
+        ...fundFlowData.applications.map(a => ({ 'Section': 'Application of Funds', 'Particulars': a.label, 'Amount': a.amount })),
+        ...fundFlowData.wcItems.map(w => ({ 'Section': 'Working Capital Schedule', 'Particulars': `${w.label} (${w.kind})`, 'Amount': w.wcImpact, 'Opening': w.opening, 'Closing': w.closing })),
+      ];
+      filename = `Fund_Flow_${dateRange.from}_to_${dateRange.to}.xlsx`;
     } else if (reportType === 'DAYBOOK') {
       data = vouchers
         .filter(v => v.date >= dateRange.from && v.date <= dateRange.to)
@@ -1601,12 +2858,12 @@ export default function Reports() {
       const diffOpening = totalDrOpening - totalCrOpening;
 
       const gstOnSales = vouchers
-        .filter(v => v.date <= dateRange.to && ['Sales', 'Debit Note'].includes(v.type))
-        .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0), 0);
+        .filter(v => v.date <= dateRange.to && ['Sales', 'Debit Note', 'Purchase Return'].includes(v.type))
+        .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0), 0);
       
       const gstOnPurchases = vouchers
-        .filter(v => v.date <= dateRange.to && ['Purchase', 'Credit Note'].includes(v.type))
-        .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0), 0);
+        .filter(v => v.date <= dateRange.to && ['Purchase', 'Credit Note', 'Sales Return'].includes(v.type))
+        .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0), 0);
 
       const gstTotal = gstOnSales - gstOnPurchases;
       const stockValue = financialData.closingStockValue;
@@ -1768,7 +3025,7 @@ export default function Reports() {
         [t('voucher_number')]: v.voucherNumber,
         [t('ledger')]: ledgers.find(l => l.id === v.ledgerId)?.name || t('unknown'),
         [t('amount')]: v.amount,
-        [t('gst')]: (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0),
+        [t('gst')]: (v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0),
         [t('total')]: v.totalAmount,
         [t('narration')]: v.narration
       }));
@@ -1781,6 +3038,18 @@ export default function Reports() {
       ws,
       reportType === 'STOCK'
         ? "Stock"
+        : reportType === 'STOCK_MOVEMENT'
+        ? (stockMovementTab === 'PROFITABILITY' ? "Item Profitability" : "Stock Movement")
+        : reportType === 'CASH_BOOK'
+        ? "Cash Book"
+        : reportType === 'BANK_BOOK'
+        ? "Bank Book"
+        : reportType === 'SALES_REGISTER'
+        ? "Sales Register"
+        : reportType === 'PURCHASE_REGISTER'
+        ? "Purchase Register"
+        : reportType === 'FUND_FLOW'
+        ? "Fund Flow"
         : reportType === 'BUDGET_VARIANCE'
         ? "Budget Variance"
         : reportType === 'SCENARIO_REPORT'
@@ -1803,6 +3072,20 @@ export default function Reports() {
       case 'DAYBOOK':
         title = 'Day Book Register';
         break;
+      case 'CASH_BOOK':
+        title = 'Cash Book Register';
+        subtitle = selectedCashLedgerId === 'ALL' ? 'All Cash-in-Hand Accounts' : (cashLedgers.find(l => l.id === selectedCashLedgerId)?.name || subtitle);
+        break;
+      case 'BANK_BOOK':
+        title = 'Bank Book Register';
+        subtitle = !selectedBankLedgerId || selectedBankLedgerId === 'ALL' ? 'All Bank Accounts' : (bankLedgers.find(l => l.id === selectedBankLedgerId)?.name || subtitle);
+        break;
+      case 'SALES_REGISTER':
+        title = registerViewMode === 'MONTHLY' ? 'Sales Register — Monthly Summary' : 'Sales Register (Sales & Returns)';
+        break;
+      case 'PURCHASE_REGISTER':
+        title = registerViewMode === 'MONTHLY' ? 'Purchase Register — Monthly Summary' : 'Purchase Register (Purchases & Returns)';
+        break;
       case 'LEDGER':
         title = selectedLedgerObj ? `Ledger Statement: ${selectedLedgerObj.name}` : 'Ledger Account Statement';
         if (selectedLedgerObj?.group) subtitle = `Group: ${selectedLedgerObj.group}`;
@@ -1820,6 +3103,10 @@ export default function Reports() {
         title = 'Stock Summary Statement';
         if (selectedStockGroup !== 'ALL') subtitle = `Stock Group: ${selectedStockGroup}`;
         break;
+      case 'STOCK_MOVEMENT':
+        title = stockMovementTab === 'PROFITABILITY' ? 'Item-wise Profitability Statement' : 'Stock Movement Register';
+        if (selectedStockGroup !== 'ALL') subtitle = `Stock Group: ${selectedStockGroup}`;
+        break;
       case 'GODOWN_SUMMARY':
         title = 'Godown-wise Stock Summary';
         break;
@@ -1831,6 +3118,9 @@ export default function Reports() {
         break;
       case 'CASH_FLOW':
         title = 'Cash Flow Statement';
+        break;
+      case 'FUND_FLOW':
+        title = 'Fund Flow & Working Capital Statement';
         break;
       case 'BRS':
         title = 'Bank Reconciliation Statement (BRS)';
@@ -1870,6 +3160,9 @@ export default function Reports() {
 
     const isWideReport =
       reportType === 'STOCK' ||
+      reportType === 'STOCK_MOVEMENT' ||
+      reportType === 'SALES_REGISTER' ||
+      reportType === 'PURCHASE_REGISTER' ||
       reportType === 'POS_REGISTER' ||
       reportType === 'BUDGET_VARIANCE' ||
       reportType === 'RATIO_ANALYSIS' ||
@@ -1895,7 +3188,143 @@ export default function Reports() {
     let rightAlignCols: number[] = [];
     let centerAlignCols: number[] = [];
 
-    if (reportType === 'STOCK') {
+    if (reportType === 'CASH_BOOK' || reportType === 'BANK_BOOK') {
+      const book = reportType === 'CASH_BOOK' ? cashBookData : bankBookData;
+      head = [[tEn('date'), 'Voucher', 'Particulars', reportType === 'CASH_BOOK' ? 'Receipt (Dr)' : 'Deposit (Dr)', reportType === 'CASH_BOOK' ? 'Payment (Cr)' : 'Withdrawal (Cr)', tEn('balance')]];
+      rightAlignCols = [3, 4, 5];
+      body = [
+        [
+          dateRange.from,
+          '-',
+          { content: 'Opening Balance', styles: { fontStyle: 'bold', textColor: [15, 41, 66] } },
+          book.openingBalance > 0 ? fmtC(book.openingBalance) : '-',
+          book.openingBalance < 0 ? fmtC(Math.abs(book.openingBalance)) : '-',
+          { content: fmtB(book.openingBalance), styles: { fontStyle: 'bold' } },
+        ],
+        ...book.entries.map(e => [
+          e.voucher.date,
+          `${e.voucher.type} #${e.voucher.voucherNumber}`,
+          e.particulars,
+          e.debit > 0 ? fmtC(e.debit) : '-',
+          e.credit > 0 ? fmtC(e.credit) : '-',
+          fmtB(e.balance),
+        ]),
+        [
+          { content: 'Closing Totals', colSpan: 3, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+          { content: fmtC(book.totalReceipts), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          { content: fmtC(book.totalPayments), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          { content: fmtB(book.closingBalance), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right', textColor: [15, 41, 66] } },
+        ],
+      ];
+    } else if (reportType === 'SALES_REGISTER' || reportType === 'PURCHASE_REGISTER') {
+      const reg = reportType === 'SALES_REGISTER' ? salesRegisterData : purchaseRegisterData;
+      if (registerViewMode === 'MONTHLY') {
+        head = [['Month', 'Vouchers', 'Gross Taxable', 'Returns', 'Net Taxable', 'CGST', 'SGST/UTGST', 'IGST', 'Net Total']];
+        rightAlignCols = [1, 2, 3, 4, 5, 6, 7, 8];
+        body = [
+          ...reg.monthlyRows.map(m => [
+            m.monthLabel,
+            m.count.toString(),
+            fmtC(m.grossTaxable),
+            fmtC(m.returnTaxable),
+            fmtC(m.netTaxable),
+            fmtC(m.cgst),
+            fmtC(m.sgstUtgst),
+            fmtC(m.igst),
+            fmtC(m.netTotal),
+          ]),
+          [
+            { content: 'Total', colSpan: 4, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+            { content: fmtC(reg.netTaxable), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(reg.netCgst), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(reg.netSgstUtgst), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(reg.netIgst), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(reg.netTotal), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          ],
+        ];
+      } else {
+        head = [['Date', 'Voucher', 'Party Name', 'GSTIN', 'Taxable', 'CGST', 'SGST/UTGST', 'IGST', 'Total']];
+        rightAlignCols = [4, 5, 6, 7, 8];
+        body = [
+          ...reg.rows.map(r => [
+            r.voucher.date,
+            `${r.voucher.type} #${r.voucher.voucherNumber}`,
+            r.partyName,
+            r.gstin,
+            fmtC(r.taxable),
+            fmtC(r.cgst),
+            fmtC(r.sgstUtgst),
+            fmtC(r.igst),
+            fmtC(r.total),
+          ]),
+          [
+            { content: `Net Total (${reg.rows.length} Vouchers)`, colSpan: 4, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+            { content: fmtC(reg.netTaxable), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(reg.netCgst), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(reg.netSgstUtgst), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(reg.netIgst), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(reg.netTotal), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          ],
+        ];
+      }
+    } else if (reportType === 'STOCK_MOVEMENT') {
+      if (stockMovementTab === 'PROFITABILITY') {
+        head = [['Item Name', 'Stock Group', 'Sold Qty', 'Net Sales', 'COGS', 'Gross Profit', 'Margin %']];
+        rightAlignCols = [2, 3, 4, 5, 6];
+        body = [
+          ...stockMovementData.rows.map(r => [
+            r.product.name,
+            r.stockGroup,
+            `${r.soldQty} ${r.product.unit}`,
+            fmtC(r.salesRevenue),
+            fmtC(r.cogs),
+            fmtC(r.grossProfit),
+            `${r.marginPercent.toFixed(1)}%`,
+          ]),
+          [
+            { content: 'Total Profitability', colSpan: 3, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+            { content: fmtC(stockMovementData.totalSalesRevenue), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(stockMovementData.totalCogs), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: fmtC(stockMovementData.totalGrossProfit), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+            { content: stockMovementData.totalSalesRevenue > 0 ? `${((stockMovementData.totalGrossProfit / stockMovementData.totalSalesRevenue) * 100).toFixed(1)}%` : '0.0%', styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          ],
+        ];
+      } else {
+        head = [['Item Name', 'Stock Group', 'Opening', 'Inwards', 'Outwards', 'Closing', 'Closing Value']];
+        rightAlignCols = [2, 3, 4, 5, 6];
+        body = [
+          ...stockMovementData.rows.map(r => [
+            r.product.name,
+            r.stockGroup,
+            `${r.openingQty} ${r.product.unit}`,
+            `+${r.inwardsQty} ${r.product.unit}`,
+            `-${r.outwardsQty} ${r.product.unit}`,
+            `${r.closingQty} ${r.product.unit}`,
+            fmtC(r.closingValue),
+          ]),
+          [
+            { content: 'Total Closing Valuation', colSpan: 6, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+            { content: fmtC(stockMovementData.totalClosingValue), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          ],
+        ];
+      }
+    } else if (reportType === 'FUND_FLOW') {
+      head = [['Statement Section', 'Particulars', 'Opening', 'Closing', 'Fund Impact / Amount']];
+      rightAlignCols = [2, 3, 4];
+      body = [
+        [{ content: 'SOURCES & APPLICATIONS OF FUNDS', colSpan: 5, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } }],
+        ...fundFlowData.sources.map(s => ['Source', s.label, '-', '-', fmtC(s.amount)]),
+        ...fundFlowData.applications.map(a => ['Application', a.label, '-', '-', fmtC(a.amount)]),
+        [{ content: 'WORKING CAPITAL CHANGES', colSpan: 5, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } }],
+        ...fundFlowData.wcItems.map(w => [`WC (${w.kind})`, w.label, fmtC(w.opening), fmtC(w.closing), fmtC(w.wcImpact)]),
+        [
+          { content: 'Net Change in Working Capital', colSpan: 2, styles: { fontStyle: 'bold', fillColor: [238, 243, 248], textColor: [15, 41, 66] } },
+          { content: fmtC(fundFlowData.openingWorkingCapital), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          { content: fmtC(fundFlowData.closingWorkingCapital), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+          { content: fmtC(fundFlowData.netChangeInWorkingCapital), styles: { fontStyle: 'bold', fillColor: [238, 243, 248], halign: 'right' } },
+        ],
+      ];
+    } else if (reportType === 'STOCK') {
       head = [[tEn('product'), 'Stock Group', tEn('hsn_code'), tEn('opening'), tEn('inwards'), tEn('outwards'), tEn('closing'), tEn('value')]];
       rightAlignCols = [3, 4, 5, 6, 7];
       centerAlignCols = [2];
@@ -1949,7 +3378,7 @@ export default function Reports() {
         v.voucherNumber,
         ledgers.find(l => l.id === v.ledgerId)?.name || tEn('unknown'),
         fmtC(v.amount || 0),
-        fmtC((v.cgst || 0) + (v.sgst || 0) + (v.igst || 0)),
+        fmtC((v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0)),
         fmtC(v.totalAmount || 0)
       ]);
       const dayGrandTotal = dayRows.filter(v => v.status !== 'Cancelled').reduce((s, v) => s + (Number(v.totalAmount) || 0), 0);
@@ -2155,12 +3584,12 @@ export default function Reports() {
       const diffOpening = totalDrOpening - totalCrOpening;
 
       const gstOnSales = vouchers
-        .filter(v => v.date <= dateRange.to && ['Sales', 'Debit Note'].includes(v.type))
-        .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0), 0);
+        .filter(v => v.date <= dateRange.to && ['Sales', 'Debit Note', 'Purchase Return'].includes(v.type))
+        .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0), 0);
 
       const gstOnPurchases = vouchers
-        .filter(v => v.date <= dateRange.to && ['Purchase', 'Credit Note'].includes(v.type))
-        .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0), 0);
+        .filter(v => v.date <= dateRange.to && ['Purchase', 'Credit Note', 'Sales Return'].includes(v.type))
+        .reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0), 0);
 
       const gstTotal = gstOnSales - gstOnPurchases;
       const stockValue = financialData.closingStockValue;
@@ -2220,7 +3649,7 @@ export default function Reports() {
           v.type,
           fmtC(v.amount),
           fmtC(v.cgst),
-          fmtC(v.sgst),
+          fmtC((v.sgst || 0) + (v.utgst || 0)),
           fmtC(v.igst),
           fmtC(v.totalAmount)
         ]);
@@ -2334,7 +3763,7 @@ export default function Reports() {
       body = posVouchers.map(v => {
         const cashAmt = v.posPaymentMode === 'Cash' ? (v.totalAmount || 0) : (v.posPaymentMode === 'Multi-Mode' ? (v.posCashAmount || 0) : 0);
         const cardAmt = v.posPaymentMode === 'Card' ? (v.totalAmount || 0) : (v.posPaymentMode === 'Multi-Mode' ? (v.posCardAmount || 0) : 0);
-        const taxAmount = (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0);
+        const taxAmount = (v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0);
         return [
           v.date,
           v.voucherNumber,
@@ -2349,7 +3778,7 @@ export default function Reports() {
       });
 
       const grandSubTotal = posVouchers.reduce((sum, v) => sum + (v.amount || 0), 0);
-      const grandTaxTotal = posVouchers.reduce((sum, v) => sum + ((v.cgst || 0) + (v.sgst || 0) + (v.igst || 0)), 0);
+      const grandTaxTotal = posVouchers.reduce((sum, v) => sum + ((v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0)), 0);
       const grandTotalAmount = posVouchers.reduce((sum, v) => sum + (v.totalAmount || 0), 0);
       const grandCashAmount = posVouchers.reduce((sum, v) => {
         const amt = v.posPaymentMode === 'Cash' ? (v.totalAmount || 0) : (v.posPaymentMode === 'Multi-Mode' ? (v.posCashAmount || 0) : 0);
@@ -2499,7 +3928,7 @@ export default function Reports() {
   };
 
   return (
-    <div className="space-y-5 min-h-full print:bg-white print:p-0" id="report-print-area">
+    <div className="tally-classic-report space-y-2.5 min-h-full print:bg-white print:p-0" id="report-print-area">
       {error && (
         <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start gap-3 no-print">
           <X className="w-5 h-5 flex-shrink-0 mt-0.5" />
@@ -2524,160 +3953,208 @@ export default function Reports() {
         </div>
       )}
 
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print shadow-sm">
-        <div className="flex items-center gap-3.5">
+      <div className="bg-[#0c2038] text-white px-3.5 py-2.5 rounded-[3px] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 no-print border border-slate-800">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 border border-white/20 rounded-[3px] text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
             title="Back to Gateway (Esc)"
           >
-            <ArrowLeft size={14} />
+            <ArrowLeft size={13} />
             <span>Esc</span>
           </button>
-          <div>
-            <h1 className="text-lg font-extrabold uppercase tracking-tight text-amber-300">{t('reports')}</h1>
-            <p className="text-xs text-sky-200 mt-0.5">Statutory Statements, Registers &amp; Financial Insights</p>
+          <div className="flex items-center gap-2">
+            <h1 className="px-2 py-0.5 bg-[#0f766e] text-white rounded-[3px] text-xs font-bold uppercase tracking-wide">{t('reports')}</h1>
+            <p className="text-[11px] text-slate-300 hidden md:block">Statutory Statements, Registers &amp; Financial Insights</p>
           </div>
         </div>
-        <div className="flex items-center flex-wrap gap-2.5">
+        <div className="flex items-center flex-wrap gap-1.5">
           <button
             onClick={handleAiInsights}
             disabled={isAiLoading}
-            className="flex items-center space-x-2 px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all disabled:opacity-70 disabled:cursor-wait shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-[2px] text-[11px] font-bold uppercase tracking-wider transition-colors disabled:opacity-70 disabled:cursor-wait whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {isAiLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+            {isAiLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
             <span>{t('AI Insights')}</span>
           </button>
           <button
             type="button"
             data-tour="ai-assistant"
             onClick={() => window.dispatchEvent(new CustomEvent('open-ai-assistant'))}
-            className="flex items-center space-x-2 px-4 py-2 bg-[#0b1f33] hover:bg-[#163d66] text-amber-300 border border-amber-400/40 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-all shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-[2px] text-[11px] font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title="Open AI Assistant (Alt+A)"
           >
-            <Bot size={16} />
+            <Bot size={13} />
             <span>AI Assistant</span>
           </button>
           <button
             onClick={handlePrint}
-            className="flex items-center space-x-2 px-3.5 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-[2px] text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Printer size={16} />
+            <Printer size={13} />
             <span>{t('print')}</span>
           </button>
           <button
             onClick={exportToPDF}
-            className="flex items-center space-x-2 px-3.5 py-2 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-[2px] text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Download size={16} />
+            <Download size={13} />
             <span>{t('export_pdf')}</span>
           </button>
           <button
             onClick={exportToExcel}
-            className="flex items-center space-x-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-1.5 px-3 py-1 bg-[#f8fafc] hover:bg-[#fef9c3] text-[#0c2038] border border-slate-300 rounded-[2px] text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <FileText size={16} />
+            <FileText size={13} />
             <span>{t('export_excel')}</span>
           </button>
         </div>
       </div>
 
-      <div className="flex border border-slate-700/20 no-print overflow-x-auto bg-[#0f2942] p-1.5 rounded-xl gap-1 shadow-sm">
+      <div className="flex border border-slate-300 no-print overflow-x-auto bg-[#e9edf2] p-1 rounded-[3px] gap-1">
         <button
           onClick={() => { setReportType('DAYBOOK'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'DAYBOOK' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'DAYBOOK' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           {t('daybook')}
         </button>
         <button
+          onClick={() => { setReportType('CASH_BOOK'); setSelectedIndex(0); }}
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'CASH_BOOK' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          }`}
+        >
+          Cash Book
+        </button>
+        <button
+          onClick={() => { setReportType('BANK_BOOK'); setSelectedIndex(0); }}
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'BANK_BOOK' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          }`}
+        >
+          Bank Book
+        </button>
+        <button
           onClick={() => { setReportType('LEDGER'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'LEDGER' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'LEDGER' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           {t('account_book')}
         </button>
         <button
+          onClick={() => { setReportType('TRIAL_BALANCE'); setSelectedIndex(0); }}
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'TRIAL_BALANCE' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          }`}
+        >
+          {t('trial_balance')}
+        </button>
+        <button
           onClick={() => { setReportType('PL'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'PL' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'PL' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           {t('profit_and_loss')}
         </button>
         <button
           onClick={() => { setReportType('BS'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'BS' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'BS' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           {t('balance_sheet')}
         </button>
         <button
+          onClick={() => { setReportType('OUTSTANDING'); setSelectedIndex(0); }}
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'OUTSTANDING' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          }`}
+        >
+          Outstanding
+        </button>
+        <button
+          onClick={() => { setReportType('SALES_REGISTER'); setSelectedIndex(0); }}
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'SALES_REGISTER' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          }`}
+        >
+          Sales Register
+        </button>
+        <button
+          onClick={() => { setReportType('PURCHASE_REGISTER'); setSelectedIndex(0); }}
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'PURCHASE_REGISTER' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          }`}
+        >
+          Purchase Register
+        </button>
+        <button
           onClick={() => { setReportType('GST'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'GST' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'GST' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           {t('gst_report')}
         </button>
         <button
           onClick={() => { setReportType('STOCK'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'STOCK' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'STOCK' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           {t('stock_summary')}
         </button>
+        <button
+          onClick={() => { setReportType('STOCK_MOVEMENT'); setSelectedIndex(0); }}
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'STOCK_MOVEMENT' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          }`}
+        >
+          Stock Movement
+        </button>
         {activeCompany?.enableGodowns !== false && (
           <button
             onClick={() => { setReportType('GODOWN_SUMMARY'); setSelectedIndex(0); }}
-            className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-              reportType === 'GODOWN_SUMMARY' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+              reportType === 'GODOWN_SUMMARY' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
             }`}
           >
             Godown Summary
           </button>
         )}
         <button
-          onClick={() => { setReportType('TRIAL_BALANCE'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'TRIAL_BALANCE' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
-          }`}
-        >
-          {t('trial_balance')}
-        </button>
-        <button
           onClick={() => { setReportType('CASH_FLOW'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'CASH_FLOW' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'CASH_FLOW' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           Cash Flow
         </button>
         <button
-          onClick={() => { setReportType('OUTSTANDING'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'OUTSTANDING' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          onClick={() => { setReportType('FUND_FLOW'); setSelectedIndex(0); }}
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'FUND_FLOW' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
-          Outstanding
+          Fund Flow
         </button>
         <button
           onClick={() => { setReportType('BRS'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'BRS' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'BRS' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           {t('BRS') || 'Bank reconciliation'}
         </button>
         <button
           onClick={() => { setReportType('POS_REGISTER'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'POS_REGISTER' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'POS_REGISTER' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           POS Register
@@ -2685,8 +4162,8 @@ export default function Reports() {
         {activeCompany?.enableCostCenters !== false && (
           <button
             onClick={() => { setReportType('COST_CENTER'); setSelectedIndex(0); }}
-            className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-              reportType === 'COST_CENTER' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+            className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+              reportType === 'COST_CENTER' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
             }`}
           >
             Cost Centre
@@ -2696,16 +4173,16 @@ export default function Reports() {
           <>
             <button
               onClick={() => { setReportType('BUDGET_VARIANCE'); setSelectedIndex(0); }}
-              className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-                reportType === 'BUDGET_VARIANCE' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+              className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+                reportType === 'BUDGET_VARIANCE' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
               }`}
             >
               Budget Variance
             </button>
             <button
               onClick={() => { setReportType('SCENARIO_REPORT'); setSelectedIndex(0); }}
-              className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-                reportType === 'SCENARIO_REPORT' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+              className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+                reportType === 'SCENARIO_REPORT' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
               }`}
             >
               Scenario Projection
@@ -2714,23 +4191,23 @@ export default function Reports() {
         )}
         <button
           onClick={() => { setReportType('RATIO_ANALYSIS'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'RATIO_ANALYSIS' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'RATIO_ANALYSIS' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           Ratio Analysis
         </button>
         <button
           onClick={() => { setReportType('AUDIT_TRAIL'); setSelectedIndex(0); }}
-          className={`px-3.5 py-2 text-xs font-bold uppercase transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'AUDIT_TRAIL' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10 hover:text-white'
+          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'AUDIT_TRAIL' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
           }`}
         >
           Audit Trail
         </button>
       </div>
 
-      <div className="bg-white shadow-xs border border-slate-200 rounded-xl overflow-hidden print:overflow-visible print:border-0 print:rounded-none print:p-0 p-5 font-sans text-slate-800">
+      <div className="bg-white border border-slate-300 rounded-[3px] overflow-hidden print:overflow-visible print:border-0 print:rounded-none print:p-0 p-3 font-sans text-slate-800">
         {/* Formal Accounting Statement Letterhead (Print-Only) */}
         {(() => {
           const meta = getActiveReportPrintMeta();
@@ -2764,23 +4241,23 @@ export default function Reports() {
             </div>
           );
         })()}
-        <div className="flex flex-wrap items-end gap-3.5 mb-6 p-3.5 bg-slate-50 border border-slate-200 rounded-xl no-print text-xs">
+        <div className="flex flex-wrap items-end gap-2.5 mb-3 px-3 py-2 bg-[#f8fafc] border border-slate-300 rounded-[3px] no-print text-xs">
           <div className="space-y-0.5">
-            <label className="text-[10px] font-bold text-[#0f2942] uppercase">{t('from')}</label>
+            <label className="text-[10px] font-bold text-[#0c2038] uppercase">{t('from')}</label>
             <input
               type="date"
               value={dateRange.from}
               onChange={(e) => setDateRange(prev => ({ ...prev, from: e.target.value }))}
-              className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
+              className="block w-full px-2.5 py-1 bg-white border border-slate-300 text-slate-800 rounded-[3px] text-xs font-bold outline-none focus:border-[#0c2038]"
             />
           </div>
           <div className="space-y-0.5">
-            <label className="text-[10px] font-bold text-[#0f2942] uppercase">{t('to')}</label>
+            <label className="text-[10px] font-bold text-[#0c2038] uppercase">{t('to')}</label>
             <input
               type="date"
               value={dateRange.to}
               onChange={(e) => setDateRange(prev => ({ ...prev, to: e.target.value }))}
-              className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
+              className="block w-full px-2.5 py-1 bg-white border border-slate-300 text-slate-800 rounded-[3px] text-xs font-bold outline-none focus:border-[#0c2038]"
             />
           </div>
           <div className="flex flex-wrap items-center gap-1 self-end pb-0.5">
@@ -2803,9 +4280,9 @@ export default function Reports() {
               </button>
             ))}
           </div>
-          {reportType === 'STOCK' && (
+          {(reportType === 'STOCK' || reportType === 'STOCK_MOVEMENT') && (
             <>
-              <div className="space-y-0.5 flex-1 min-w-[200px] max-w-[280px]">
+              <div className="space-y-0.5 flex-1 min-w-[200px] max-w-[260px]">
                 <label className="text-[10px] font-bold text-[#0f2942] uppercase">Stock Group</label>
                 <select
                   value={selectedStockGroup}
@@ -2820,12 +4297,13 @@ export default function Reports() {
                   ))}
                 </select>
               </div>
-              <div className="space-y-0.5 flex-1 min-w-[220px] max-w-[300px]">
+              <div className="space-y-0.5 flex-1 min-w-[220px] max-w-[280px]">
                 <label className="text-[10px] font-bold text-[#0f2942] uppercase">Search Item / SKU / Barcode</label>
                 <div className="relative">
                   <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
+                    data-global-search="true"
                     value={stockSearchTerm}
                     onChange={(e) => { setStockSearchTerm(e.target.value); setSelectedIndex(0); }}
                     placeholder="Item name, SKU, barcode, HSN..."
@@ -2841,6 +4319,117 @@ export default function Reports() {
                     </button>
                   )}
                 </div>
+              </div>
+              {reportType === 'STOCK_MOVEMENT' && (
+                <div className="flex items-center gap-1 bg-white border border-slate-300 p-1 rounded-lg self-end">
+                  <button
+                    type="button"
+                    onClick={() => setStockMovementTab('MOVEMENT')}
+                    className={`px-3 py-1 rounded text-[11px] font-bold cursor-pointer transition-colors ${
+                      stockMovementTab === 'MOVEMENT' ? 'bg-[#0f2942] text-amber-300' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    In / Out Movement
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStockMovementTab('PROFITABILITY')}
+                    className={`px-3 py-1 rounded text-[11px] font-bold cursor-pointer transition-colors ${
+                      stockMovementTab === 'PROFITABILITY' ? 'bg-[#0f2942] text-amber-300' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Item-wise Profitability
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          {reportType === 'CASH_BOOK' && (
+            <div className="space-y-0.5 flex-1 min-w-[220px] max-w-[320px]">
+              <label className="text-[10px] font-bold text-[#0f2942] uppercase">Cash Account</label>
+              <select
+                value={selectedCashLedgerId}
+                onChange={(e) => { setSelectedCashLedgerId(e.target.value); setSelectedIndex(0); }}
+                className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
+              >
+                <option value="ALL">All Cash Accounts ({cashLedgers.length})</option>
+                {cashLedgers.map(l => (
+                  <option key={l.id} value={l.id}>{l.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          {reportType === 'BANK_BOOK' && (
+            <div className="space-y-0.5 flex-1 min-w-[240px] flex items-end gap-2">
+              <div className="flex-1 max-w-[300px]">
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Bank Account</label>
+                <select
+                  value={selectedBankLedgerId || 'ALL'}
+                  onChange={(e) => { setSelectedBankLedgerId(e.target.value); setSelectedIndex(0); }}
+                  className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
+                >
+                  <option value="ALL">All Bank Accounts ({bankLedgers.length})</option>
+                  {bankLedgers.map(l => (
+                    <option key={l.id} value={l.id}>{l.name}</option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!selectedBankLedgerId || selectedBankLedgerId === 'ALL') {
+                    setSelectedBankLedgerId(bankLedgers[0]?.id || '');
+                  }
+                  setReportType('BRS');
+                }}
+                className="px-3 h-[30px] bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-[11px] font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap"
+              >
+                Bank Reconciliation
+              </button>
+            </div>
+          )}
+          {(reportType === 'SALES_REGISTER' || reportType === 'PURCHASE_REGISTER') && (
+            <>
+              <div className="space-y-0.5 flex-1 min-w-[200px] max-w-[280px]">
+                <label className="text-[10px] font-bold text-[#0f2942] uppercase">Filter Party</label>
+                <select
+                  value={registerPartyFilter}
+                  onChange={(e) => { setRegisterPartyFilter(e.target.value); setSelectedIndex(0); }}
+                  className="block w-full px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-lg text-xs font-bold outline-none focus:border-[#0f2942]"
+                >
+                  <option value="ALL">All Parties</option>
+                  {ledgers
+                    .filter(l => {
+                      const g = (l.group || '').toLowerCase();
+                      return reportType === 'SALES_REGISTER'
+                        ? g.includes('debtor') || g.includes('cash') || g.includes('bank')
+                        : g.includes('creditor') || g.includes('cash') || g.includes('bank');
+                    })
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map(l => (
+                      <option key={l.id} value={l.id}>{l.name}</option>
+                    ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-1 bg-white border border-slate-300 p-1 rounded-lg self-end">
+                <button
+                  type="button"
+                  onClick={() => setRegisterViewMode('VOUCHERS')}
+                  className={`px-3 py-1 rounded text-[11px] font-bold cursor-pointer transition-colors ${
+                    registerViewMode === 'VOUCHERS' ? 'bg-[#0f2942] text-amber-300' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Voucher Register
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRegisterViewMode('MONTHLY')}
+                  className={`px-3 py-1 rounded text-[11px] font-bold cursor-pointer transition-colors ${
+                    registerViewMode === 'MONTHLY' ? 'bg-[#0f2942] text-amber-300' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Monthly Summary
+                </button>
               </div>
             </>
           )}
@@ -2868,6 +4457,7 @@ export default function Reports() {
                   <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
+                    data-global-search="true"
                     value={stockSearchTerm}
                     onChange={(e) => { setStockSearchTerm(e.target.value); setSelectedIndex(0); }}
                     placeholder="Item name, SKU, barcode, HSN..."
@@ -3399,7 +4989,7 @@ export default function Reports() {
                 const isDutiesTaxes = (l: Ledger) => {
                   const g = (l.group || '').toLowerCase();
                   const n = (l.name || '').toLowerCase();
-                  return g.includes('duties') || g.includes('tax') || n.includes('cgst') || n.includes('sgst') || n.includes('igst') || n === 'gst';
+                  return g.includes('duties') || g.includes('tax') || n.includes('cgst') || n.includes('sgst') || n.includes('utgst') || n.includes('igst') || n === 'gst';
                 };
 
                 // Stock & P&L reuse shared financialData (single source of truth)
@@ -3816,15 +5406,21 @@ export default function Reports() {
                 <div className="space-y-8 animate-fade-in">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                     {(() => {
-                      const gstVouchers = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && (!v.taxType || v.taxType === 'GST'));
-                      const salesGst = gstVouchers.filter(v => ['Sales', 'Debit Note'].includes(v.type));
-                      const purchaseGst = gstVouchers.filter(v => ['Purchase', 'Credit Note'].includes(v.type));
-                      
-                      const totalSalesTaxable = salesGst.reduce((sum, v) => sum + (v.amount || 0), 0);
-                      const totalSalesGst = salesGst.reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0), 0);
-                      
-                      const totalPurchaseTaxable = purchaseGst.reduce((sum, v) => sum + (v.amount || 0), 0);
-                      const totalPurchaseGst = purchaseGst.reduce((sum, v) => sum + (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0), 0);
+                      const gstVouchers = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v) && (!v.taxType || v.taxType === 'GST'));
+                      const salesGst = gstVouchers.filter(v => ['Sales', 'Debit Note', 'Sales Return'].includes(v.type));
+                      const purchaseGst = gstVouchers.filter(v => ['Purchase', 'Credit Note', 'Purchase Return'].includes(v.type));
+
+                      const totalSalesTaxable = salesGst.reduce((sum, v) => sum + (v.type === 'Sales Return' ? -(v.amount || 0) : (v.amount || 0)), 0);
+                      const totalSalesGst = salesGst.reduce((sum, v) => {
+                        const tax = (v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0);
+                        return sum + (v.type === 'Sales Return' ? -tax : tax);
+                      }, 0);
+
+                      const totalPurchaseTaxable = purchaseGst.reduce((sum, v) => sum + (v.type === 'Purchase Return' ? -(v.amount || 0) : (v.amount || 0)), 0);
+                      const totalPurchaseGst = purchaseGst.reduce((sum, v) => {
+                        const tax = (v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0);
+                        return sum + (v.type === 'Purchase Return' ? -tax : tax);
+                      }, 0);
 
                       return (
                         <>
@@ -3860,25 +5456,26 @@ export default function Reports() {
                           <th className="px-5 py-3 font-bold">{t('gstin')}</th>
                           <th className="px-5 py-3 font-bold text-right">{t('taxable_value')}</th>
                           <th className="px-5 py-3 font-bold text-right">{t('cgst')}</th>
-                          <th className="px-5 py-3 font-bold text-right">{t('sgst')}</th>
+                          <th className="px-5 py-3 font-bold text-right">SGST / UTGST</th>
                           <th className="px-5 py-3 font-bold text-right">{t('igst')}</th>
                           <th className="px-5 py-3 font-bold text-right">{t('total_tax')}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200/80">
                         {vouchers
-                          .filter(v => v.date >= dateRange.from && v.date <= dateRange.to && ['Sales', 'Purchase', 'Credit Note', 'Debit Note'].includes(v.type) && (!v.taxType || v.taxType === 'GST'))
+                          .filter(v => v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v) && ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Sales Return', 'Purchase Return'].includes(v.type) && (!v.taxType || v.taxType === 'GST'))
                           .map(v => {
                             const party = ledgers.find(l => l.id === v.ledgerId);
-                            const totalTax = (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0);
+                            const sgstUtgst = (v.sgst || 0) + (v.utgst || 0);
+                            const totalTax = (v.cgst || 0) + sgstUtgst + (v.igst || 0);
                             return (
-                              <tr key={v.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors">
+                              <tr key={v.id} className="even:bg-slate-50/70 hover:bg-blue-50/60 transition-colors cursor-pointer" onClick={() => setSelectedSummaryVoucher(v)}>
                                 <td className="px-5 py-3 text-sm font-bold text-[#0f2942]">{v.type} #{v.voucherNumber}</td>
                                 <td className="px-5 py-3 text-sm text-slate-700">{party?.name || 'Unknown'}</td>
                                 <td className="px-5 py-3 text-xs font-mono text-slate-500">{party?.gstNumber || '-'}</td>
                                 <td className="px-5 py-3 text-sm text-slate-900 text-right font-medium">{formatCurrency(v.amount || 0)}</td>
                                 <td className="px-5 py-3 text-sm text-slate-600 text-right">{formatCurrency(v.cgst || 0)}</td>
-                                <td className="px-5 py-3 text-sm text-slate-600 text-right">{formatCurrency(v.sgst || 0)}</td>
+                                <td className="px-5 py-3 text-sm text-slate-600 text-right">{formatCurrency(sgstUtgst)}</td>
                                 <td className="px-5 py-3 text-sm text-slate-600 text-right">{formatCurrency(v.igst || 0)}</td>
                                 <td className="px-5 py-3 text-sm font-bold text-[#0f2942] text-right">{formatCurrency(totalTax)}</td>
                               </tr>
@@ -4057,20 +5654,26 @@ export default function Reports() {
                   </div>
 
                   {(() => {
-                    const gstVouchers = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && (!v.taxType || v.taxType === 'GST'));
-                    
-                    const salesGst = gstVouchers.filter(v => ['Sales', 'Debit Note'].includes(v.type));
-                    const purchaseGst = gstVouchers.filter(v => ['Purchase', 'Credit Note'].includes(v.type));
-                    
-                    const totalSalesTaxable = salesGst.reduce((sum, v) => sum + (v.amount || 0), 0);
-                    const totalSalesCGST = salesGst.reduce((sum, v) => sum + (v.cgst || 0), 0);
-                    const totalSalesSGST = salesGst.reduce((sum, v) => sum + (v.sgst || 0), 0);
-                    const totalSalesIGST = salesGst.reduce((sum, v) => sum + (v.igst || 0), 0);
-                    
-                    const totalPurchaseTaxable = purchaseGst.reduce((sum, v) => sum + (v.amount || 0), 0);
-                    const totalPurchaseCGST = purchaseGst.reduce((sum, v) => sum + (v.cgst || 0), 0);
-                    const totalPurchaseSGST = purchaseGst.reduce((sum, v) => sum + (v.sgst || 0), 0);
-                    const totalPurchaseIGST = purchaseGst.reduce((sum, v) => sum + (v.igst || 0), 0);
+                    const gstVouchers = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v) && (!v.taxType || v.taxType === 'GST'));
+
+                    const salesGst = gstVouchers.filter(v => ['Sales', 'Debit Note', 'Sales Return'].includes(v.type));
+                    const purchaseGst = gstVouchers.filter(v => ['Purchase', 'Credit Note', 'Purchase Return'].includes(v.type));
+
+                    const totalSalesTaxable = salesGst.reduce((sum, v) => sum + (v.type === 'Sales Return' ? -(v.amount || 0) : (v.amount || 0)), 0);
+                    const totalSalesCGST = salesGst.reduce((sum, v) => sum + (v.type === 'Sales Return' ? -(v.cgst || 0) : (v.cgst || 0)), 0);
+                    const totalSalesSGST = salesGst.reduce((sum, v) => {
+                      const val = (v.sgst || 0) + (v.utgst || 0);
+                      return sum + (v.type === 'Sales Return' ? -val : val);
+                    }, 0);
+                    const totalSalesIGST = salesGst.reduce((sum, v) => sum + (v.type === 'Sales Return' ? -(v.igst || 0) : (v.igst || 0)), 0);
+
+                    const totalPurchaseTaxable = purchaseGst.reduce((sum, v) => sum + (v.type === 'Purchase Return' ? -(v.amount || 0) : (v.amount || 0)), 0);
+                    const totalPurchaseCGST = purchaseGst.reduce((sum, v) => sum + (v.type === 'Purchase Return' ? -(v.cgst || 0) : (v.cgst || 0)), 0);
+                    const totalPurchaseSGST = purchaseGst.reduce((sum, v) => {
+                      const val = (v.sgst || 0) + (v.utgst || 0);
+                      return sum + (v.type === 'Purchase Return' ? -val : val);
+                    }, 0);
+                    const totalPurchaseIGST = purchaseGst.reduce((sum, v) => sum + (v.type === 'Purchase Return' ? -(v.igst || 0) : (v.igst || 0)), 0);
 
                     return (
                       <div className="space-y-6">
@@ -4833,6 +6436,616 @@ export default function Reports() {
                 </table>
               </div>
             </div>
+          ) : reportType === 'CASH_BOOK' ? (
+            <div className="space-y-4 font-sans text-xs">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                  <p className="text-[10px] font-bold uppercase text-slate-500">Opening Cash Balance</p>
+                  <p className="text-lg font-extrabold font-mono text-[#0f2942] mt-1">
+                    {formatCurrency(Math.abs(cashBookData.openingBalance))} {cashBookData.openingBalance >= 0 ? 'Dr' : 'Cr'}
+                  </p>
+                </div>
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
+                  <p className="text-[10px] font-bold uppercase text-emerald-700">Total Receipts (Dr)</p>
+                  <p className="text-lg font-extrabold font-mono text-emerald-800 mt-1">{formatCurrency(cashBookData.totalReceipts)}</p>
+                </div>
+                <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5">
+                  <p className="text-[10px] font-bold uppercase text-rose-700">Total Payments (Cr)</p>
+                  <p className="text-lg font-extrabold font-mono text-rose-800 mt-1">{formatCurrency(cashBookData.totalPayments)}</p>
+                </div>
+                <div className="bg-[#0f2942] border border-[#0f2942] rounded-xl p-3.5 text-white">
+                  <p className="text-[10px] font-bold uppercase text-amber-300">Closing Cash Balance</p>
+                  <p className="text-lg font-extrabold font-mono mt-1">
+                    {formatCurrency(Math.abs(cashBookData.closingBalance))} {cashBookData.closingBalance >= 0 ? 'Dr' : 'Cr'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase font-bold tracking-wider">
+                    <tr>
+                      <th className="px-4 py-2.5">Date</th>
+                      <th className="px-4 py-2.5">Voucher</th>
+                      <th className="px-4 py-2.5">Particulars</th>
+                      <th className="px-4 py-2.5">Cash Account</th>
+                      <th className="px-4 py-2.5 text-right">Receipts (Dr)</th>
+                      <th className="px-4 py-2.5 text-right">Payments (Cr)</th>
+                      <th className="px-4 py-2.5 text-right">Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 font-mono">
+                    <tr className="bg-slate-50 font-bold text-[#0f2942]">
+                      <td className="px-4 py-2.5">{dateRange.from}</td>
+                      <td className="px-4 py-2.5 font-sans">Opening</td>
+                      <td className="px-4 py-2.5 font-sans">Opening Balance Brought Forward</td>
+                      <td className="px-4 py-2.5 font-sans text-slate-500">
+                        {selectedCashLedgerId === 'ALL' ? 'All Cash' : (cashLedgers.find(l => l.id === selectedCashLedgerId)?.name || 'Cash')}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">-</td>
+                      <td className="px-4 py-2.5 text-right">-</td>
+                      <td className="px-4 py-2.5 text-right">
+                        {formatCurrency(Math.abs(cashBookData.openingBalance))} {cashBookData.openingBalance >= 0 ? 'Dr' : 'Cr'}
+                      </td>
+                    </tr>
+                    {cashBookData.entries.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-slate-400 font-sans">
+                          No cash transactions recorded in the selected date range.
+                        </td>
+                      </tr>
+                    ) : (
+                      cashBookData.entries.map((entry, idx) => (
+                        <tr
+                          key={entry.voucher.id || idx}
+                          onClick={() => setSelectedSummaryVoucher(entry.voucher)}
+                          className="even:bg-slate-50/60 hover:bg-blue-50/70 transition-colors cursor-pointer"
+                        >
+                          <td className="px-4 py-2 text-slate-700">{entry.voucher.date}</td>
+                          <td className="px-4 py-2 font-sans font-bold text-[#0f2942]">
+                            {entry.voucher.type} #{entry.voucher.voucherNumber}
+                          </td>
+                          <td className="px-4 py-2 font-sans text-slate-800">{entry.particulars}</td>
+                          <td className="px-4 py-2 font-sans text-slate-600">{entry.accountName}</td>
+                          <td className="px-4 py-2 text-right font-semibold text-emerald-700">
+                            {entry.debit > 0 ? formatCurrency(entry.debit) : '-'}
+                          </td>
+                          <td className="px-4 py-2 text-right font-semibold text-rose-700">
+                            {entry.credit > 0 ? formatCurrency(entry.credit) : '-'}
+                          </td>
+                          <td className="px-4 py-2 text-right font-bold text-[#0f2942]">
+                            {formatCurrency(Math.abs(entry.balance))} {entry.balance >= 0 ? 'Dr' : 'Cr'}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                    <tr className="bg-slate-100 border-t-2 border-slate-300 font-extrabold text-[#0f2942]">
+                      <td colSpan={4} className="px-4 py-2.5 font-sans uppercase">Period Totals & Closing Balance</td>
+                      <td className="px-4 py-2.5 text-right text-emerald-800">{formatCurrency(cashBookData.totalReceipts)}</td>
+                      <td className="px-4 py-2.5 text-right text-rose-800">{formatCurrency(cashBookData.totalPayments)}</td>
+                      <td className="px-4 py-2.5 text-right">
+                        {formatCurrency(Math.abs(cashBookData.closingBalance))} {cashBookData.closingBalance >= 0 ? 'Dr' : 'Cr'}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : reportType === 'BANK_BOOK' ? (
+            <div className="space-y-4 font-sans text-xs">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                  <p className="text-[10px] font-bold uppercase text-slate-500">Opening Bank Balance</p>
+                  <p className="text-lg font-extrabold font-mono text-[#0f2942] mt-1">
+                    {formatCurrency(Math.abs(bankBookData.openingBalance))} {bankBookData.openingBalance >= 0 ? 'Dr' : 'Cr'}
+                  </p>
+                </div>
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
+                  <p className="text-[10px] font-bold uppercase text-emerald-700">Deposits (Dr)</p>
+                  <p className="text-lg font-extrabold font-mono text-emerald-800 mt-1">{formatCurrency(bankBookData.totalReceipts)}</p>
+                </div>
+                <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5">
+                  <p className="text-[10px] font-bold uppercase text-rose-700">Withdrawals (Cr)</p>
+                  <p className="text-lg font-extrabold font-mono text-rose-800 mt-1">{formatCurrency(bankBookData.totalPayments)}</p>
+                </div>
+                <div className="bg-[#0f2942] border border-[#0f2942] rounded-xl p-3.5 text-white">
+                  <p className="text-[10px] font-bold uppercase text-amber-300">Closing Bank Balance</p>
+                  <p className="text-lg font-extrabold font-mono mt-1">
+                    {formatCurrency(Math.abs(bankBookData.closingBalance))} {bankBookData.closingBalance >= 0 ? 'Dr' : 'Cr'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase font-bold tracking-wider">
+                    <tr>
+                      <th className="px-4 py-2.5">Date</th>
+                      <th className="px-4 py-2.5">Voucher</th>
+                      <th className="px-4 py-2.5">Particulars</th>
+                      <th className="px-4 py-2.5">Bank Account</th>
+                      <th className="px-4 py-2.5 text-right">Deposits (Dr)</th>
+                      <th className="px-4 py-2.5 text-right">Withdrawals (Cr)</th>
+                      <th className="px-4 py-2.5 text-right">Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 font-mono">
+                    <tr className="bg-slate-50 font-bold text-[#0f2942]">
+                      <td className="px-4 py-2.5">{dateRange.from}</td>
+                      <td className="px-4 py-2.5 font-sans">Opening</td>
+                      <td className="px-4 py-2.5 font-sans">Opening Balance Brought Forward</td>
+                      <td className="px-4 py-2.5 font-sans text-slate-500">
+                        {!selectedBankLedgerId || selectedBankLedgerId === 'ALL'
+                          ? 'All Bank Accounts'
+                          : (bankLedgers.find(l => l.id === selectedBankLedgerId)?.name || 'Bank')}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">-</td>
+                      <td className="px-4 py-2.5 text-right">-</td>
+                      <td className="px-4 py-2.5 text-right">
+                        {formatCurrency(Math.abs(bankBookData.openingBalance))} {bankBookData.openingBalance >= 0 ? 'Dr' : 'Cr'}
+                      </td>
+                    </tr>
+                    {bankBookData.entries.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-slate-400 font-sans">
+                          No bank transactions recorded in the selected date range.
+                        </td>
+                      </tr>
+                    ) : (
+                      bankBookData.entries.map((entry, idx) => (
+                        <tr
+                          key={entry.voucher.id || idx}
+                          onClick={() => setSelectedSummaryVoucher(entry.voucher)}
+                          className="even:bg-slate-50/60 hover:bg-blue-50/70 transition-colors cursor-pointer"
+                        >
+                          <td className="px-4 py-2 text-slate-700">{entry.voucher.date}</td>
+                          <td className="px-4 py-2 font-sans font-bold text-[#0f2942]">
+                            {entry.voucher.type} #{entry.voucher.voucherNumber}
+                          </td>
+                          <td className="px-4 py-2 font-sans text-slate-800">{entry.particulars}</td>
+                          <td className="px-4 py-2 font-sans text-slate-600">{entry.accountName}</td>
+                          <td className="px-4 py-2 text-right font-semibold text-emerald-700">
+                            {entry.debit > 0 ? formatCurrency(entry.debit) : '-'}
+                          </td>
+                          <td className="px-4 py-2 text-right font-semibold text-rose-700">
+                            {entry.credit > 0 ? formatCurrency(entry.credit) : '-'}
+                          </td>
+                          <td className="px-4 py-2 text-right font-bold text-[#0f2942]">
+                            {formatCurrency(Math.abs(entry.balance))} {entry.balance >= 0 ? 'Dr' : 'Cr'}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                    <tr className="bg-slate-100 border-t-2 border-slate-300 font-extrabold text-[#0f2942]">
+                      <td colSpan={4} className="px-4 py-2.5 font-sans uppercase">Period Totals & Closing Balance</td>
+                      <td className="px-4 py-2.5 text-right text-emerald-800">{formatCurrency(bankBookData.totalReceipts)}</td>
+                      <td className="px-4 py-2.5 text-right text-rose-800">{formatCurrency(bankBookData.totalPayments)}</td>
+                      <td className="px-4 py-2.5 text-right">
+                        {formatCurrency(Math.abs(bankBookData.closingBalance))} {bankBookData.closingBalance >= 0 ? 'Dr' : 'Cr'}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (reportType === 'SALES_REGISTER' || reportType === 'PURCHASE_REGISTER') ? (
+            (() => {
+              const isSalesReg = reportType === 'SALES_REGISTER';
+              const regData = isSalesReg ? salesRegisterData : purchaseRegisterData;
+              const totalTax = regData.netCgst + regData.netSgstUtgst + regData.netIgst;
+              return (
+                <div className="space-y-4 font-sans text-xs">
+                  <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">
+                        {isSalesReg ? 'Gross Sales' : 'Gross Purchases'}
+                      </p>
+                      <p className="text-base font-extrabold font-mono text-[#0f2942] mt-1">{formatCurrency(regData.grossInvoiceTotal)}</p>
+                    </div>
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-amber-800">
+                        {isSalesReg ? 'Sales Return / CN' : 'Purchase Return / DN'}
+                      </p>
+                      <p className="text-base font-extrabold font-mono text-amber-900 mt-1">{formatCurrency(regData.returnsTotal)}</p>
+                    </div>
+                    <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-blue-700">Net Taxable Value</p>
+                      <p className="text-base font-extrabold font-mono text-blue-950 mt-1">{formatCurrency(regData.netTaxable)}</p>
+                    </div>
+                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-indigo-700">Net GST / Tax</p>
+                      <p className="text-base font-extrabold font-mono text-indigo-950 mt-1">{formatCurrency(totalTax)}</p>
+                    </div>
+                    <div className="bg-[#0f2942] border border-[#0f2942] rounded-xl p-3.5 text-white">
+                      <p className="text-[10px] font-bold uppercase text-amber-300">
+                        {isSalesReg ? 'Net Sales Turnover' : 'Net Purchase Value'}
+                      </p>
+                      <p className="text-base font-extrabold font-mono mt-1">{formatCurrency(regData.netTotal)}</p>
+                    </div>
+                  </div>
+
+                  {registerViewMode === 'MONTHLY' ? (
+                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase font-bold tracking-wider">
+                          <tr>
+                            <th className="px-4 py-2.5">Month</th>
+                            <th className="px-4 py-2.5 text-right">Vouchers</th>
+                            <th className="px-4 py-2.5 text-right">Gross Taxable</th>
+                            <th className="px-4 py-2.5 text-right">Returns / Notes</th>
+                            <th className="px-4 py-2.5 text-right">Net Taxable</th>
+                            <th className="px-4 py-2.5 text-right">CGST</th>
+                            <th className="px-4 py-2.5 text-right">SGST/UTGST</th>
+                            <th className="px-4 py-2.5 text-right">IGST</th>
+                            <th className="px-4 py-2.5 text-right">Net Total</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200/80 font-mono">
+                          {regData.monthlyRows.length === 0 ? (
+                            <tr>
+                              <td colSpan={9} className="px-4 py-8 text-center text-slate-400 font-sans">
+                                No transactions found in this period.
+                              </td>
+                            </tr>
+                          ) : (
+                            regData.monthlyRows.map(m => (
+                              <tr
+                                key={m.monthKey}
+                                onClick={() => setRegisterViewMode('VOUCHERS')}
+                                className="even:bg-slate-50/60 hover:bg-blue-50/70 transition-colors cursor-pointer"
+                                title="Click to switch to Voucher Register"
+                              >
+                                <td className="px-4 py-2.5 font-sans font-bold text-[#0f2942]">{m.monthLabel}</td>
+                                <td className="px-4 py-2.5 text-right text-slate-600">{m.count}</td>
+                                <td className="px-4 py-2.5 text-right">{formatCurrency(m.grossTaxable)}</td>
+                                <td className="px-4 py-2.5 text-right text-amber-700">{m.returnTaxable > 0 ? `-${formatCurrency(m.returnTaxable)}` : '-'}</td>
+                                <td className="px-4 py-2.5 text-right font-semibold">{formatCurrency(m.netTaxable)}</td>
+                                <td className="px-4 py-2.5 text-right text-slate-600">{formatCurrency(m.cgst)}</td>
+                                <td className="px-4 py-2.5 text-right text-slate-600">{formatCurrency(m.sgstUtgst)}</td>
+                                <td className="px-4 py-2.5 text-right text-slate-600">{formatCurrency(m.igst)}</td>
+                                <td className="px-4 py-2.5 text-right font-extrabold text-[#0f2942]">{formatCurrency(m.netTotal)}</td>
+                              </tr>
+                            ))
+                          )}
+                          <tr className="bg-slate-100 border-t-2 border-slate-300 font-extrabold text-[#0f2942]">
+                            <td className="px-4 py-2.5 font-sans uppercase">Grand Total</td>
+                            <td className="px-4 py-2.5 text-right">{regData.rows.length}</td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.monthlyRows.reduce((s, m) => s + m.grossTaxable, 0))}</td>
+                            <td className="px-4 py-2.5 text-right text-amber-800">{formatCurrency(regData.monthlyRows.reduce((s, m) => s + m.returnTaxable, 0))}</td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.netTaxable)}</td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.netCgst)}</td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.netSgstUtgst)}</td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.netIgst)}</td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.netTotal)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase font-bold tracking-wider">
+                          <tr>
+                            <th className="px-4 py-2.5">Date</th>
+                            <th className="px-4 py-2.5">Voucher</th>
+                            <th className="px-4 py-2.5">Party Name</th>
+                            <th className="px-4 py-2.5">GSTIN</th>
+                            <th className="px-4 py-2.5 text-right">Taxable</th>
+                            <th className="px-4 py-2.5 text-right">CGST</th>
+                            <th className="px-4 py-2.5 text-right">SGST/UTGST</th>
+                            <th className="px-4 py-2.5 text-right">IGST</th>
+                            <th className="px-4 py-2.5 text-right">Total</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200/80 font-mono">
+                          {regData.rows.length === 0 ? (
+                            <tr>
+                              <td colSpan={9} className="px-4 py-8 text-center text-slate-400 font-sans">
+                                No {isSalesReg ? 'sales or sales return' : 'purchase or purchase return'} vouchers found in this period.
+                              </td>
+                            </tr>
+                          ) : (
+                            regData.rows.map((r, idx) => (
+                              <tr
+                                key={r.voucher.id || idx}
+                                onClick={() => setSelectedSummaryVoucher(r.voucher)}
+                                className={`even:bg-slate-50/60 hover:bg-blue-50/70 transition-colors cursor-pointer ${r.isReturn ? 'bg-amber-50/40' : ''}`}
+                              >
+                                <td className="px-4 py-2 text-slate-700">{r.voucher.date}</td>
+                                <td className="px-4 py-2 font-sans font-bold text-[#0f2942]">
+                                  {r.voucher.type} #{r.voucher.voucherNumber}
+                                </td>
+                                <td className="px-4 py-2 font-sans text-slate-800">{r.partyName}</td>
+                                <td className="px-4 py-2 text-[11px] text-slate-500">{r.gstin}</td>
+                                <td className={`px-4 py-2 text-right font-semibold ${r.isReturn ? 'text-amber-800' : 'text-slate-900'}`}>
+                                  {r.taxable < 0 ? `-${formatCurrency(Math.abs(r.taxable))}` : formatCurrency(r.taxable)}
+                                </td>
+                                <td className="px-4 py-2 text-right text-slate-600">{formatCurrency(Math.abs(r.cgst))}</td>
+                                <td className="px-4 py-2 text-right text-slate-600">{formatCurrency(Math.abs(r.sgstUtgst))}</td>
+                                <td className="px-4 py-2 text-right text-slate-600">{formatCurrency(Math.abs(r.igst))}</td>
+                                <td className={`px-4 py-2 text-right font-extrabold ${r.isReturn ? 'text-amber-900' : 'text-[#0f2942]'}`}>
+                                  {r.total < 0 ? `-${formatCurrency(Math.abs(r.total))}` : formatCurrency(r.total)}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                          <tr className="bg-slate-100 border-t-2 border-slate-300 font-extrabold text-[#0f2942]">
+                            <td colSpan={4} className="px-4 py-2.5 font-sans uppercase">
+                              Net Totals ({regData.rows.length} Vouchers)
+                            </td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.netTaxable)}</td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.netCgst)}</td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.netSgstUtgst)}</td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.netIgst)}</td>
+                            <td className="px-4 py-2.5 text-right">{formatCurrency(regData.netTotal)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })()
+          ) : reportType === 'STOCK_MOVEMENT' ? (
+            <div className="space-y-4 font-sans text-xs">
+              {stockMovementTab === 'MOVEMENT' ? (
+                <>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-slate-500">Opening Stock Value</p>
+                      <p className="text-lg font-extrabold font-mono text-[#0f2942] mt-1">{formatCurrency(stockMovementData.totalOpeningValue)}</p>
+                    </div>
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-emerald-700">Period Inwards Value</p>
+                      <p className="text-lg font-extrabold font-mono text-emerald-800 mt-1">{formatCurrency(stockMovementData.totalInwardsValue)}</p>
+                    </div>
+                    <div className="bg-rose-50 border border-rose-200 rounded-xl p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-rose-700">Period Outwards Value</p>
+                      <p className="text-lg font-extrabold font-mono text-rose-800 mt-1">{formatCurrency(stockMovementData.totalOutwardsValue)}</p>
+                    </div>
+                    <div className="bg-[#0f2942] border border-[#0f2942] rounded-xl p-3.5 text-white">
+                      <p className="text-[10px] font-bold uppercase text-amber-300">Closing Stock Value</p>
+                      <p className="text-lg font-extrabold font-mono mt-1">{formatCurrency(stockMovementData.totalClosingValue)}</p>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase font-bold tracking-wider">
+                        <tr>
+                          <th className="px-4 py-2.5">Stock Item</th>
+                          <th className="px-4 py-2.5">Group</th>
+                          <th className="px-4 py-2.5 text-right">Opening Qty</th>
+                          <th className="px-4 py-2.5 text-right">Inwards Qty</th>
+                          <th className="px-4 py-2.5 text-right">Inwards Value</th>
+                          <th className="px-4 py-2.5 text-right">Outwards Qty</th>
+                          <th className="px-4 py-2.5 text-right">Outwards Value</th>
+                          <th className="px-4 py-2.5 text-right">Closing Qty</th>
+                          <th className="px-4 py-2.5 text-right">Closing Value</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 font-mono">
+                        {stockMovementData.rows.length === 0 ? (
+                          <tr>
+                            <td colSpan={9} className="px-4 py-8 text-center text-slate-400 font-sans">
+                              No matching stock items found.
+                            </td>
+                          </tr>
+                        ) : (
+                          stockMovementData.rows.map(r => (
+                            <tr
+                              key={r.product.id}
+                              onClick={() => setSelectedSummaryProduct(r.product)}
+                              className="even:bg-slate-50/60 hover:bg-blue-50/70 transition-colors cursor-pointer"
+                            >
+                              <td className="px-4 py-2 font-sans font-bold text-[#0f2942]">{r.product.name}</td>
+                              <td className="px-4 py-2 font-sans text-slate-600">{r.stockGroup}</td>
+                              <td className="px-4 py-2 text-right">{r.openingQty} {r.product.unit}</td>
+                              <td className="px-4 py-2 text-right text-emerald-700 font-semibold">{r.inwardsQty}</td>
+                              <td className="px-4 py-2 text-right text-emerald-700">{formatCurrency(r.inwardsValue)}</td>
+                              <td className="px-4 py-2 text-right text-rose-700 font-semibold">{r.outwardsQty}</td>
+                              <td className="px-4 py-2 text-right text-rose-700">{formatCurrency(r.outwardsValue)}</td>
+                              <td className="px-4 py-2 text-right font-bold text-[#0f2942]">{r.closingQty} {r.product.unit}</td>
+                              <td className="px-4 py-2 text-right font-extrabold text-[#0f2942]">{formatCurrency(r.closingValue)}</td>
+                            </tr>
+                          ))
+                        )}
+                        <tr className="bg-slate-100 border-t-2 border-slate-300 font-extrabold text-[#0f2942]">
+                          <td colSpan={4} className="px-4 py-2.5 font-sans uppercase">Total Stock Movement Valuation</td>
+                          <td className="px-4 py-2.5 text-right text-emerald-800">{formatCurrency(stockMovementData.totalInwardsValue)}</td>
+                          <td className="px-4 py-2.5 text-right">-</td>
+                          <td className="px-4 py-2.5 text-right text-rose-800">{formatCurrency(stockMovementData.totalOutwardsValue)}</td>
+                          <td className="px-4 py-2.5 text-right">-</td>
+                          <td className="px-4 py-2.5 text-right">{formatCurrency(stockMovementData.totalClosingValue)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="bg-blue-50 border border-blue-200 rounded-xl p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-blue-700">Net Sales Revenue</p>
+                      <p className="text-lg font-extrabold font-mono text-blue-950 mt-1">{formatCurrency(stockMovementData.totalSalesRevenue)}</p>
+                    </div>
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                      <p className="text-[10px] font-bold uppercase text-slate-600">Cost of Goods Sold (COGS)</p>
+                      <p className="text-lg font-extrabold font-mono text-slate-900 mt-1">{formatCurrency(stockMovementData.totalCogs)}</p>
+                    </div>
+                    <div className={`border rounded-xl p-3.5 ${stockMovementData.totalGrossProfit >= 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
+                      <p className={`text-[10px] font-bold uppercase ${stockMovementData.totalGrossProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>Gross Profit</p>
+                      <p className={`text-lg font-extrabold font-mono mt-1 ${stockMovementData.totalGrossProfit >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
+                        {formatCurrency(stockMovementData.totalGrossProfit)}
+                      </p>
+                    </div>
+                    <div className="bg-[#0f2942] border border-[#0f2942] rounded-xl p-3.5 text-white">
+                      <p className="text-[10px] font-bold uppercase text-amber-300">Overall Gross Margin</p>
+                      <p className="text-lg font-extrabold font-mono mt-1">
+                        {stockMovementData.totalSalesRevenue > 0
+                          ? `${((stockMovementData.totalGrossProfit / stockMovementData.totalSalesRevenue) * 100).toFixed(1)}%`
+                          : '0.0%'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase font-bold tracking-wider">
+                        <tr>
+                          <th className="px-4 py-2.5">Stock Item</th>
+                          <th className="px-4 py-2.5">Group</th>
+                          <th className="px-4 py-2.5 text-right">Net Sold Qty</th>
+                          <th className="px-4 py-2.5 text-right">Unit Cost</th>
+                          <th className="px-4 py-2.5 text-right">Sales Value</th>
+                          <th className="px-4 py-2.5 text-right">COGS</th>
+                          <th className="px-4 py-2.5 text-right">Gross Profit</th>
+                          <th className="px-4 py-2.5 text-right">Margin %</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200/80 font-mono">
+                        {stockMovementData.rows.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="px-4 py-8 text-center text-slate-400 font-sans">
+                              No matching stock items found.
+                            </td>
+                          </tr>
+                        ) : (
+                          stockMovementData.rows.map(r => (
+                            <tr
+                              key={r.product.id}
+                              onClick={() => setSelectedSummaryProduct(r.product)}
+                              className="even:bg-slate-50/60 hover:bg-blue-50/70 transition-colors cursor-pointer"
+                            >
+                              <td className="px-4 py-2 font-sans font-bold text-[#0f2942]">{r.product.name}</td>
+                              <td className="px-4 py-2 font-sans text-slate-600">{r.stockGroup}</td>
+                              <td className="px-4 py-2 text-right font-semibold">{r.soldQty} {r.product.unit}</td>
+                              <td className="px-4 py-2 text-right text-slate-600">{formatCurrency(r.unitCost)}</td>
+                              <td className="px-4 py-2 text-right font-semibold text-blue-900">{formatCurrency(r.salesRevenue)}</td>
+                              <td className="px-4 py-2 text-right text-slate-700">{formatCurrency(r.cogs)}</td>
+                              <td className={`px-4 py-2 text-right font-extrabold ${r.grossProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                {formatCurrency(r.grossProfit)}
+                              </td>
+                              <td className={`px-4 py-2 text-right font-bold ${r.marginPercent >= 20 ? 'text-emerald-700' : r.marginPercent > 0 ? 'text-amber-700' : 'text-rose-700'}`}>
+                                {r.marginPercent.toFixed(1)}%
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                        <tr className="bg-slate-100 border-t-2 border-slate-300 font-extrabold text-[#0f2942]">
+                          <td colSpan={4} className="px-4 py-2.5 font-sans uppercase">Total Item-wise Profitability</td>
+                          <td className="px-4 py-2.5 text-right">{formatCurrency(stockMovementData.totalSalesRevenue)}</td>
+                          <td className="px-4 py-2.5 text-right">{formatCurrency(stockMovementData.totalCogs)}</td>
+                          <td className={`px-4 py-2.5 text-right ${stockMovementData.totalGrossProfit >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
+                            {formatCurrency(stockMovementData.totalGrossProfit)}
+                          </td>
+                          <td className="px-4 py-2.5 text-right">
+                            {stockMovementData.totalSalesRevenue > 0
+                              ? `${((stockMovementData.totalGrossProfit / stockMovementData.totalSalesRevenue) * 100).toFixed(1)}%`
+                              : '0.0%'}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : reportType === 'FUND_FLOW' ? (
+            <div className="space-y-6 font-sans text-xs">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                  <div className="bg-emerald-700 text-white px-4 py-2.5 font-bold uppercase tracking-wider flex justify-between items-center">
+                    <span>Sources of Funds</span>
+                    <span className="font-mono">{formatCurrency(fundFlowData.totalSources)}</span>
+                  </div>
+                  <div className="divide-y divide-slate-200/80">
+                    {fundFlowData.sources.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-slate-400">No long-term fund inflows recorded in this period.</div>
+                    ) : (
+                      fundFlowData.sources.map((s, idx) => (
+                        <div key={idx} className="flex justify-between items-center px-4 py-2.5">
+                          <span className="font-semibold text-slate-800">{s.label}</span>
+                          <span className="font-mono font-bold text-emerald-700">{formatCurrency(s.amount)}</span>
+                        </div>
+                      ))
+                    )}
+                    <div className="flex justify-between items-center px-4 py-2.5 bg-slate-100 font-extrabold text-[#0f2942]">
+                      <span>Total Sources</span>
+                      <span className="font-mono">{formatCurrency(fundFlowData.totalSources)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                  <div className="bg-rose-700 text-white px-4 py-2.5 font-bold uppercase tracking-wider flex justify-between items-center">
+                    <span>Applications of Funds</span>
+                    <span className="font-mono">{formatCurrency(fundFlowData.totalApplications)}</span>
+                  </div>
+                  <div className="divide-y divide-slate-200/80">
+                    {fundFlowData.applications.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-slate-400">No long-term fund applications recorded in this period.</div>
+                    ) : (
+                      fundFlowData.applications.map((a, idx) => (
+                        <div key={idx} className="flex justify-between items-center px-4 py-2.5">
+                          <span className="font-semibold text-slate-800">{a.label}</span>
+                          <span className="font-mono font-bold text-rose-700">{formatCurrency(a.amount)}</span>
+                        </div>
+                      ))
+                    )}
+                    <div className="flex justify-between items-center px-4 py-2.5 bg-slate-100 font-extrabold text-[#0f2942]">
+                      <span>Total Applications</span>
+                      <span className="font-mono">{formatCurrency(fundFlowData.totalApplications)}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex justify-between items-center">
+                  <h4 className="font-extrabold text-[#0f2942] uppercase tracking-wider">Schedule of Changes in Working Capital</h4>
+                  <span className={`font-mono font-bold ${fundFlowData.netChangeInWorkingCapital >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    Net WC Change: {fundFlowData.netChangeInWorkingCapital >= 0 ? '+' : '-'}{formatCurrency(Math.abs(fundFlowData.netChangeInWorkingCapital))}
+                  </span>
+                </div>
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-[#0f2942] text-amber-300 text-[11px] uppercase font-bold tracking-wider">
+                    <tr>
+                      <th className="px-4 py-2.5">Working Capital Component</th>
+                      <th className="px-4 py-2.5">Category</th>
+                      <th className="px-4 py-2.5 text-right">Opening ({dateRange.from})</th>
+                      <th className="px-4 py-2.5 text-right">Closing ({dateRange.to})</th>
+                      <th className="px-4 py-2.5 text-right">Working Capital Impact</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 font-mono">
+                    {fundFlowData.wcItems.map((item, idx) => (
+                      <tr key={idx} className="even:bg-slate-50/60 hover:bg-blue-50/60 transition-colors">
+                        <td className="px-4 py-2.5 font-sans font-bold text-[#0f2942]">{item.label}</td>
+                        <td className="px-4 py-2.5 font-sans text-slate-600">{item.kind === 'Asset' ? 'Current Asset' : 'Current Liability'}</td>
+                        <td className="px-4 py-2.5 text-right">{formatCurrency(item.opening)}</td>
+                        <td className="px-4 py-2.5 text-right">{formatCurrency(item.closing)}</td>
+                        <td className={`px-4 py-2.5 text-right font-bold ${item.wcImpact > 0.005 ? 'text-emerald-700' : item.wcImpact < -0.005 ? 'text-rose-700' : 'text-slate-500'}`}>
+                          {item.wcImpact > 0.005
+                            ? `+${formatCurrency(item.wcImpact)} (Increase)`
+                            : item.wcImpact < -0.005
+                            ? `-${formatCurrency(Math.abs(item.wcImpact))} (Decrease)`
+                            : formatCurrency(0)}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-slate-100 border-t-2 border-slate-300 font-extrabold text-[#0f2942]">
+                      <td colSpan={2} className="px-4 py-2.5 font-sans uppercase">Net Working Capital (Current Assets - Current Liabilities)</td>
+                      <td className="px-4 py-2.5 text-right">{formatCurrency(fundFlowData.openingWorkingCapital)}</td>
+                      <td className="px-4 py-2.5 text-right">{formatCurrency(fundFlowData.closingWorkingCapital)}</td>
+                      <td className={`px-4 py-2.5 text-right ${fundFlowData.netChangeInWorkingCapital >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
+                        {fundFlowData.netChangeInWorkingCapital >= 0 ? '+' : '-'}{formatCurrency(Math.abs(fundFlowData.netChangeInWorkingCapital))}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           ) : reportType === 'CASH_FLOW' ? (
             <div className="space-y-8">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
@@ -4845,6 +7058,7 @@ export default function Reports() {
                     {(() => {
                       const inflows = vouchers.filter(v => 
                         v.date >= dateRange.from && v.date <= dateRange.to && 
+                        !isNonPostingVoucher(v) &&
                         (v.type === 'Receipt' || v.type === 'Sales')
                       );
                       const totalInflow = inflows.reduce((sum, v) => sum + v.totalAmount, 0);
@@ -4878,6 +7092,7 @@ export default function Reports() {
                     {(() => {
                       const outflows = vouchers.filter(v => 
                         v.date >= dateRange.from && v.date <= dateRange.to && 
+                        !isNonPostingVoucher(v) &&
                         (v.type === 'Payment' || v.type === 'Purchase')
                       );
                       const totalOutflow = outflows.reduce((sum, v) => sum + v.totalAmount, 0);
@@ -4905,8 +7120,8 @@ export default function Reports() {
 
               <div className="p-6 bg-blue-50 rounded-xl flex justify-between items-center">
                 {(() => {
-                  const inflows = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && (v.type === 'Receipt' || v.type === 'Sales')).reduce((sum, v) => sum + v.totalAmount, 0);
-                  const outflows = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && (v.type === 'Payment' || v.type === 'Purchase')).reduce((sum, v) => sum + v.totalAmount, 0);
+                  const inflows = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v) && (v.type === 'Receipt' || v.type === 'Sales')).reduce((sum, v) => sum + v.totalAmount, 0);
+                  const outflows = vouchers.filter(v => v.date >= dateRange.from && v.date <= dateRange.to && !isNonPostingVoucher(v) && (v.type === 'Payment' || v.type === 'Purchase')).reduce((sum, v) => sum + v.totalAmount, 0);
                   const netFlow = inflows - outflows;
                   return (
                     <>
@@ -5402,226 +7617,808 @@ export default function Reports() {
                 );
               })()}
             </div>
+          ) : reportType === 'STOCK' ? (
+            /* ===== Tally Prime Style Stock Summary ===== */
+            <div className="bg-white border border-slate-300 flex flex-col lg:flex-row overflow-hidden print:border-0 font-sans">
+              {/* Left Main Sheet */}
+              <div className="flex-1 min-w-0 flex flex-col">
+                {/* Tally Prime Report Title Bar */}
+                <div className="bg-[#0c2038] text-white px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-700">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-2 py-0.5 bg-[#0f766e] text-white text-[11px] font-bold tracking-wide rounded-[2px]">
+                      Stock Summary
+                    </span>
+                    <span className="text-slate-400 text-xs hidden sm:inline">|</span>
+                    <span className="text-xs font-semibold text-white truncate">
+                      {activeCompany?.name || 'Smart Accounting'}
+                    </span>
+                    {selectedStockGroup !== 'ALL' && (
+                      <>
+                        <ChevronRight size={13} className="text-slate-400 shrink-0" />
+                        <span className="text-xs font-bold text-amber-300 truncate">{selectedStockGroup}</span>
+                      </>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-slate-200 shrink-0">
+                    <span className="px-1.5 py-0.5 bg-white/10 border border-white/15 rounded-[2px] font-sans text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                      {stockSummaryViewMode === 'BILL'
+                        ? stockSummaryDetailed
+                          ? 'Bill-wise · By Item'
+                          : 'Bill-wise'
+                        : stockSummaryViewMode === 'ITEM' || selectedStockGroup !== 'ALL' || stockSearchTerm.trim()
+                        ? 'Item-wise'
+                        : stockSummaryDetailed
+                        ? 'Group · Detailed'
+                        : 'Group-wise'}
+                    </span>
+                    <span>
+                      {stockSummaryViewMode === 'BILL' && !stockBillUseDateFilter
+                        ? 'All Dates'
+                        : `${dateRange.from} to ${dateRange.to}`}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Inline Bill-wise Filter Strip (only shown in F6 Bill-wise mode) */}
+                {stockSummaryViewMode === 'BILL' && (
+                  <div className="bg-[#f8fafc] border-b border-slate-300 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] no-print">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#0c2038] mr-1">
+                        Bills:
+                      </span>
+                      {(['ALL', 'IN', 'OUT'] as const).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => {
+                            setStockBillTypeFilter(f);
+                            setSelectedIndex(0);
+                          }}
+                          className={`px-2 py-0.5 border text-[10px] font-bold cursor-pointer ${
+                            stockBillTypeFilter === f
+                              ? 'bg-[#0c2038] text-white border-[#0c2038]'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-[#fef9c3]'
+                          }`}
+                        >
+                          {f === 'ALL' ? 'All Bills' : f === 'IN' ? 'Inwards / Purchase' : 'Outwards / Sales'}
+                        </button>
+                      ))}
+                      <span className="text-slate-300 mx-1">|</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStockBillUseDateFilter((prev) => !prev);
+                          setSelectedIndex(0);
+                        }}
+                        className={`px-2 py-0.5 border text-[10px] font-bold cursor-pointer ${
+                          stockBillUseDateFilter
+                            ? 'bg-[#0f766e] text-white border-[#0f766e]'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-[#fef9c3]'
+                        }`}
+                      >
+                        {stockBillUseDateFilter ? `Period: ${dateRange.from} to ${dateRange.to}` : 'Showing: All Dates'}
+                      </button>
+                    </div>
+                    <span className="text-[10px] font-mono text-slate-600">
+                      {stockSummaryModel.billTotals.billCount} {stockSummaryModel.billTotals.billCount === 1 ? 'bill' : 'bills'} · Enter: Open Bill
+                    </span>
+                  </div>
+                )}
+
+                {/* Inline Sub-strip: Breadcrumb + Item Count (when drilled or searching) */}
+                {(selectedStockGroup !== 'ALL' || stockSearchTerm.trim()) && (
+                  <div className="bg-[#f8fafc] border-b border-slate-300 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] no-print">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedStockGroup('ALL');
+                          setStockSearchTerm('');
+                          setSelectedIndex(0);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-white hover:bg-[#fef9c3] border border-slate-300 text-[#0c2038] font-bold rounded-[2px] cursor-pointer"
+                      >
+                        <ArrowLeft size={12} />
+                        <span>All Stock Groups</span>
+                      </button>
+                      <span className="text-slate-700 font-semibold">
+                        {stockSearchTerm.trim()
+                          ? `Search: "${stockSearchTerm.trim()}"`
+                          : `Group: ${selectedStockGroup}`}
+                      </span>
+                      <span className="text-slate-500 font-mono tabular-nums">
+                        ({stockSummaryModel.totals.totalItemsCount} {stockSummaryModel.totals.totalItemsCount === 1 ? 'item' : 'items'})
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-slate-500 font-mono">Enter: Open Item · Esc: Go Back</span>
+                  </div>
+                )}
+
+                {/* Inline F12 Configure Panel */}
+                {stockShowConfig && (
+                  <div className="bg-[#f8fafc] border-b border-slate-300 px-3.5 py-2.5 no-print">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0c2038]">
+                        F12 : Stock Summary Configuration
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setStockShowConfig(false)}
+                        className="text-[10px] font-bold px-2 py-0.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 cursor-pointer"
+                      >
+                        Done (Esc)
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-800">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={stockShowOpening}
+                          onChange={(e) => setStockShowOpening(e.target.checked)}
+                          className="accent-[#0f766e]"
+                        />
+                        <span className="font-semibold">Opening Balance (F8)</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={stockShowInOut}
+                          onChange={(e) => setStockShowInOut(e.target.checked)}
+                          className="accent-[#0f766e]"
+                        />
+                        <span className="font-semibold">Goods Inwards &amp; Outwards (F7)</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={stockShowRates}
+                          onChange={(e) => setStockShowRates(e.target.checked)}
+                          className="accent-[#0f766e]"
+                        />
+                        <span className="font-semibold">Show Rate Column</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={stockShowZero}
+                          onChange={(e) => setStockShowZero(e.target.checked)}
+                          className="accent-[#0f766e]"
+                        />
+                        <span className="font-semibold">Show Zero / Nil Balance Items</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={stockShowHsnSku}
+                          onChange={(e) => setStockShowHsnSku(e.target.checked)}
+                          className="accent-[#0f766e]"
+                        />
+                        <span className="font-semibold">Show HSN / SKU / Barcode</span>
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {/* Authentic Tally Prime 2-Tier Stock Summary / Bill-wise Table */}
+                <div className="overflow-x-auto flex-1">
+                  {stockSummaryViewMode === 'BILL' ? (
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-[#f8fafc] border-b border-slate-300 text-[#0c2038] text-[10px] font-bold uppercase tracking-wider">
+                          <th rowSpan={2} className="px-2.5 py-2 border-r border-slate-300 align-bottom whitespace-nowrap w-[88px]">Date</th>
+                          <th rowSpan={2} className="px-3 py-2 border-r border-slate-300 align-bottom min-w-[200px]">Particulars (Party / Item)</th>
+                          <th rowSpan={2} className="px-2.5 py-2 border-r border-slate-300 align-bottom whitespace-nowrap w-[100px]">Vch Type</th>
+                          <th rowSpan={2} className="px-2.5 py-2 border-r border-slate-300 align-bottom whitespace-nowrap w-[92px]">Bill No.</th>
+                          <th colSpan={2} className="px-2 py-1 text-center border-r border-b border-slate-300 bg-emerald-50/70 text-emerald-900">Inwards</th>
+                          <th colSpan={2} className="px-2 py-1 text-center border-r border-b border-slate-300 bg-rose-50/70 text-rose-900">Outwards</th>
+                          <th colSpan={2} className="px-2 py-1 text-center border-b border-slate-300 bg-[#eef2f6]">Closing Balance</th>
+                        </tr>
+                        <tr className="bg-[#f8fafc] border-b-2 border-[#0c2038] text-[#0c2038] text-[10px] font-bold uppercase tracking-wider">
+                          <th className="px-2.5 py-1.5 text-right border-r border-slate-200 whitespace-nowrap">Qty</th>
+                          <th className="px-2.5 py-1.5 text-right border-r border-slate-300 whitespace-nowrap">Value</th>
+                          <th className="px-2.5 py-1.5 text-right border-r border-slate-200 whitespace-nowrap">Qty</th>
+                          <th className="px-2.5 py-1.5 text-right border-r border-slate-300 whitespace-nowrap">Value</th>
+                          <th className="px-2.5 py-1.5 text-right border-r border-slate-200 whitespace-nowrap">Qty</th>
+                          <th className="px-2.5 py-1.5 text-right whitespace-nowrap">Value</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {stockSummaryModel.billRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={10} className="px-4 py-14 text-center text-slate-400 text-xs">
+                              No stock bills found matching current filters.
+                              {stockBillUseDateFilter && (
+                                <button
+                                  type="button"
+                                  onClick={() => setStockBillUseDateFilter(false)}
+                                  className="ml-2 underline text-[#0f766e] font-bold cursor-pointer"
+                                >
+                                  Show All Dates
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ) : (
+                          stockSummaryModel.billRows.map((row, rIdx) => {
+                            const isActive = selectedIndex === rIdx;
+
+                            if (row.kind === 'bill-item-header') {
+                              return (
+                                <tr
+                                  key={row.key}
+                                  data-stock-row-idx={rIdx}
+                                  onClick={() => {
+                                    setSelectedIndex(rIdx);
+                                    setSelectedSummaryProduct(row.product);
+                                  }}
+                                  className={`cursor-pointer select-none border-t border-b border-slate-300 ${
+                                    isActive
+                                      ? 'bg-[#fef9c3] text-[#091b2e] shadow-[inset_3px_0_0_#0c2038]'
+                                      : 'bg-[#eef2f6] hover:bg-[#e2e8f0]'
+                                  }`}
+                                >
+                                  <td colSpan={4} className="px-3 py-1.5 border-r border-slate-300 font-extrabold text-[#0c2038]">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span>{row.product.name}</span>
+                                      <span className="text-[10px] font-mono font-normal text-slate-600">
+                                        {row.groupName} · {row.billCount} {row.billCount === 1 ? 'bill' : 'bills'} · Op: {row.openingQty} {row.product.unit}
+                                      </span>
+                                    </div>
+                                  </td>
+                                  <td colSpan={4} className="px-3 py-1.5 border-r border-slate-300 text-right text-[10px] font-mono text-slate-600">
+                                    Opening Value: {formatCurrency(row.openingValue)}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums font-bold text-[#0c2038] whitespace-nowrap">
+                                    {row.closingQty} {row.product.unit}
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-bold text-[#0c2038] whitespace-nowrap">
+                                    {formatCurrency(row.closingValue)}
+                                  </td>
+                                </tr>
+                              );
+                            }
+
+                            return (
+                              <tr
+                                key={row.key}
+                                data-stock-row-idx={rIdx}
+                                onClick={() => {
+                                  setSelectedIndex(rIdx);
+                                  setSelectedSummaryVoucher(row.voucher);
+                                }}
+                                className={`cursor-pointer select-none border-b border-slate-100 transition-colors ${
+                                  isActive
+                                    ? 'bg-[#fef9c3] text-[#091b2e] shadow-[inset_3px_0_0_#0f766e]'
+                                    : 'bg-white hover:bg-[#f0fdfa]'
+                                }`}
+                                title="Click or press Enter to open Bill / Voucher Summary"
+                              >
+                                <td className="px-2.5 py-1.5 border-r border-slate-200 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                                  {row.date}
+                                </td>
+                                <td className={`py-1.5 border-r border-slate-200 ${stockSummaryDetailed ? 'pl-6 pr-3' : 'px-3'}`}>
+                                  <div className="font-semibold text-slate-900 truncate max-w-[260px]">{row.partyName}</div>
+                                  {!stockSummaryDetailed && (
+                                    <div className="text-[10px] text-slate-500 truncate max-w-[260px]">
+                                      {row.product.name}
+                                      {stockShowHsnSku && row.product.hsnCode ? ` · HSN: ${row.product.hsnCode}` : ''}
+                                      {row.godownName && row.godownName !== 'Main Location' ? ` · ${row.godownName}` : ''}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-2.5 py-1.5 border-r border-slate-200 whitespace-nowrap">
+                                  <span
+                                    className={`text-[10px] font-bold uppercase ${
+                                      row.flowType === 'IN'
+                                        ? 'text-emerald-700'
+                                        : row.flowType === 'OUT'
+                                        ? 'text-rose-700'
+                                        : 'text-[#0c2038]'
+                                    }`}
+                                  >
+                                    {row.voucherType}
+                                  </span>
+                                </td>
+                                <td className="px-2.5 py-1.5 border-r border-slate-200 font-mono font-bold text-[#0c2038] whitespace-nowrap">
+                                  {row.voucherNumber}
+                                </td>
+                                <td className="px-2.5 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
+                                  {row.inQty > 0 ? `${row.inQty} ${row.unit}` : ''}
+                                </td>
+                                <td className="px-2.5 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                                  {row.inValue > 0 ? formatCurrency(row.inValue) : ''}
+                                </td>
+                                <td className="px-2.5 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums text-rose-700 whitespace-nowrap">
+                                  {row.outQty > 0 ? `${row.outQty} ${row.unit}` : ''}
+                                </td>
+                                <td className="px-2.5 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums text-rose-800 whitespace-nowrap">
+                                  {row.outValue > 0 ? formatCurrency(row.outValue) : ''}
+                                </td>
+                                <td
+                                  className={`px-2.5 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                                    row.closingQty < 0 ? 'text-rose-700' : 'text-slate-900'
+                                  }`}
+                                >
+                                  {row.closingQty} {row.unit}
+                                </td>
+                                <td className="px-2.5 py-1.5 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                                  {formatCurrency(row.closingValue)}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                      <tfoot>
+                        <tr className="bg-[#f8fafc] border-t-2 border-b-2 border-[#0c2038] text-[#0c2038] font-extrabold text-xs">
+                          <td colSpan={4} className="px-3 py-2 border-r border-slate-300">
+                            Grand Total ({stockSummaryModel.billTotals.billCount} {stockSummaryModel.billTotals.billCount === 1 ? 'bill' : 'bills'})
+                          </td>
+                          <td className="px-2.5 py-2 border-r border-slate-200 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                            {stockSummaryModel.billTotals.singleUnitLabel
+                              ? `${stockSummaryModel.billTotals.totalInQty} ${stockSummaryModel.billTotals.singleUnitLabel}`
+                              : stockSummaryModel.billTotals.totalInQty}
+                          </td>
+                          <td className="px-2.5 py-2 border-r border-slate-300 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                            {formatCurrency(stockSummaryModel.billTotals.totalInVal)}
+                          </td>
+                          <td className="px-2.5 py-2 border-r border-slate-200 text-right font-mono tabular-nums text-rose-800 whitespace-nowrap">
+                            {stockSummaryModel.billTotals.singleUnitLabel
+                              ? `${stockSummaryModel.billTotals.totalOutQty} ${stockSummaryModel.billTotals.singleUnitLabel}`
+                              : stockSummaryModel.billTotals.totalOutQty}
+                          </td>
+                          <td className="px-2.5 py-2 border-r border-slate-300 text-right font-mono tabular-nums text-rose-800 whitespace-nowrap">
+                            {formatCurrency(stockSummaryModel.billTotals.totalOutVal)}
+                          </td>
+                          <td className="px-2.5 py-2 border-r border-slate-200 text-right font-mono tabular-nums whitespace-nowrap">
+                            {stockSummaryModel.totals.singleUnitLabel
+                              ? `${stockSummaryModel.totals.totalClosingQty} ${stockSummaryModel.totals.singleUnitLabel}`
+                              : ''}
+                          </td>
+                          <td className="px-2.5 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                            {formatCurrency(stockSummaryModel.totals.totalClosingValue)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  ) : (
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      {/* Tier 1: Grouped Headers */}
+                      <tr className="bg-[#f8fafc] border-b border-slate-300 text-[#0c2038] text-[11px] font-bold">
+                        <th
+                          rowSpan={2}
+                          className="px-3 py-2 border-r border-slate-300 align-bottom min-w-[230px]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="uppercase tracking-wider">Particulars</span>
+                            <span className="text-[10px] font-normal text-slate-500">
+                              {stockSummaryModel.totals.totalItemsCount} {stockSummaryModel.totals.totalItemsCount === 1 ? 'item' : 'items'}
+                            </span>
+                          </div>
+                        </th>
+                        {stockShowOpening && (
+                          <th
+                            colSpan={2}
+                            className="px-2 py-1 text-center border-r border-b border-slate-300 uppercase tracking-wider text-[10px] bg-slate-100"
+                          >
+                            Opening Balance
+                          </th>
+                        )}
+                        {stockShowInOut && (
+                          <>
+                            <th
+                              rowSpan={2}
+                              className="px-3 py-1.5 text-right border-r border-slate-300 align-bottom uppercase tracking-wider text-[10px] text-emerald-800 whitespace-nowrap"
+                            >
+                              Inwards<br /><span className="font-normal text-slate-500 normal-case">Qty</span>
+                            </th>
+                            <th
+                              rowSpan={2}
+                              className="px-3 py-1.5 text-right border-r border-slate-300 align-bottom uppercase tracking-wider text-[10px] text-rose-800 whitespace-nowrap"
+                            >
+                              Outwards<br /><span className="font-normal text-slate-500 normal-case">Qty</span>
+                            </th>
+                          </>
+                        )}
+                        <th
+                          colSpan={stockShowRates ? 3 : 2}
+                          className="px-2 py-1 text-center border-b border-slate-300 uppercase tracking-wider text-[10px] bg-[#eef2f6]"
+                        >
+                          Closing Balance
+                        </th>
+                      </tr>
+                      {/* Tier 2: Quantity / Rate / Value */}
+                      <tr className="bg-[#f8fafc] border-b-2 border-[#0c2038] text-[#0c2038] text-[10px] font-bold uppercase tracking-wider">
+                        {stockShowOpening && (
+                          <>
+                            <th className="px-3 py-1.5 text-right border-r border-slate-200 whitespace-nowrap w-[105px]">Quantity</th>
+                            <th className="px-3 py-1.5 text-right border-r border-slate-300 whitespace-nowrap w-[120px]">Value</th>
+                          </>
+                        )}
+                        <th className="px-3 py-1.5 text-right border-r border-slate-200 whitespace-nowrap w-[110px]">Quantity</th>
+                        {stockShowRates && (
+                          <th className="px-3 py-1.5 text-right border-r border-slate-200 whitespace-nowrap w-[100px]">Rate</th>
+                        )}
+                        <th className="px-3 py-1.5 text-right whitespace-nowrap w-[135px]">Value</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {stockSummaryModel.rows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={
+                              1 +
+                              (stockShowOpening ? 2 : 0) +
+                              (stockShowInOut ? 2 : 0) +
+                              (stockShowRates ? 3 : 2)
+                            }
+                            className="px-4 py-14 text-center text-slate-400 text-xs"
+                          >
+                            {stockSearchTerm.trim()
+                              ? `No stock items matched "${stockSearchTerm.trim()}" (try Name, SKU, Barcode, or HSN).`
+                              : selectedStockGroup !== 'ALL'
+                              ? `No stock items found in Stock Group "${selectedStockGroup}".`
+                              : t('no_products_found')}
+                          </td>
+                        </tr>
+                      ) : (
+                        stockSummaryModel.rows.map((row, rIdx) => {
+                          const isActive = selectedIndex === rIdx;
+
+                          if (row.kind === 'group') {
+                            return (
+                              <tr
+                                key={row.key}
+                                data-stock-row-idx={rIdx}
+                                onClick={() => {
+                                  setSelectedIndex(rIdx);
+                                  setSelectedStockGroup(row.groupName);
+                                  setSelectedIndex(0);
+                                }}
+                                className={`cursor-pointer select-none border-b border-slate-200/80 transition-colors ${
+                                  isActive
+                                    ? 'bg-[#fef9c3] text-[#091b2e] shadow-[inset_3px_0_0_#0c2038]'
+                                    : 'bg-white hover:bg-[#f0fdfa]'
+                                }`}
+                                title={`Click or press Enter to open ${row.groupName}`}
+                              >
+                                <td className="px-3 py-1.5 border-r border-slate-200 font-bold text-[#0c2038]">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="truncate">{row.groupName}</span>
+                                    <span className="text-[10px] font-mono font-normal text-slate-500 shrink-0">
+                                      ({row.itemCount})
+                                    </span>
+                                  </div>
+                                </td>
+                                {stockShowOpening && (
+                                  <>
+                                    <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums font-semibold text-slate-700 whitespace-nowrap">
+                                      {row.unitLabel ? `${row.openingQty} ${row.unitLabel}` : row.openingQty || ''}
+                                    </td>
+                                    <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums font-semibold text-slate-700 whitespace-nowrap">
+                                      {formatCurrency(row.openingValue)}
+                                    </td>
+                                  </>
+                                )}
+                                {stockShowInOut && (
+                                  <>
+                                    <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums font-semibold text-emerald-700 whitespace-nowrap">
+                                      {row.inwardsQty ? `${row.inwardsQty}${row.unitLabel ? ` ${row.unitLabel}` : ''}` : '-'}
+                                    </td>
+                                    <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums font-semibold text-rose-700 whitespace-nowrap">
+                                      {row.outwardsQty ? `${row.outwardsQty}${row.unitLabel ? ` ${row.unitLabel}` : ''}` : '-'}
+                                    </td>
+                                  </>
+                                )}
+                                <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums font-bold text-[#0c2038] whitespace-nowrap">
+                                  {row.unitLabel ? `${row.closingQty} ${row.unitLabel}` : row.closingQty}
+                                </td>
+                                {stockShowRates && (
+                                  <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums text-slate-500 whitespace-nowrap">
+                                    {row.avgRate > 0 ? row.avgRate.toFixed(2) : ''}
+                                  </td>
+                                )}
+                                <td className="px-3 py-1.5 text-right font-mono tabular-nums font-bold text-[#0c2038] whitespace-nowrap">
+                                  {formatCurrency(row.closingValue)}
+                                </td>
+                              </tr>
+                            );
+                          }
+
+                          const p = row.product;
+                          return (
+                            <tr
+                              key={row.key}
+                              data-stock-row-idx={rIdx}
+                              onClick={() => {
+                                setSelectedIndex(rIdx);
+                                setSelectedSummaryProduct(p);
+                              }}
+                              className={`cursor-pointer select-none border-b border-slate-100 transition-colors ${
+                                isActive
+                                  ? 'bg-[#fef9c3] text-[#091b2e] shadow-[inset_3px_0_0_#0f766e]'
+                                  : row.isNested
+                                  ? 'bg-[#fafcff] hover:bg-[#f0fdfa]'
+                                  : 'bg-white hover:bg-[#f0fdfa]'
+                              }`}
+                              title="Click or press Enter for Item Monthly / Voucher Summary"
+                            >
+                              <td
+                                className={`py-1.5 border-r border-slate-200 ${
+                                  row.isNested ? 'pl-8 pr-3 italic text-slate-700' : 'px-3 font-semibold text-slate-900'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <span className="truncate block">{p.name}</span>
+                                    {stockShowHsnSku && (
+                                      <span className="text-[10px] not-italic font-mono text-slate-500 block">
+                                        {p.hsnCode ? `HSN: ${p.hsnCode}` : 'HSN: -'}
+                                        {p.sku?.trim() ? ` · SKU: ${p.sku}` : ''}
+                                        {` · ${p.barcode?.trim() ? p.barcode : `${getProductBarcode(p)} (Auto)`}`}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {!row.isNested && stockSummaryViewMode === 'ITEM' && (
+                                    <span className="text-[10px] font-mono text-slate-400 shrink-0">{row.groupName}</span>
+                                  )}
+                                </div>
+                              </td>
+                              {stockShowOpening && (
+                                <>
+                                  <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                                    {row.openingQty} {row.unit}
+                                  </td>
+                                  <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                                    {formatCurrency(row.openingValue)}
+                                  </td>
+                                </>
+                              )}
+                              {stockShowInOut && (
+                                <>
+                                  <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums text-emerald-700 whitespace-nowrap">
+                                    {row.inwardsQty ? `${row.inwardsQty} ${row.unit}` : '-'}
+                                  </td>
+                                  <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums text-rose-700 whitespace-nowrap">
+                                    {row.outwardsQty ? `${row.outwardsQty} ${row.unit}` : '-'}
+                                  </td>
+                                </>
+                              )}
+                              <td
+                                className={`px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums whitespace-nowrap ${
+                                  row.closingQty < 0 ? 'text-rose-700 font-bold' : 'text-slate-900 font-semibold'
+                                }`}
+                              >
+                                {row.closingQty} {row.unit}
+                              </td>
+                              {stockShowRates && (
+                                <td className="px-3 py-1.5 border-r border-slate-200 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                                  {row.rate.toFixed(2)}
+                                </td>
+                              )}
+                              <td className="px-3 py-1.5 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                                {formatCurrency(row.closingValue)}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+
+                    {/* Classic Double-Rule Tally Prime Grand Total */}
+                    <tfoot>
+                      <tr className="bg-[#f8fafc] border-t-2 border-b-2 border-[#0c2038] text-[#0c2038] font-extrabold text-xs">
+                        <td className="px-3 py-2 border-r border-slate-300">Grand Total</td>
+                        {stockShowOpening && (
+                          <>
+                            <td className="px-3 py-2 border-r border-slate-200 text-right font-mono tabular-nums whitespace-nowrap">
+                              {stockSummaryModel.totals.singleUnitLabel
+                                ? `${stockSummaryModel.totals.totalOpeningQty} ${stockSummaryModel.totals.singleUnitLabel}`
+                                : ''}
+                            </td>
+                            <td className="px-3 py-2 border-r border-slate-300 text-right font-mono tabular-nums whitespace-nowrap">
+                              {formatCurrency(stockSummaryModel.totals.totalOpeningValue)}
+                            </td>
+                          </>
+                        )}
+                        {stockShowInOut && (
+                          <>
+                            <td className="px-3 py-2 border-r border-slate-200 text-right font-mono tabular-nums text-emerald-800 whitespace-nowrap">
+                              {stockSummaryModel.totals.singleUnitLabel
+                                ? `${stockSummaryModel.totals.totalInwardsQty} ${stockSummaryModel.totals.singleUnitLabel}`
+                                : stockSummaryModel.totals.totalInwardsQty}
+                            </td>
+                            <td className="px-3 py-2 border-r border-slate-300 text-right font-mono tabular-nums text-rose-800 whitespace-nowrap">
+                              {stockSummaryModel.totals.singleUnitLabel
+                                ? `${stockSummaryModel.totals.totalOutwardsQty} ${stockSummaryModel.totals.singleUnitLabel}`
+                                : stockSummaryModel.totals.totalOutwardsQty}
+                            </td>
+                          </>
+                        )}
+                        <td className="px-3 py-2 border-r border-slate-200 text-right font-mono tabular-nums whitespace-nowrap">
+                          {stockSummaryModel.totals.singleUnitLabel
+                            ? `${stockSummaryModel.totals.totalClosingQty} ${stockSummaryModel.totals.singleUnitLabel}`
+                            : ''}
+                        </td>
+                        {stockShowRates && <td className="px-3 py-2 border-r border-slate-200" />}
+                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatCurrency(stockSummaryModel.totals.totalClosingValue)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                  )}
+                </div>
+
+                {/* Bottom Tally Prime Key Hint Strip */}
+                <div className="bg-[#f8fafc] border-t border-slate-300 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-600 font-mono no-print">
+                  <span>↑↓ Select · Enter Open · Alt+F1 {stockSummaryViewMode === 'BILL' ? 'By Item' : 'Detailed'} · F5 Item-wise · F6 Bill-wise · F7 In/Out · F8 Opening · F12 Configure · Esc Back</span>
+                  <span className="font-semibold text-[#0c2038]">
+                    Valuation: Cost / Purchase Price
+                  </span>
+                </div>
+              </div>
+
+              {/* Slim Right Tally Prime Function Key Button Bar */}
+              <aside className="lg:w-[156px] shrink-0 bg-[#e9edf2] border-t lg:border-t-0 lg:border-l border-slate-300 p-2 flex lg:flex-col flex-wrap gap-1.5 no-print">
+                <div className="hidden lg:block text-[9px] font-extrabold uppercase tracking-wider text-slate-500 px-1 pb-0.5">
+                  Stock Keys
+                </div>
+                <button
+                  type="button"
+                  onClick={() => applyDatePreset('FULL_FY')}
+                  className="flex items-center justify-between px-2 py-1.5 bg-white hover:bg-[#fef9c3] border border-slate-300 text-[11px] font-semibold text-[#0c2038] cursor-pointer text-left"
+                  title="Full Financial Year"
+                >
+                  <span className="font-mono text-[10px] font-bold text-[#0f766e]">F2</span>
+                  <span>Full FY</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockSummaryViewMode((prev) => (prev === 'GROUP' ? 'ITEM' : 'GROUP'));
+                    setSelectedIndex(0);
+                  }}
+                  className={`flex items-center justify-between px-2 py-1.5 border text-[11px] font-semibold cursor-pointer text-left ${
+                    stockSummaryViewMode === 'ITEM'
+                      ? 'bg-[#0f766e] text-white border-[#0f766e]'
+                      : 'bg-white hover:bg-[#fef9c3] text-[#0c2038] border-slate-300'
+                  }`}
+                >
+                  <span className={`font-mono text-[10px] font-bold ${stockSummaryViewMode === 'ITEM' ? 'text-white' : 'text-[#0f766e]'}`}>F5</span>
+                  <span>{stockSummaryViewMode === 'ITEM' ? 'Group-wise' : 'Item-wise'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockSummaryViewMode((prev) => (prev === 'BILL' ? 'GROUP' : 'BILL'));
+                    setSelectedIndex(0);
+                  }}
+                  className={`flex items-center justify-between px-2 py-1.5 border text-[11px] font-semibold cursor-pointer text-left ${
+                    stockSummaryViewMode === 'BILL'
+                      ? 'bg-[#0f766e] text-white border-[#0f766e]'
+                      : 'bg-white hover:bg-[#fef9c3] text-[#0c2038] border-slate-300'
+                  }`}
+                >
+                  <span className={`font-mono text-[10px] font-bold ${stockSummaryViewMode === 'BILL' ? 'text-white' : 'text-[#0f766e]'}`}>F6</span>
+                  <span>{stockSummaryViewMode === 'BILL' ? 'Group-wise' : 'Bill-wise'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockSummaryDetailed((prev) => !prev);
+                    setSelectedIndex(0);
+                  }}
+                  className={`flex items-center justify-between px-2 py-1.5 border text-[11px] font-semibold cursor-pointer text-left ${
+                    stockSummaryDetailed
+                      ? 'bg-[#0c2038] text-white border-[#0c2038]'
+                      : 'bg-white hover:bg-[#fef9c3] text-[#0c2038] border-slate-300'
+                  }`}
+                >
+                  <span className={`font-mono text-[10px] font-bold ${stockSummaryDetailed ? 'text-amber-300' : 'text-[#0f766e]'}`}>^F1</span>
+                  <span>{stockSummaryViewMode === 'BILL' ? (stockSummaryDetailed ? 'Flat Bills' : 'By Item') : (stockSummaryDetailed ? 'Condensed' : 'Detailed')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockShowInOut((prev) => !prev)}
+                  className={`flex items-center justify-between px-2 py-1.5 border text-[11px] font-semibold cursor-pointer text-left ${
+                    stockShowInOut
+                      ? 'bg-[#0c2038] text-white border-[#0c2038]'
+                      : 'bg-white hover:bg-[#fef9c3] text-[#0c2038] border-slate-300'
+                  }`}
+                >
+                  <span className={`font-mono text-[10px] font-bold ${stockShowInOut ? 'text-amber-300' : 'text-[#0f766e]'}`}>F7</span>
+                  <span>In / Out</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStockShowOpening((prev) => !prev)}
+                  className={`flex items-center justify-between px-2 py-1.5 border text-[11px] font-semibold cursor-pointer text-left ${
+                    stockShowOpening
+                      ? 'bg-[#0c2038] text-white border-[#0c2038]'
+                      : 'bg-white hover:bg-[#fef9c3] text-[#0c2038] border-slate-300'
+                  }`}
+                >
+                  <span className={`font-mono text-[10px] font-bold ${stockShowOpening ? 'text-amber-300' : 'text-[#0f766e]'}`}>F8</span>
+                  <span>Opening</span>
+                </button>
+
+                <div className="hidden lg:block border-t border-slate-300 my-1" />
+                <div className="hidden lg:block text-[9px] font-extrabold uppercase tracking-wider text-slate-500 px-1 pb-0.5">
+                  Views
+                </div>
+                {activeCompany?.enableGodowns !== false && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReportType('GODOWN_SUMMARY');
+                      setSelectedIndex(0);
+                    }}
+                    className="flex items-center justify-between px-2 py-1.5 bg-white hover:bg-[#fef9c3] border border-slate-300 text-[11px] font-semibold text-[#0c2038] cursor-pointer text-left"
+                  >
+                    <span className="font-mono text-[10px] font-bold text-[#0f766e]">G</span>
+                    <span>Godowns</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportType('STOCK_MOVEMENT');
+                    setSelectedIndex(0);
+                  }}
+                  className="flex items-center justify-between px-2 py-1.5 bg-white hover:bg-[#fef9c3] border border-slate-300 text-[11px] font-semibold text-[#0c2038] cursor-pointer text-left"
+                >
+                  <span className="font-mono text-[10px] font-bold text-[#0f766e]">M</span>
+                  <span>Movement</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/inventory')}
+                  className="flex items-center justify-between px-2 py-1.5 bg-white hover:bg-[#fef9c3] border border-slate-300 text-[11px] font-semibold text-[#0c2038] cursor-pointer text-left"
+                >
+                  <span className="font-mono text-[10px] font-bold text-[#0f766e]">+</span>
+                  <span>Items</span>
+                </button>
+
+                <div className="lg:mt-auto flex lg:flex-col gap-1.5 pt-1 lg:border-t lg:border-slate-300">
+                  <button
+                    type="button"
+                    onClick={() => setStockShowConfig((prev) => !prev)}
+                    className={`flex items-center justify-between px-2 py-1.5 border text-[11px] font-semibold cursor-pointer text-left ${
+                      stockShowConfig
+                        ? 'bg-[#0c2038] text-white border-[#0c2038]'
+                        : 'bg-white hover:bg-[#fef9c3] text-[#0c2038] border-slate-300'
+                    }`}
+                  >
+                    <span className={`font-mono text-[10px] font-bold ${stockShowConfig ? 'text-amber-300' : 'text-[#0f766e]'}`}>F12</span>
+                    <span>Configure</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (stockShowConfig) {
+                        setStockShowConfig(false);
+                      } else if (selectedStockGroup !== 'ALL') {
+                        setSelectedStockGroup('ALL');
+                        setSelectedIndex(0);
+                      } else {
+                        navigate('/');
+                      }
+                    }}
+                    className="flex items-center justify-between px-2 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer text-left"
+                  >
+                    <span className="font-mono text-[10px] font-bold text-slate-500">Esc</span>
+                    <span>{selectedStockGroup !== 'ALL' ? 'Groups' : 'Back'}</span>
+                  </button>
+                </div>
+              </aside>
+            </div>
           ) : (
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden font-mono text-xs shadow-xs pb-8">
               <table className="w-full text-left">
-            {reportType === 'STOCK' ? (
-              selectedStockGroup === 'ALL' && !stockSearchTerm.trim() ? (
-                <>
-                  <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
-                    <tr>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Stock Group (Click to Open Items)</th>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0 text-center">Items</th>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('opening')}</th>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('inwards')}</th>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('outwards')}</th>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('closing')}</th>
-                      <th className="px-4 py-2.5 text-right">{t('value')}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200/80">
-                    {(() => {
-                      if (displayStockGroupNames.length === 0) {
-                        return (
-                          <tr>
-                            <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
-                              {t('no_products_found')}
-                            </td>
-                          </tr>
-                        );
-                      }
-
-                      return displayStockGroupNames.map((groupName, gIdx) => {
-                        const groupProducts = products.filter(p => resolveProductStockGroup(p) === groupName);
-                        const groupStats = groupProducts.reduce((acc, p) => {
-                          const { inwards, outwards } = getStockStats(p.id!);
-                          const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
-                          acc.opening += (p.openingStock || 0);
-                          acc.inwards += inwards;
-                          acc.outwards += outwards;
-                          acc.closing += closingQty;
-                          acc.value += (closingQty * p.purchasePrice);
-                          if (p.unit) acc.units.add(p.unit);
-                          return acc;
-                        }, { opening: 0, inwards: 0, outwards: 0, closing: 0, value: 0, units: new Set<string>() });
-
-                        const groupUnitLabel = groupStats.units.size === 1 ? Array.from(groupStats.units)[0] : '';
-
-                        return (
-                          <tr
-                            key={groupName}
-                            onClick={() => {
-                              setSelectedStockGroup(groupName);
-                              setSelectedIndex(0);
-                            }}
-                            className={`hover:bg-blue-50/90 transition-colors cursor-pointer select-none ${
-                              selectedIndex === gIdx ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'
-                            }`}
-                            title={`Click to view items inside ${groupName}`}
-                          >
-                            <td className="px-4 py-3 font-bold text-[#0f2942]">
-                              <div className="flex items-center gap-2.5">
-                                <ChevronRight size={15} className="text-blue-700 shrink-0" />
-                                <Layers size={15} className="text-[#0f2942] shrink-0" />
-                                <span className="text-xs font-extrabold uppercase tracking-wide">{groupName}</span>
-                              </div>
-                            </td>
-                            <td className="px-4 py-3 text-center">
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-blue-50 text-[#0f2942] border border-blue-200 text-[11px] font-bold tabular-nums">
-                                {groupProducts.length} {groupProducts.length === 1 ? 'item' : 'items'}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 text-slate-600 font-semibold tabular-nums">
-                              {groupStats.opening}{groupUnitLabel ? ` ${groupUnitLabel}` : ''}
-                            </td>
-                            <td className="px-4 py-3 text-emerald-700 font-semibold tabular-nums">
-                              +{groupStats.inwards}{groupUnitLabel ? ` ${groupUnitLabel}` : ''}
-                            </td>
-                            <td className="px-4 py-3 text-rose-700 font-semibold tabular-nums">
-                              -{groupStats.outwards}{groupUnitLabel ? ` ${groupUnitLabel}` : ''}
-                            </td>
-                            <td className="px-4 py-3 text-[#0f2942] font-extrabold tabular-nums">
-                              {groupStats.closing}{groupUnitLabel ? ` ${groupUnitLabel}` : ''}
-                            </td>
-                            <td className="px-4 py-3 font-extrabold text-[#0f2942] text-right tabular-nums">
-                              {formatCurrency(groupStats.value)}
-                            </td>
-                          </tr>
-                        );
-                      });
-                    })()}
-                  </tbody>
-                  {products.length > 0 && (
-                    <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300 border-b border-slate-200">
-                      <tr>
-                        <td colSpan={6} className="px-4 py-2.5 text-[#0f2942]">{t('total_value')}</td>
-                        <td className="px-4 py-2.5 text-right text-[#0f2942] tabular-nums">
-                          {formatCurrency(products.reduce((sum, p) => {
-                            const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
-                            return sum + (closingQty * p.purchasePrice);
-                          }, 0))}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  )}
-                </>
-              ) : (
-                <>
-                  <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
-                    <tr className="bg-[#163d66] border-b border-slate-700">
-                      <th colSpan={7} className="px-4 py-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <button
-                              type="button"
-                              onClick={() => { setSelectedStockGroup('ALL'); setSelectedIndex(0); }}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/15 hover:bg-white/25 text-white border border-white/20 text-[11px] font-bold normal-case cursor-pointer transition-colors"
-                            >
-                              <ArrowLeft size={13} />
-                              <span>All Stock Groups</span>
-                            </button>
-                            <span className="text-amber-300 text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5">
-                              <Layers size={14} />
-                              <span>
-                                {selectedStockGroup === 'ALL' && stockSearchTerm.trim()
-                                  ? `Search: "${stockSearchTerm.trim()}"`
-                                  : `Stock Group: ${selectedStockGroup}`}
-                              </span>
-                            </span>
-                            <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold normal-case">
-                              {filteredStockProducts.length} {filteredStockProducts.length === 1 ? 'item' : 'items'}
-                            </span>
-                          </div>
-                          <span className="text-[10px] text-sky-200 font-normal normal-case">Click item for voucher details · Esc to go back</span>
-                        </div>
-                      </th>
-                    </tr>
-                    <tr>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('product_name')}</th>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">Stock Group</th>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('opening')}</th>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('inwards')}</th>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('outwards')}</th>
-                      <th className="px-4 py-2.5 border-r border-slate-700 last:border-r-0">{t('closing')}</th>
-                      <th className="px-4 py-2.5 text-right">{t('value')}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200/80">
-                    {filteredStockProducts.map((p, curIdx) => {
-                      const { inwards, outwards } = getStockStats(p.id!);
-                      const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
-                      return (
-                        <tr
-                          key={p.id}
-                          className={`hover:bg-blue-50/70 transition-colors cursor-pointer ${
-                            selectedIndex === curIdx ? 'bg-blue-50 text-[#0f2942] font-semibold' : 'even:bg-slate-50/70'
-                          }`}
-                          onClick={() => { setSelectedIndex(curIdx); setSelectedSummaryProduct(p); }}
-                        >
-                          <td className="px-4 py-2.5">
-                            <div className="flex items-center space-x-2">
-                              <Package size={14} className="text-[#0f2942]" />
-                              <div>
-                                <span className="text-xs font-bold text-[#0f2942] block">{p.name}</span>
-                                <span className="text-[10px] text-slate-500 font-mono">
-                                  {p.hsnCode || '-'}
-                                  {p.sku?.trim() ? ` · SKU: ${p.sku}` : ''}
-                                  {` · ${p.barcode?.trim() ? p.barcode : `${getProductBarcode(p)} (Auto)`}`}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 text-[#0f2942] border border-blue-200/80 text-[10px] font-bold">
-                              {resolveProductStockGroup(p)}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5 text-slate-600 tabular-nums">
-                            {p.openingStock || 0} {p.unit}
-                          </td>
-                          <td className="px-4 py-2.5 text-emerald-700 font-medium tabular-nums">
-                            +{inwards} {p.unit}
-                          </td>
-                          <td className="px-4 py-2.5 text-rose-700 font-medium tabular-nums">
-                            -{outwards} {p.unit}
-                          </td>
-                          <td className="px-4 py-2.5 text-slate-900 font-bold tabular-nums">
-                            {closingQty} {p.unit}
-                          </td>
-                          <td className="px-4 py-2.5 font-bold text-slate-900 text-right tabular-nums">
-                            {formatCurrency(closingQty * p.purchasePrice)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {filteredStockProducts.length === 0 && (
-                      <tr>
-                        <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
-                          {stockSearchTerm.trim()
-                            ? `No stock items matched "${stockSearchTerm.trim()}" (try Name, SKU, Barcode, or HSN)`
-                            : `No stock items found in Stock Group "${selectedStockGroup}"`}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                  {filteredStockProducts.length > 0 && (
-                    <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300 border-b border-slate-200">
-                      <tr>
-                        <td colSpan={6} className="px-4 py-2.5 text-[#0f2942]">
-                          Total Value ({selectedStockGroup === 'ALL' && stockSearchTerm.trim() ? 'Matching Items' : selectedStockGroup})
-                        </td>
-                        <td className="px-4 py-2.5 text-right text-[#0f2942] tabular-nums">
-                          {formatCurrency(filteredStockProducts.reduce((sum, p) => {
-                            const closingQty = (p.id && calculatedProductStocks[p.id] !== undefined) ? calculatedProductStocks[p.id] : (p.stockQuantity || 0);
-                            return sum + (closingQty * p.purchasePrice);
-                          }, 0))}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  )}
-                </>
-              )
-            ) : reportType === 'GODOWN_SUMMARY' ? (
+            {reportType === 'GODOWN_SUMMARY' ? (
               <>
                 <thead className="bg-[#0f2942] text-amber-300 font-bold text-[11px] uppercase border-b border-slate-700">
                   <tr>
@@ -6105,7 +8902,7 @@ export default function Reports() {
                     return (
                       <>
                         {posVouchers.map((v) => {
-                          const taxAmount = (v.cgst || 0) + (v.sgst || 0) + (v.igst || 0);
+                          const taxAmount = (v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0);
                           const total = v.totalAmount || 0;
                           const subTotal = v.amount || 0;
 
@@ -6216,7 +9013,7 @@ export default function Reports() {
                             {ledgers.find(l => l.id === v.ledgerId)?.name || t('unknown')}
                           </td>
                           <td className="px-4 py-2 text-slate-900">{isCancelled ? '-' : formatCurrency(v.amount)}</td>
-                          <td className="px-4 py-2 text-slate-500">{isCancelled ? '-' : formatCurrency(v.cgst + v.sgst + v.igst)}</td>
+                          <td className="px-4 py-2 text-slate-500">{isCancelled ? '-' : formatCurrency((v.cgst || 0) + (v.sgst || 0) + (v.utgst || 0) + (v.igst || 0))}</td>
                           <td className="px-4 py-2 font-bold text-[#0f2942]">{isCancelled ? formatCurrency(0) : formatCurrency(v.totalAmount)}</td>
                           <td className="px-4 py-2 text-center no-print">
                             <div className="flex items-center justify-center gap-1.5">

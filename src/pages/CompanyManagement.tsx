@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { doc, setDoc } from 'firebase/firestore';
@@ -7,13 +8,15 @@ import { Company } from '../types';
 import { 
   Plus, Edit2, Trash2, Download, Upload, AlertCircle, 
   Building2, Phone, Mail, MapPin, Globe, Calendar, Image as ImageIcon, 
-  CheckCircle2, FolderSync, ArrowLeftRight, Check, HeartCrack, Lock, Receipt
+  CheckCircle2, FolderSync, ArrowLeftRight, Check, HeartCrack, Lock, Receipt,
+  Menu, LayoutGrid
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { COUNTRIES, INDIAN_STATES, getCountryCurrency, getCountryStates, getCountryDefaultState, getCountryTaxInfo } from '../constants';
 import { useCompany } from '../contexts/CompanyContext';
 
 export default function CompanyManagement() {
+  const navigate = useNavigate();
   const { t } = useTranslation();
   const { companies, activeCompany, setActiveCompany, refreshCompanies } = useCompany();
   const [loading, setLoading] = useState(false);
@@ -709,13 +712,45 @@ export default function CompanyManagement() {
         </div>
       )}
 
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white rounded-xl p-5 shadow-md flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-extrabold text-white tracking-tight flex items-center gap-2.5">
-            <Building2 className="text-amber-300" size={22} />
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center border border-slate-300 dark:border-slate-600 rounded-[3px] p-[2px] bg-white dark:bg-slate-800 shrink-0">
+          <button
+            type="button"
+            onClick={() => navigate('/gateway')}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
+            <Menu size={12} className="text-slate-500 dark:text-slate-400" />
+            <span>Smart Desk</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard')}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
+            <LayoutGrid size={12} className="text-slate-500 dark:text-slate-400" />
+            <span>Dashboard</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/company')}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#0c2038] text-white text-[11.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Building2 size={12} />
+            <span>Company</span>
+          </button>
+        </div>
+        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+          {companies.length} {companies.length === 1 ? 'company' : 'companies'}
+        </div>
+      </div>
+
+      <div className="bg-[#0c2038] text-white rounded-[3px] border border-slate-800 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5">
+          <h1 className="px-2 py-0.5 bg-[#0f766e] text-white rounded-[3px] text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
+            <Building2 size={13} />
             <span>Company Hub</span>
           </h1>
-          <p className="text-xs text-sky-200 mt-0.5">
+          <p className="text-[11px] text-slate-300 hidden md:block">
             Select, Create, Alter, Backup &amp; Restore companies. Use Settings &amp; Features for active modules.
           </p>
         </div>
@@ -723,160 +758,111 @@ export default function CompanyManagement() {
           <button
             type="button"
             onClick={handleAddNew}
-            className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-4 py-2 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm shrink-0 cursor-pointer"
+            className="bg-[#0f766e] hover:bg-[#0d625c] text-white px-3 py-1.5 rounded-[3px] text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
-            <Plus size={15} />
+            <Plus size={14} />
             <span>Create New Company</span>
           </button>
         )}
       </div>
 
       {!showForm ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {companies.map((c) => {
-              const isActive = activeCompany?.id === c.id;
-              return (
-                <div 
-                  key={c.id} 
-                  className={`rounded-xl border transition-all flex flex-col justify-between overflow-hidden bg-white ${
-                    isActive 
-                      ? 'border-[#0f2942] ring-2 ring-blue-500/20 shadow-md' 
-                      : 'border-slate-200 hover:border-blue-400 shadow-sm'
-                  }`}
-                >
-                  <div className={`px-4 py-2 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider ${
-                    isActive
-                      ? 'bg-gradient-to-r from-[#0f2942] to-[#163d66] text-amber-300'
-                      : 'bg-slate-100 text-[#0f2942] border-b border-slate-200'
-                  }`}>
-                    <span className="truncate">{isActive ? 'Active Company' : 'Registered Company'}</span>
-                    {isActive && (
-                      <span className="px-2 py-0.5 bg-emerald-500 text-slate-950 text-[10px] font-extrabold rounded flex items-center gap-1 shrink-0">
-                        <Check size={10} /> Active
+        <div className="space-y-3">
+          {/* Tally Prime Style Company Table / List */}
+          <div className="border border-slate-300 rounded-[3px] bg-white overflow-hidden shadow-sm">
+            <div className="bg-[#0c2038] text-white px-4 py-2 flex items-center justify-between text-xs font-bold uppercase tracking-wider">
+              <span>List of Registered Companies (Company Hub)</span>
+              <span className="font-mono text-amber-300">{companies.length} Loaded</span>
+            </div>
+
+            <div className="divide-y divide-slate-200 font-mono text-xs">
+              {companies.map((c, idx) => {
+                const isActive = activeCompany?.id === c.id;
+                return (
+                  <div
+                    key={c.id || idx}
+                    className={`flex flex-col md:flex-row items-start md:items-center justify-between p-3 transition-colors ${
+                      isActive ? 'bg-[#fef9c3]/60 border-l-4 border-l-[#0f766e]' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0 mb-2 md:mb-0">
+                      <span className="w-6 h-6 rounded-[2px] bg-slate-100 border border-slate-300 flex items-center justify-center font-bold text-[#0c2038] text-[11px] shrink-0">
+                        {idx + 1}
                       </span>
-                    )}
-                  </div>
-
-                  <div className="p-4 space-y-3 flex-1">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center space-x-3">
-                        <div className="w-12 h-12 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
-                          {c.logoUrl ? (
-                            <img src={c.logoUrl} alt={c.name} className="w-full h-full object-contain" referrerPolicy="no-referrer" />
-                          ) : (
-                            <Building2 size={24} className="text-[#0f2942]" />
-                          )}
-                        </div>
-                        <div>
-                          <h3 className="font-bold text-[#0f2942] text-sm line-clamp-1">{c.name}</h3>
-                          <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5 flex-wrap">
-                            <span>{c.state}, {c.country}</span>
-                            <span className="bg-blue-50 text-[#0f2942] border border-blue-200 text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold tabular-nums">
-                              {c.taxType || getCountryTaxInfo(c.country).taxType} ({c.defaultTaxRate !== undefined ? c.defaultTaxRate : getCountryTaxInfo(c.country).defaultTaxRate}%)
+                      <div className="w-9 h-9 rounded-[2px] bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                        {c.logoUrl ? (
+                          <img src={c.logoUrl} alt={c.name} className="w-full h-full object-contain" referrerPolicy="no-referrer" />
+                        ) : (
+                          <Building2 size={18} className="text-[#0c2038]" />
+                        )}
+                      </div>
+                      <div className="min-w-0 font-sans">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-bold text-[#0c2038] text-sm truncate">{c.name}</h3>
+                          {isActive && (
+                            <span className="px-1.5 py-0.5 bg-[#0f766e] text-white text-[10px] font-bold rounded-[2px] uppercase shrink-0">
+                              Active
                             </span>
-                          </div>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono flex items-center gap-3 mt-0.5 flex-wrap">
+                          <span>{c.state}, {c.country}</span>
+                          <span>FY: {c.financialYear}</span>
+                          <span>{c.taxLabel || 'GSTIN'}: {c.gstNumber || 'Not Set'}</span>
                         </div>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 text-[11px] bg-slate-50/90 p-2.5 rounded-lg border border-slate-200/80">
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">FY Period</span>
-                        <span className="font-bold text-slate-800 tabular-nums">{c.financialYear}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Currency</span>
-                        <span className="font-bold text-[#0f2942] flex items-center gap-1">
-                          <span className="bg-blue-100 text-[#0f2942] px-1 rounded text-[10px]">{c.currencySymbol || getCountryCurrency(c.country).symbol}</span>
-                          <span className="text-[10px] text-slate-600">{c.currencyCode || getCountryCurrency(c.country).code}</span>
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px] truncate" title={c.taxLabel || getCountryTaxInfo(c.country).taxLabel}>
-                          {c.taxLabel || getCountryTaxInfo(c.country).taxLabel}
-                        </span>
-                        <span className="font-bold text-slate-800 truncate block font-mono" title={c.gstNumber}>
-                          {c.gstNumber ? c.gstNumber : (
-                            <span className="text-slate-400 font-sans font-normal">Not Set</span>
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="bg-slate-50 px-3.5 py-2.5 border-t border-slate-200/80 flex items-center justify-between text-[11px]">
-                    <div className="flex items-center space-x-1">
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0 font-sans">
+                      {!isActive && (
+                        <button
+                          type="button"
+                          onClick={() => handleCompanySelect(c)}
+                          className="px-3 py-1 bg-[#0c2038] hover:bg-[#163d66] text-amber-300 font-bold text-[11px] uppercase rounded-[2px] cursor-pointer transition-colors"
+                        >
+                          Select
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleEdit(c)}
-                        className="p-1.5 text-slate-600 hover:text-[#0f2942] hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
-                        title="Edit / Alter company"
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] uppercase rounded-[2px] border border-slate-300 cursor-pointer transition-colors flex items-center gap-1"
                       >
-                        <Edit2 size={14} />
+                        <Edit2 size={11} /> Alter
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeletingCompany(c)}
-                        className="p-1.5 text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors cursor-pointer"
-                        title="Delete company"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handleBackup(c.id!, c.name)}
-                        className="text-[11px] text-slate-700 hover:text-[#0f2942] font-bold flex items-center gap-1 border border-slate-200 rounded-md px-2.5 py-1 bg-white hover:bg-blue-50 cursor-pointer"
-                        title="Download Backup"
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] uppercase rounded-[2px] border border-slate-300 cursor-pointer transition-colors flex items-center gap-1"
                       >
                         <Download size={11} /> Backup
                       </button>
                       <button
                         type="button"
                         onClick={() => triggerRestore(c.id!)}
-                        className="text-[11px] text-amber-800 hover:text-amber-900 font-bold flex items-center gap-1 border border-amber-200 rounded-md px-2.5 py-1 bg-amber-50 hover:bg-amber-100 cursor-pointer"
-                        title="Restore Backup to this company"
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] uppercase rounded-[2px] border border-slate-300 cursor-pointer transition-colors flex items-center gap-1"
                       >
                         <Upload size={11} /> Restore
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeletingCompany(c)}
+                        className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] uppercase rounded-[2px] border border-rose-200 cursor-pointer transition-colors"
+                        title="Delete Company"
+                      >
+                        <Trash2 size={12} />
+                      </button>
                     </div>
                   </div>
+                );
+              })}
 
-                  {/* Quick Select button if not active */}
-                  {!isActive && (
-                    <button
-                      type="button"
-                      onClick={() => handleCompanySelect(c)}
-                      className="w-full text-center bg-[#0f2942] hover:bg-[#163d66] text-amber-300 font-bold text-xs py-2.5 border-t border-slate-800 transition-colors cursor-pointer"
-                    >
-                      Select Company
-                    </button>
-                  )}
+              {companies.length === 0 && (
+                <div className="p-12 text-center text-slate-500 font-sans text-xs">
+                  No registered companies found. Click &quot;Create New Company&quot; above to add one.
                 </div>
-              );
-            })}
-
-            {companies.length === 0 && (
-              <div className="col-span-full border border-slate-200 rounded-xl p-12 text-center bg-white shadow-sm space-y-4">
-                <div className="w-12 h-12 bg-slate-100 rounded-xl flex items-center justify-center mx-auto">
-                  <Building2 size={24} className="text-[#0f2942]" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-[#0f2942]">No companies registered</h3>
-                  <p className="text-xs text-slate-500 font-sans mt-1">Please create a company to record ledgers, inventory, and vouchers.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAddNew}
-                  className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-5 py-2 rounded-lg text-xs font-extrabold transition-colors cursor-pointer"
-                >
-                  Create Company
-                </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       ) : (

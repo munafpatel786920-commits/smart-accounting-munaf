@@ -7,9 +7,7 @@ import {
   ChevronRight,
   Compass,
   Building2,
-  Plus,
   Search,
-  PanelLeft,
   BookOpen,
   Package,
   FileText,
@@ -48,7 +46,7 @@ const TOUR_STEPS: TourStep[] = [
   {
     id: 'welcome',
     icon: Compass,
-    route: '/dashboard',
+    route: '/gateway',
     mode: 'center',
     copy: {
       en: {
@@ -103,7 +101,7 @@ const TOUR_STEPS: TourStep[] = [
         tips: [
           'You can manage multiple companies under one login',
           'Enable or disable GST, Godowns, Batches, Cost Centres, Payroll & Budgets per company',
-          'Tip: You can also tell the AI Assistant "naya company create karo"'
+          'Tip: You can also tell the AI Assistant "create a new company"'
         ]
       },
       hi: {
@@ -131,44 +129,44 @@ const TOUR_STEPS: TourStep[] = [
     }
   },
   {
-    id: 'quick-entry',
-    icon: Plus,
-    target: '[data-tour="quick-entry"]',
+    id: 'smart-desk',
+    icon: List,
+    target: '[data-tour="smart-desk-grid"]',
+    route: '/gateway',
     mode: 'spotlight',
-    action: 'open-quick-entry',
     copy: {
       en: {
-        category: 'Step 2 · Fast Start',
-        title: '1-Click Quick Entry',
+        category: 'Step 2 · Smart Desk',
+        title: 'Classic 3-Column Smart Desk Gateway',
         description:
-          'Need to make a quick invoice or payment? Click Quick Entry from any screen to jump straight into a new Sale Bill, Purchase Bill, Receipt, Payment, Customer/Party ledger, or Stock Item.',
+          'Smart Desk organizes everything cleanly in full screen: Masters & Accounts (01), Transactions & Vouchers (02), Banking, Company & Utilities (03), and Statutory Reports (04) with live KPIs at the bottom.',
         tips: [
-          'Works from every page in the app',
-          'No need to hunt through menus for daily billing'
-        ],
-        actionLabel: 'Open Quick Entry'
+          'Use Arrow keys (↑ ↓ ← →) + Enter or press any underlined hotkey letter to jump directly',
+          'Press / inside Smart Desk for instant command search across vouchers, ledgers, and reports',
+          'Switch seamlessly between Smart Desk, Dashboard, and Company using the top-left bar'
+        ]
       },
       hi: {
-        category: 'चरण 2 · तेज़ शुरुआत',
-        title: '1-क्लिक Quick Entry',
+        category: 'चरण 2 · Smart Desk',
+        title: 'क्लासिक 3-कॉलम Smart Desk मेनू',
         description:
-          'तुरंत बिल या पेमेंट की एंट्री करनी हो? किसी भी पेज से Quick Entry बटन दबाकर सीधे नया Sale Bill, Purchase Bill, Receipt, Payment, Party लेजर या Stock Item खोलें।',
+          'Smart Desk में सब कुछ फुल स्क्रीन में एक साथ दिखता है: Masters (01), Transactions & Vouchers (02), Banking & Settings (03), और Reports (04) — नीचे लाइव समरी के साथ।',
         tips: [
-          'ऐप के हर पेज से यह बटन उपलब्ध है',
-          'रोज़ाना बिलिंग के लिए मेनू ढूँढने की ज़रूरत नहीं'
-        ],
-        actionLabel: 'Quick Entry खोलें'
+          'Arrow keys (↑ ↓ ← →) + Enter या किसी भी अंडरलाइन अक्षर को दबाकर सीधे खोलें',
+          'किसी भी वाउचर, लेजर या रिपोर्ट को खोजने के लिए / दबाएं',
+          'ऊपर-बाएँ दिए बार से Smart Desk, Dashboard और Company के बीच तुरंत स्विच करें'
+        ]
       },
       gu: {
-        category: 'પગલું 2 · ઝડપી શરૂઆત',
-        title: '1-ક્લિક Quick Entry',
+        category: 'પગલું 2 · Smart Desk',
+        title: 'ક્લાસિક 3-કોલમ Smart Desk મેનૂ',
         description:
-          'તરત જ બિલ કે પેમેન્ટ એન્ટ્રી કરવી છે? કોઈપણ પેજ પરથી Quick Entry બટન દબાવી સીધું નવું Sale Bill, Purchase Bill, Receipt, Payment, પાર્ટી અથવા સ્ટોક આઇટમ ખોલો.',
+          'Smart Desk માં બધું જ ફુલ સ્ક્રીનમાં ઉપલબ્ધ છે: Masters (01), Transactions & Vouchers (02), Banking & Settings (03), અને Reports (04) નીચે લાઇવ સારાંશ સાથે.',
         tips: [
-          'એપના દરેક પેજ પરથી ઉપલબ્ધ',
-          'રોજિંદા બિલિંગ માટે મેનૂ શોધવાની જરૂર નથી'
-        ],
-        actionLabel: 'Quick Entry ખોલો'
+          'Arrow keys (↑ ↓ ← →) + Enter અથવા અંડરલાઇન અક્ષર દબાવી સીધું ખોલો',
+          'કોઈપણ વાઉચર, લેજર કે રિપોર્ટ શોધવા માટે / દબાવો',
+          'ઉપર-ડાબી બાજુથી Smart Desk, Dashboard અને Company વચ્ચે સરળતાથી સ્વિચ કરો'
+        ]
       }
     }
   },
@@ -183,7 +181,7 @@ const TOUR_STEPS: TourStep[] = [
         category: 'Step 3 · Navigation',
         title: 'Universal Search (Go To)',
         description:
-          'Press Ctrl+K (or Alt+G) anytime to search pages, parties, stock items, and reports in one box—just like Tally Go To.',
+          'Press Ctrl+K (or Alt+Q / Alt+G) anytime to search pages, parties, stock items, and reports in one box—just like Tally Go To.',
         tips: [
           'Instant keyboard navigation for fast accountants',
           'Type "PL", "GST", a customer name, or a stock item name'
@@ -194,7 +192,7 @@ const TOUR_STEPS: TourStep[] = [
         category: 'चरण 3 · नेविगेशन',
         title: 'यूनिवर्सल सर्च (Go To)',
         description:
-          'कभी भी Ctrl+K (या Alt+G) दबाकर किसी भी पेज, पार्टी, स्टॉक आइटम या रिपोर्ट को एक ही सर्च बॉक्स से तुरंत खोलें।',
+          'कभी भी Ctrl+K (या Alt+Q / Alt+G) दबाकर किसी भी पेज, पार्टी, स्टॉक आइटम या रिपोर्ट को एक ही सर्च बॉक्स से तुरंत खोलें।',
         tips: [
           'कीबोर्ड से तेज़ काम करने के लिए सबसे आसान तरीका',
           'जैसे "PL", "GST", किसी ग्राहक का नाम या आइटम टाइप करें'
@@ -205,7 +203,7 @@ const TOUR_STEPS: TourStep[] = [
         category: 'પગલું 3 · નેવિગેશન',
         title: 'યુનિવર્સલ સર્ચ (Go To)',
         description:
-          'ગમે ત્યારે Ctrl+K (અથવા Alt+G) દબાવીને કોઈપણ પેજ, પાર્ટી, સ્ટોક આઇટમ કે રિપોર્ટ તરત જ શોધીને ખોલો.',
+          'ગમે ત્યારે Ctrl+K (અથવા Alt+Q / Alt+G) દબાવીને કોઈપણ પેજ, પાર્ટી, સ્ટોક આઇટમ કે રિપોર્ટ તરત જ શોધીને ખોલો.',
         tips: [
           'કીબોર્ડથી ઝડપી કામ કરવા માટે શ્રેષ્ઠ રીત',
           '"PL", "GST", ગ્રાહકનું નામ અથવા આઇટમનું નામ ટાઇપ કરો'
@@ -215,40 +213,44 @@ const TOUR_STEPS: TourStep[] = [
     }
   },
   {
-    id: 'sidebar',
-    icon: PanelLeft,
-    target: '[data-tour="sidebar-nav"]',
-    mode: 'spotlight',
+    id: 'keyboard-power',
+    icon: Keyboard,
+    route: '/gateway',
+    mode: 'center',
+    action: 'open-shortcuts',
     copy: {
       en: {
-        category: 'Step 4 · Menu',
-        title: 'Structured Sidebar Menu',
+        category: 'Step 4 · Function Keys',
+        title: 'Direct Keyboard Shortcuts Anywhere',
         description:
-          'All modules are organized into 5 clean sections: Overview, Transactions, Masters & Stock, Reports & Finance, and System. Collapse the sidebar anytime for wider invoice and report tables.',
+          'Every accounting action works directly from the keyboard without extra toolbars cluttering your screen: F2 Date, F4–F10 Vouchers, Ctrl+B Bank Reconciliation, F11/F12 Settings, Alt+K Calculator, and Esc Back.',
         tips: [
-          'Click the Collapse icon to gain extra horizontal screen space',
-          'Use Esc anytime to go back to the previous screen'
-        ]
+          'Press F8 for Sales, F9 for Purchase, F5 Payment, F6 Receipt, F7 Journal',
+          'Press Esc from any screen to jump back cleanly to Smart Desk'
+        ],
+        actionLabel: 'View All Shortcuts'
       },
       hi: {
-        category: 'चरण 4 · मेनू',
-        title: 'साइडबार नेविगेशन मेनू',
+        category: 'चरण 4 · शॉर्टकट कीज़',
+        title: 'हर स्क्रीन पर डायरेक्ट कीबोर्ड शॉर्टकट',
         description:
-          'ऐप के सभी फीचर 5 हिस्सों में बंटे हैं: Overview, Transactions, Masters & Stock, Reports & Finance, और System। बड़े टेबल या इनवॉइस के लिए साइडबार छोटा (Collapse) भी कर सकते हैं।',
+          'बिना किसी अतिरिक्त साइडबार के हर काम सीधे कीबोर्ड से करें: F2 Date, F4–F10 Vouchers, Ctrl+B BRS, F11/F12 Settings, Alt+K Calculator, और Esc से वापस Smart Desk।',
         tips: [
-          'ज़्यादा जगह के लिए Collapse बटन दबाएं',
-          'पिछली स्क्रीन पर जाने के लिए Esc दबाएं'
-        ]
+          'Sales के लिए F8, Purchase के लिए F9, Payment F5, Receipt F6, Journal F7 दबाएं',
+          'किसी भी स्क्रीन से वापस Smart Desk पर आने के लिए Esc दबाएं'
+        ],
+        actionLabel: 'सभी शॉर्टकट देखें'
       },
       gu: {
-        category: 'પગલું 4 · મેનૂ',
-        title: 'સાઇડબાર નેવિગેશન મેનૂ',
+        category: 'પગલું 4 · શોર્ટકટ કીઝ',
+        title: 'દરેક સ્ક્રીન પર ડાયરેક્ટ કીબોર્ડ શોર્ટકટ',
         description:
-          'એપના બધા મોડ્યુલ 5 વિભાગોમાં ગોઠવાયેલા છે: Overview, Transactions, Masters & Stock, Reports & Finance, અને System. મોટા ટેબલ જોવા સાઇડબાર Collapse કરી શકો છો.',
+          'વધારાના સાઇડબાર વગર બધું સીધું કીબોર્ડથી કરો: F2 Date, F4–F10 Vouchers, Ctrl+B BRS, F11/F12 Settings, Alt+K Calculator, અને Esc થી પાછા Smart Desk.',
         tips: [
-          'વધુ જગ્યા માટે Collapse બટનનો ઉપયોગ કરો',
-          'પાછલા પેજ પર જવા Esc દબાવો'
-        ]
+          'Sales માટે F8, Purchase માટે F9, Payment F5, Receipt F6, Journal F7 દબાવો',
+          'કોઈપણ સ્ક્રીન પરથી પાછા Smart Desk પર આવવા Esc દબાવો'
+        ],
+        actionLabel: 'બધા શોર્ટકટ જુઓ'
       }
     }
   },
@@ -461,7 +463,7 @@ const TOUR_STEPS: TourStep[] = [
     id: 'ai-and-tools',
     icon: Bot,
     target: '[data-tour="ai-assistant"]',
-    route: '/dashboard',
+    route: '/gateway',
     mode: 'spotlight',
     action: 'open-ai',
     copy: {
@@ -469,11 +471,11 @@ const TOUR_STEPS: TourStep[] = [
         category: 'Step 10 · AI & Utilities',
         title: 'Smart AI Assistant & Power Tools',
         description:
-          'Open the AI Assistant (Alt+A) to type, speak in any language, or attach bill/sheet screenshots—it automatically creates companies, budgets, scenarios, ledgers, items, batches, orders, and vouchers. Top bar utilities also give you Calculator (Alt+C), Shortcuts (Alt+H), Dark Mode, Language (EN/हिंदी/ગુજ), and Full Screen (Alt+F11).',
+          'Open the AI Assistant (Alt+A) to type, speak in any language, or attach bill/sheet screenshots—it automatically creates companies, budgets, scenarios, ledgers, items, batches, orders, and vouchers. Top bar utilities also give you Calculator (Alt+K), Shortcuts (Alt+H), Dark Mode, Language (EN/हिंदी/ગુજ), and Full Screen (Alt+F11).',
         tips: [
-          'Try saying: "Cash balance kitna hai?" or "Salary 5000 cash payment daalo"',
+          'Try saying: "Check cash balance" or "Record salary 5000 cash payment"',
           'Attach a Purchase/Sales sheet to auto-create full Order Processing entries',
-          'You can restart this Quick Tour anytime from the top bar'
+          'Switch between Smart Desk, Dashboard, and Company anytime from the top switcher'
         ],
         actionLabel: 'Open AI Assistant'
       },
@@ -481,11 +483,11 @@ const TOUR_STEPS: TourStep[] = [
         category: 'चरण 10 · AI और टूल्स',
         title: 'स्मार्ट AI Assistant और पावर टूल्स',
         description:
-          'AI Assistant (Alt+A) खोलकर लिखें, बोलें या बिल/शीट की फोटो भेजें—यह कंपनी, बजट, सिनाॅरियो, लेजर, स्टॉक आइटम, बैच और पूरे वाउचर ऑटोमेटिक बना देता है। ऊपर से Calculator (Alt+C), Shortcuts (Alt+H), Dark Mode, भाषा (EN/हिंदी/ગુજ) और Full Screen (Alt+F11) भी इस्तेमाल करें।',
+          'AI Assistant (Alt+A) खोलकर लिखें, बोलें या बिल/शीट की फोटो भेजें—यह कंपनी, बजट, सिनाॅरियो, लेजर, स्टॉक आइटम, बैच और पूरे वाउचर ऑटोमेटिक बना देता है। ऊपर से Calculator (Alt+K), Shortcuts (Alt+H), Dark Mode, भाषा (EN/हिंदी/ગુજ) और Full Screen (Alt+F11) भी इस्तेमाल करें।',
         tips: [
-          'बोलकर देखें: "Cash balance kitna hai?" या "Salary 5000 cash payment daalo"',
+          'बोलकर देखें: "Cash balance check karo" या "Salary 5000 cash payment daalo"',
           'बिल या प्रैक्टिस शीट अटैच करके पूरा Order Processing ऑटोमेटिक बनवाएं',
-          'इस Quick Tour को कभी भी ऊपर दिए बटन से दोबारा चला सकते हैं'
+          'ऊपर से Smart Desk, Dashboard और Company के बीच कभी भी स्विच करें'
         ],
         actionLabel: 'AI Assistant खोलें'
       },
@@ -493,11 +495,11 @@ const TOUR_STEPS: TourStep[] = [
         category: 'પગલું 10 · AI અને ટૂલ્સ',
         title: 'સ્માર્ટ AI Assistant અને પાવર ટૂલ્સ',
         description:
-          'AI Assistant (Alt+A) ખોલીને લખો, બોલો અથવા બિલ/શીટનો ફોટો મોકલો—તે કંપની, બજેટ, સિનારિયો, લેજર, સ્ટોક, બેચ અને વાઉચર ઓટોમેટિક બનાવે છે. ઉપરથી Calculator (Alt+C), Shortcuts (Alt+H), Dark Mode, ભાષા (EN/हिंदी/ગુજ) અને Full Screen (Alt+F11) વાપરો.',
+          'AI Assistant (Alt+A) ખોલીને લખો, બોલો અથવા બિલ/શીટનો ફોટો મોકલો—તે કંપની, બજેટ, સિનારિયો, લેજર, સ્ટોક, બેચ અને વાઉચર ઓટોમેટિક બનાવે છે. ઉપરથી Calculator (Alt+K), Shortcuts (Alt+H), Dark Mode, ભાષા (EN/हिंदी/ગુજ) અને Full Screen (Alt+F11) વાપરો.',
         tips: [
-          'બોલી જુઓ: "Cash balance kitna hai?" અથવા "Salary 5000 cash payment daalo"',
+          'બોલી જુઓ: "Check cash balance" અથવા "Salary 5000 cash payment"',
           'બિલ કે શીટ અટેચ કરીને પૂરું Order Processing ઓટોમેટિક કરાવો',
-          'આ Quick Tour ને ગમે ત્યારે ઉપરના બટનથી ફરી જોઈ શકો છો'
+          'ઉપરના સ્વિચરથી Smart Desk, Dashboard અને Company વચ્ચે ગમે ત્યારે જાઓ'
         ],
         actionLabel: 'AI Assistant ખોલો'
       }

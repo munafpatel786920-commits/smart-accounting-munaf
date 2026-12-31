@@ -6,7 +6,7 @@ import { db, auth } from '../firebase';
 import { Ledger, Voucher, PriceList } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory } from '../constants';
-import { Plus, Search, Edit2, Trash2, X, Upload, AlertTriangle, FileText, MessageCircle, Printer, ArrowLeft, CreditCard, Sparkles } from 'lucide-react';
+import { Plus, Search, Edit2, Trash2, X, Upload, AlertTriangle, FileText, MessageCircle, Printer, ArrowLeft, CreditCard, Sparkles, Eye } from 'lucide-react';
 import { toast } from 'sonner';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
@@ -49,7 +49,10 @@ export default function Ledgers() {
   const [priceLists, setPriceLists] = useState<PriceList[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [displayLedger, setDisplayLedger] = useState<Ledger | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const activeFilter = (searchParams.get('filter') || 'all').toLowerCase();
+  const isDisplayMode = searchParams.get('mode') === 'display';
   
   const getDefaultLedgerForm = (group = 'Current Assets'): Partial<Ledger> => {
     const cat = getGroupCategory(group);
@@ -108,11 +111,18 @@ export default function Ledgers() {
     }
   }, [isModalOpen]);
 
+  const getGroupForActiveFilter = () => {
+    if (activeFilter === 'bank') return 'Bank Accounts';
+    if (activeFilter === 'tax') return 'Duties & Taxes';
+    if (activeFilter === 'parties') return 'Sundry Debtors';
+    return 'Current Assets';
+  };
+
   useEffect(() => {
     const action = searchParams.get('action');
     if (action === 'create') {
       setEditingId(null);
-      setFormData(getDefaultLedgerForm());
+      setFormData(getDefaultLedgerForm(getGroupForActiveFilter()));
       setIsModalOpen(true);
       const newParams = new URLSearchParams(searchParams);
       newParams.delete('action');
@@ -193,15 +203,169 @@ export default function Ledgers() {
   const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
   const [whatsAppTargetLedger, setWhatsAppTargetLedger] = useState<Ledger | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const actionParam = searchParams.get('action');
+  const ledgerMode = actionParam === 'multi_create' ? 'multi_create' : actionParam === 'multi_alter' ? 'multi_alter' : 'list';
+
+  const [multiCreateRows, setMultiCreateRows] = useState<Array<{ name: string; group: string; openingBalance: number; balanceType: 'Dr' | 'Cr'; gstNumber: string }>>([
+    { name: '', group: 'Sundry Debtors', openingBalance: 0, balanceType: 'Dr', gstNumber: '' },
+    { name: '', group: 'Sundry Creditors', openingBalance: 0, balanceType: 'Cr', gstNumber: '' },
+    { name: '', group: 'Current Assets', openingBalance: 0, balanceType: 'Dr', gstNumber: '' },
+    { name: '', group: 'Indirect Expenses', openingBalance: 0, balanceType: 'Dr', gstNumber: '' },
+    { name: '', group: 'Indirect Incomes', openingBalance: 0, balanceType: 'Cr', gstNumber: '' },
+  ]);
+
+  const [multiAlterRows, setMultiAlterRows] = useState<Array<Ledger>>([]);
+  useEffect(() => {
+    if (ledgers.length > 0) {
+      setMultiAlterRows(ledgers.map(l => ({ ...l })));
+    }
+  }, [ledgers]);
+
+  const handleSaveMultiCreate = async () => {
+    try {
+      const uid = auth.currentUser?.uid || authService.getUser()?.uid;
+      if (!uid || !activeCompany?.id) return;
+
+      const validRows = multiCreateRows.filter(r => r.name.trim() !== '');
+      if (validRows.length === 0) {
+        toast.error('Please enter at least one ledger name.');
+        return;
+      }
+
+      setSaving(true);
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
+      let addedCount = 0;
+
+      for (const row of validRows) {
+        const openingMagnitude = Math.abs(Number(row.openingBalance) || 0);
+        const groupCat = getGroupCategory(row.group);
+        const resBalanceType = row.balanceType || (groupCat === 'Liabilities' || groupCat === 'Income' ? 'Cr' : 'Dr');
+        const payload = cleanUndefined({
+          name: row.name.trim(),
+          group: row.group,
+          openingBalance: openingMagnitude,
+          currentBalance: openingMagnitude,
+          balanceType: resBalanceType,
+          gstNumber: (row.gstNumber || '').toUpperCase().trim(),
+          companyId: activeCompany.id,
+          createdBy: uid,
+          createdAt: new Date().toISOString()
+        });
+
+        if (useLocalStore) {
+          await dataService.addDocument('ledgers', payload);
+        } else {
+          await addDoc(collection(db, 'ledgers'), payload);
+        }
+        addedCount++;
+      }
+
+      toast.success(`Successfully created ${addedCount} ledgers in batch!`);
+      const next = new URLSearchParams(searchParams);
+      next.delete('action');
+      setSearchParams(next, { replace: true });
+    } catch (err: any) {
+      console.error('Multi-create error:', err);
+      toast.error('Failed to create ledgers: ' + err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveMultiAlter = async () => {
+    try {
+      const uid = auth.currentUser?.uid || authService.getUser()?.uid;
+      if (!uid || !activeCompany?.id) return;
+
+      setSaving(true);
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
+      let updatedCount = 0;
+
+      for (const row of multiAlterRows) {
+        if (!row.id || !row.name.trim()) continue;
+        const oldLedger = ledgers.find(l => l.id === row.id);
+        const openingMagnitude = Math.abs(Number(row.openingBalance) || 0);
+        const openingBalanceDiff = openingMagnitude - (oldLedger?.openingBalance || 0);
+
+        const updatedData = cleanUndefined({
+          name: row.name.trim(),
+          group: row.group,
+          openingBalance: openingMagnitude,
+          currentBalance: (oldLedger?.currentBalance || 0) + openingBalanceDiff,
+          balanceType: row.balanceType,
+          gstNumber: (row.gstNumber || '').toUpperCase().trim(),
+        });
+
+        if (useLocalStore) {
+          await dataService.updateDocument('ledgers', row.id, updatedData);
+        } else {
+          await updateDoc(doc(db, 'ledgers', row.id), updatedData);
+        }
+        updatedCount++;
+      }
+
+      toast.success(`Successfully altered ${updatedCount} ledgers in batch!`);
+      const next = new URLSearchParams(searchParams);
+      next.delete('action');
+      setSearchParams(next, { replace: true });
+    } catch (err: any) {
+      console.error('Multi-alter error:', err);
+      toast.error('Failed to update ledgers: ' + err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
   
-  const filteredLedgers = ledgers.filter(l => 
-    l.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    l.group.toLowerCase().includes(searchTerm.toLowerCase())
+  const matchesFilterTab = (l: Ledger) => {
+    const grp = String(l.group || '').toLowerCase();
+    if (activeFilter === 'bank') {
+      return grp === 'bank accounts' || grp === 'bank od a/c' || grp === 'bank occ a/c';
+    }
+    if (activeFilter === 'tax') {
+      return grp === 'duties & taxes' || grp.includes('tax') || grp.includes('gst');
+    }
+    if (activeFilter === 'parties') {
+      return grp === 'sundry debtors' || grp === 'sundry creditors';
+    }
+    return true;
+  };
+
+  const filteredLedgers = ledgers.filter(l =>
+    matchesFilterTab(l) && (
+      l.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      l.group.toLowerCase().includes(searchTerm.toLowerCase())
+    )
   );
 
   useEffect(() => {
+    const onAltC = (ev: Event) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (isModalOpen || deletingLedger || displayLedger) return;
+      ev.preventDefault();
+      setEditingId(null);
+      setFormData(getDefaultLedgerForm(getGroupForActiveFilter()));
+      setIsModalOpen(true);
+    };
+
+    const onCtrlA = (ev: Event) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (isModalOpen) {
+        ev.preventDefault();
+        void handleSubmit({ preventDefault: () => {} } as unknown as React.FormEvent);
+      }
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (document.querySelector('[data-global-modal="true"]')) return;
+
+      if (displayLedger) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setDisplayLedger(null);
+        }
+        return;
+      }
 
       // If modal is open, handle modal shortcuts
       if (isModalOpen) {
@@ -266,7 +430,11 @@ export default function Ledgers() {
         setSelectedIndex(prev => Math.max(prev - 1, 0));
       } else if (e.key === 'Enter') {
         if (filteredLedgers[selectedIndex]) {
-          handleEdit(filteredLedgers[selectedIndex]);
+          if (isDisplayMode) {
+            setDisplayLedger(filteredLedgers[selectedIndex]);
+          } else {
+            handleEdit(filteredLedgers[selectedIndex]);
+          }
         }
       } else if (e.key === 'Escape') {
         e.preventDefault();
@@ -277,14 +445,20 @@ export default function Ledgers() {
         }
       } else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.altKey) {
         setEditingId(null);
-        setFormData(getDefaultLedgerForm());
+        setFormData(getDefaultLedgerForm(getGroupForActiveFilter()));
         setIsModalOpen(true);
       }
     };
 
+    window.addEventListener('tally-alt-c', onAltC);
+    window.addEventListener('tally-ctrl-a', onCtrlA);
     window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isModalOpen, deletingLedger, selectedIndex, filteredLedgers, navigate]);
+    return () => {
+      window.removeEventListener('tally-alt-c', onAltC);
+      window.removeEventListener('tally-ctrl-a', onCtrlA);
+      window.removeEventListener('keydown', handleKeyDown, { capture: true });
+    };
+  }, [isModalOpen, deletingLedger, displayLedger, selectedIndex, filteredLedgers, navigate, activeFilter, isDisplayMode]);
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -543,10 +717,10 @@ export default function Ledgers() {
   };
 
   return (
-    <div 
+    <div
       ref={mainContainerRef}
       tabIndex={0}
-      className="h-full flex flex-col bg-[#e8eef5] overflow-hidden outline-none font-sans text-slate-900"
+      className="h-full flex flex-col bg-white overflow-hidden outline-none font-sans text-slate-900"
     >
       {error && (
         <div className="m-4 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start gap-3 no-print">
@@ -572,17 +746,24 @@ export default function Ledgers() {
         </div>
       )}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] border-b border-[#1d4873] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0 text-white rounded-xl shadow-sm">
-          <div>
-            <h2 className="text-base font-extrabold tracking-tight text-white">Chart of Accounts · Ledgers</h2>
-            <p className="text-[11px] text-sky-200 font-medium tabular-nums">{filteredLedgers.length} active account ledgers</p>
+        <div className="bg-[#0c2038] border-b border-slate-700 px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 shrink-0 text-white">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-[3px] bg-[#0f766e] text-white text-[10.5px] font-bold uppercase tracking-tight shrink-0">
+              {activeFilter === 'bank' ? 'Banks' : activeFilter === 'tax' ? 'Tax' : activeFilter === 'parties' ? 'Parties' : 'Ledgers'}
+            </span>
+            <h2 className="text-[13px] font-bold tracking-tight text-white truncate">
+              Chart of Accounts · {activeFilter === 'bank' ? 'Bank Accounts' : activeFilter === 'tax' ? 'Tax Ledgers (GST & Duties)' : activeFilter === 'parties' ? 'Sundry Debtors & Creditors' : 'Ledgers'}
+              {isDisplayMode && <span className="ml-2 text-[10px] bg-amber-400 text-[#0c2038] px-1.5 py-0.5 rounded-[2px] font-black uppercase">Display Mode</span>}
+            </h2>
+            <span className="hidden sm:inline text-[11px] text-slate-300 font-mono tabular-nums">({filteredLedgers.length})</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sky-200" size={14} />
               <input
                 type="text"
-                placeholder="Search Ledgers..."
+                data-global-search="true"
+                placeholder="Search Ledgers (Ctrl+F)..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-8 pr-3 py-1.5 bg-white/10 text-white placeholder-sky-200/70 border border-white/20 rounded-lg text-xs font-medium outline-none w-48 focus:border-amber-300 focus:bg-white/15"
@@ -648,139 +829,482 @@ export default function Ledgers() {
             </button>
 
             <button 
+              type="button"
+              onClick={() => setSearchParams({ action: 'multi_create' }, { replace: true })}
+              className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-bold transition-all cursor-pointer"
+            >
+              Multi-Create
+            </button>
+            <button 
+              type="button"
+              onClick={() => setSearchParams({ action: 'multi_alter' }, { replace: true })}
+              className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-bold transition-all cursor-pointer"
+            >
+              Multi-Alter
+            </button>
+
+            <button 
               onClick={() => {
                 setEditingId(null);
-                setFormData(getDefaultLedgerForm());
+                setFormData(getDefaultLedgerForm(getGroupForActiveFilter()));
                 setIsModalOpen(true);
               }}
               className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
               <Plus size={14} />
-              {t('add_ledger')}
+              {activeFilter === 'bank' ? 'Add Bank A/c' : activeFilter === 'tax' ? 'Add Tax Ledger' : t('add_ledger')}
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto pt-4">
-          <div className="bg-white border border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-[#0f2942] text-amber-300 font-bold uppercase tracking-wider border-b border-slate-300">
-                <tr>
-                  <th className="py-3 px-4">Ledger Account</th>
-                  <th className="py-3 px-4">Account Group</th>
-                  <th className="py-3 px-4 text-right">Current Balance</th>
-                  <th className="py-3 px-4">{activeCompany?.taxLabel || t('gst_number')}</th>
-                  <th className="py-3 px-4 text-right w-40">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/80 bg-white">
-                {filteredLedgers.map((ledger, index) => {
-                  const bal = ledgerBalances[ledger.id!] || 0;
-                  return (
-                  <tr 
-                    key={ledger.id} 
-                    className={`transition-colors cursor-pointer ${
-                      selectedIndex === index 
-                        ? 'bg-blue-50 text-slate-900 font-semibold' 
-                        : 'even:bg-slate-50/70 hover:bg-sky-50/70 text-slate-800'
-                    }`}
-                    onClick={() => {
-                      setSelectedIndex(index);
-                    }}
-                    onDoubleClick={() => handleEdit(ledger)}
+        {ledgerMode === 'multi_create' ? (
+          <div className="flex-1 flex flex-col p-4 bg-slate-50 overflow-y-auto">
+            <div className="max-w-4xl mx-auto w-full bg-white border border-slate-300 rounded-xl shadow-md overflow-hidden flex flex-col">
+              <div className="bg-[#0f2942] text-white px-5 py-3 flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">Multi-Create Ledgers (Tally Prime Style)</h2>
+                  <p className="text-[11px] text-sky-200 mt-0.5">Type multiple ledger details continuously. Press Ctrl+A or click Save All to batch create.</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveMultiCreate}
+                    disabled={saving}
+                    className="px-4 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs rounded-lg shadow-xs cursor-pointer"
                   >
-                    <td className="py-2.5 px-4">
-                      <div className="flex flex-col">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-slate-900">{ledger.name}</span>
-                          {ledger.costCentersEnabled && (
-                            <span className="bg-indigo-50 text-indigo-700 text-[10px] px-1.5 py-0.5 rounded font-bold border border-indigo-200">
-                              CC
-                            </span>
-                          )}
-                          {(ledger.creditLimit || 0) > 0 && (
-                            <span className="bg-amber-50 text-amber-800 text-[10px] px-1.5 py-0.5 rounded font-semibold border border-amber-200 tabular-nums font-mono">
-                              Limit: {formatCurrency(ledger.creditLimit || 0)}
-                            </span>
-                          )}
-                          {(ledger.priceLevel || (ledger.priceListId && priceLists.find(pl => pl.id === ledger.priceListId)?.name)) && (
-                            <span className="bg-emerald-50 text-emerald-700 text-[10px] px-1.5 py-0.5 rounded font-bold border border-emerald-200">
-                              {ledger.priceLevel || priceLists.find(pl => pl.id === ledger.priceListId)?.name}
-                            </span>
-                          )}
-                        </div>
-                        {(ledger.phone || ledger.creditPeriod) && (
-                          <span className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
-                            {ledger.phone || ''}{ledger.phone && ledger.creditPeriod ? ' · ' : ''}{ledger.creditPeriod ? `${ledger.creditPeriod}d credit` : ''}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-4">
-                      <span className="text-xs font-medium text-slate-700">{ledger.group}</span>
-                    </td>
-                    <td className={`py-2.5 px-4 text-right font-extrabold font-mono tabular-nums ${
-                      bal < 0 ? 'text-emerald-700' : bal > 0 ? 'text-blue-800' : 'text-slate-500'
-                    }`}>
-                      {formatBalance(bal)}
-                    </td>
-                    <td className="py-2.5 px-4 text-slate-600 font-mono text-[11px]">{ledger.gstNumber || '-'}</td>
-                    <td className="py-2.5 px-4 text-right space-x-1.5 text-xs whitespace-nowrap">
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); setWhatsAppTargetLedger(ledger); setIsWhatsAppModalOpen(true); }} 
-                        className="px-2 py-1 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md font-bold cursor-pointer inline-flex items-center gap-1"
-                        title="Send WhatsApp Statement & PDF"
-                      >
-                        <MessageCircle size={11} />
-                        <span>WA</span>
-                      </button>
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); navigate(`/reports?type=LEDGER&ledgerId=${ledger.id}`); }} 
-                        className="px-2 py-1 text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer"
-                        title="View Statement"
-                      >
-                        Stmt
-                      </button>
-                      <button onClick={(e) => { e.stopPropagation(); handleEdit(ledger); }} className="px-2 py-1 text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer" title="Edit">
-                        Edit
-                      </button>
-                      <button onClick={(e) => { e.stopPropagation(); setDeletingLedger(ledger); }} className="px-2 py-1 text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md font-bold cursor-pointer" title="Delete">
-                        Del
-                      </button>
-                    </td>
-                  </tr>
-                );})}
-                {filteredLedgers.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-500 font-medium">
-                      <div className="flex flex-col items-center gap-2.5">
-                        <span>No ledgers found{searchTerm ? ` matching "${searchTerm}"` : ''}.</span>
-                        {!searchTerm && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingId(null);
-                              setFormData(getDefaultLedgerForm('Sundry Debtors'));
-                              setIsModalOpen(true);
+                    {saving ? 'Saving...' : 'Accept / Save (Ctrl+A)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = new URLSearchParams(searchParams);
+                      next.delete('action');
+                      setSearchParams(next, { replace: true });
+                    }}
+                    className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-lg cursor-pointer"
+                  >
+                    Esc
+                  </button>
+                </div>
+              </div>
+              <div className="p-4 overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px]">
+                    <tr>
+                      <th className="p-2 w-10 text-center">#</th>
+                      <th className="p-2">Ledger Name</th>
+                      <th className="p-2">Under Group</th>
+                      <th className="p-2 text-right">Opening Balance</th>
+                      <th className="p-2 w-20">Dr / Cr</th>
+                      <th className="p-2">GSTIN / Tax ID</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {multiCreateRows.map((row, idx) => (
+                      <tr key={idx} className="hover:bg-blue-50/50">
+                        <td className="p-2 text-center font-mono text-slate-500">{idx + 1}</td>
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            value={row.name}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const updated = [...multiCreateRows];
+                              updated[idx].name = val;
+                              if (idx === updated.length - 1 && val.trim() !== '') {
+                                updated.push({ name: '', group: 'Sundry Debtors', openingBalance: 0, balanceType: 'Dr', gstNumber: '' });
+                              }
+                              setMultiCreateRows(updated);
                             }}
-                            className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                            placeholder="Ledger Name..."
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold focus:border-blue-600 outline-none"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <select
+                            value={row.group}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const cat = getGroupCategory(val);
+                              const updated = [...multiCreateRows];
+                              updated[idx].group = val;
+                              updated[idx].balanceType = cat === 'Liabilities' || cat === 'Income' ? 'Cr' : 'Dr';
+                              setMultiCreateRows(updated);
+                            }}
+                            className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold focus:border-blue-600 outline-none"
                           >
-                            <Plus size={14} />
-                            <span>Add First Customer / Ledger</span>
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-            <div className="bg-[#0f2942] text-sky-200 px-4 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 font-medium">
-              <span className="tabular-nums">{filteredLedgers.length} ledgers displayed</span>
-              <span>↑↓ Select · Enter Edit · C Create · Esc Back</span>
+                            {TALLY_GROUPS.map(g => (
+                              <option key={g} value={g}>{g}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={row.openingBalance || 0}
+                            onChange={(e) => {
+                              const val = Math.abs(Number(e.target.value) || 0);
+                              const updated = [...multiCreateRows];
+                              updated[idx].openingBalance = val;
+                              setMultiCreateRows(updated);
+                            }}
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono font-semibold text-right focus:border-blue-600 outline-none"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <select
+                            value={row.balanceType}
+                            onChange={(e) => {
+                              const val = e.target.value as 'Dr' | 'Cr';
+                              const updated = [...multiCreateRows];
+                              updated[idx].balanceType = val;
+                              setMultiCreateRows(updated);
+                            }}
+                            className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold focus:border-blue-600 outline-none"
+                          >
+                            <option value="Dr">Dr</option>
+                            <option value="Cr">Cr</option>
+                          </select>
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            value={row.gstNumber}
+                            onChange={(e) => {
+                              const val = e.target.value.toUpperCase();
+                              const updated = [...multiCreateRows];
+                              updated[idx].gstNumber = val;
+                              setMultiCreateRows(updated);
+                            }}
+                            placeholder="GSTIN..."
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono uppercase focus:border-blue-600 outline-none"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="mt-3 flex justify-between items-center px-2">
+                  <button
+                    type="button"
+                    onClick={() => setMultiCreateRows([...multiCreateRows, { name: '', group: 'Sundry Debtors', openingBalance: 0, balanceType: 'Dr', gstNumber: '' }])}
+                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-bold rounded-lg cursor-pointer"
+                  >
+                    + Add Row
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveMultiCreate}
+                    disabled={saving}
+                    className="px-5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 font-extrabold text-xs rounded-lg shadow-sm cursor-pointer"
+                  >
+                    {saving ? 'Saving...' : 'Accept All (Ctrl+A)'}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
+        ) : ledgerMode === 'multi_alter' ? (
+          <div className="flex-1 flex flex-col p-4 bg-slate-50 overflow-y-auto">
+            <div className="max-w-5xl mx-auto w-full bg-white border border-slate-300 rounded-xl shadow-md overflow-hidden flex flex-col">
+              <div className="bg-[#0f2942] text-white px-5 py-3 flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">Multi-Alter Ledgers (Tally Prime Style)</h2>
+                  <p className="text-[11px] text-sky-200 mt-0.5">Edit multiple ledgers directly in the spreadsheet grid. Press Ctrl+A or click Save All to batch update.</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveMultiAlter}
+                    disabled={saving}
+                    className="px-4 py-1.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs rounded-lg shadow-xs cursor-pointer"
+                  >
+                    {saving ? 'Saving...' : 'Accept / Save (Ctrl+A)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = new URLSearchParams(searchParams);
+                      next.delete('action');
+                      setSearchParams(next, { replace: true });
+                    }}
+                    className="px-3 py-1.5 bg-white/15 hover:bg-white/25 text-white text-xs font-bold rounded-lg cursor-pointer"
+                  >
+                    Esc
+                  </button>
+                </div>
+              </div>
+              <div className="p-4 overflow-x-auto max-h-[72vh] overflow-y-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px] sticky top-0">
+                    <tr>
+                      <th className="p-2 w-10 text-center">#</th>
+                      <th className="p-2">Ledger Name</th>
+                      <th className="p-2">Under Group</th>
+                      <th className="p-2 text-right">Opening Balance</th>
+                      <th className="p-2 w-20">Dr / Cr</th>
+                      <th className="p-2">GSTIN / Tax ID</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {multiAlterRows.map((row, idx) => (
+                      <tr key={row.id || idx} className="hover:bg-blue-50/50">
+                        <td className="p-2 text-center font-mono text-slate-500">{idx + 1}</td>
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            value={row.name}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const updated = [...multiAlterRows];
+                              updated[idx].name = val;
+                              setMultiAlterRows(updated);
+                            }}
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold focus:border-blue-600 outline-none"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <select
+                            value={row.group}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const updated = [...multiAlterRows];
+                              updated[idx].group = val;
+                              setMultiAlterRows(updated);
+                            }}
+                            className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-semibold focus:border-blue-600 outline-none"
+                          >
+                            {TALLY_GROUPS.map(g => (
+                              <option key={g} value={g}>{g}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={row.openingBalance || 0}
+                            onChange={(e) => {
+                              const val = Math.abs(Number(e.target.value) || 0);
+                              const updated = [...multiAlterRows];
+                              updated[idx].openingBalance = val;
+                              setMultiAlterRows(updated);
+                            }}
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono font-semibold text-right focus:border-blue-600 outline-none"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <select
+                            value={row.balanceType || 'Dr'}
+                            onChange={(e) => {
+                              const val = e.target.value as 'Dr' | 'Cr';
+                              const updated = [...multiAlterRows];
+                              updated[idx].balanceType = val;
+                              setMultiAlterRows(updated);
+                            }}
+                            className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded text-xs font-bold focus:border-blue-600 outline-none"
+                          >
+                            <option value="Dr">Dr</option>
+                            <option value="Cr">Cr</option>
+                          </select>
+                        </td>
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            value={row.gstNumber || ''}
+                            onChange={(e) => {
+                              const val = e.target.value.toUpperCase();
+                              const updated = [...multiAlterRows];
+                              updated[idx].gstNumber = val;
+                              setMultiAlterRows(updated);
+                            }}
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded text-xs font-mono uppercase focus:border-blue-600 outline-none"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="mt-3 flex justify-end px-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveMultiAlter}
+                    disabled={saving}
+                    className="px-5 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 font-extrabold text-xs rounded-lg shadow-sm cursor-pointer"
+                  >
+                    {saving ? 'Saving...' : 'Accept All (Ctrl+A)'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            {/* Classic Master Filter Tabs */}
+            <div className="pt-3 flex flex-wrap items-center gap-1.5 shrink-0">
+              {[
+                { id: 'all', label: 'All Ledgers' },
+                { id: 'parties', label: 'Parties (Debtors & Creditors)' },
+                { id: 'bank', label: 'Bank Accounts' },
+                { id: 'tax', label: 'Tax Ledgers (GST / Duties)' },
+              ].map((tab) => {
+                const isActive = activeFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      const next = new URLSearchParams(searchParams);
+                      if (tab.id === 'all') next.delete('filter');
+                      else next.set('filter', tab.id);
+                      setSearchParams(next, { replace: true });
+                      setSelectedIndex(0);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#0f2942] text-amber-300 shadow-xs'
+                        : 'bg-white text-slate-700 border border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex-1 overflow-y-auto pt-3">
+              <div className="bg-white border border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#0f2942] text-amber-300 font-bold uppercase tracking-wider border-b border-slate-300">
+                    <tr>
+                      <th className="py-3 px-4">Ledger Account</th>
+                      <th className="py-3 px-4">Account Group</th>
+                      <th className="py-3 px-4 text-right">Current Balance</th>
+                      <th className="py-3 px-4">{activeCompany?.taxLabel || t('gst_number')}</th>
+                      <th className="py-3 px-4 text-right w-40">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/80 bg-white">
+                    {filteredLedgers.map((ledger, index) => {
+                      const bal = ledgerBalances[ledger.id!] || 0;
+                      return (
+                      <tr 
+                        key={ledger.id} 
+                        className={`transition-colors cursor-pointer ${
+                          selectedIndex === index 
+                            ? 'bg-blue-50 text-slate-900 font-semibold' 
+                            : 'even:bg-slate-50/70 hover:bg-sky-50/70 text-slate-800'
+                        }`}
+                        onClick={() => {
+                          setSelectedIndex(index);
+                        }}
+                        onDoubleClick={() => isDisplayMode ? setDisplayLedger(ledger) : handleEdit(ledger)}
+                      >
+                        <td className="py-2.5 px-4">
+                          <div className="flex flex-col">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-slate-900">{ledger.name}</span>
+                              {ledger.costCentersEnabled && (
+                                <span className="bg-indigo-50 text-indigo-700 text-[10px] px-1.5 py-0.5 rounded font-bold border border-indigo-200">
+                                  CC
+                                </span>
+                              )}
+                              {(ledger.creditLimit || 0) > 0 && (
+                                <span className="bg-amber-50 text-amber-800 text-[10px] px-1.5 py-0.5 rounded font-semibold border border-amber-200 tabular-nums font-mono">
+                                  Limit: {formatCurrency(ledger.creditLimit || 0)}
+                                </span>
+                              )}
+                              {(ledger.priceLevel || (ledger.priceListId && priceLists.find(pl => pl.id === ledger.priceListId)?.name)) && (
+                                <span className="bg-emerald-50 text-emerald-700 text-[10px] px-1.5 py-0.5 rounded font-bold border border-emerald-200">
+                                  {ledger.priceLevel || priceLists.find(pl => pl.id === ledger.priceListId)?.name}
+                                </span>
+                              )}
+                            </div>
+                            {(ledger.phone || ledger.creditPeriod) && (
+                              <span className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                                {ledger.phone || ''}{ledger.phone && ledger.creditPeriod ? ' · ' : ''}{ledger.creditPeriod ? `${ledger.creditPeriod}d credit` : ''}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <span className="text-xs font-medium text-slate-700">{ledger.group}</span>
+                        </td>
+                        <td className={`py-2.5 px-4 text-right font-extrabold font-mono tabular-nums ${
+                          bal < 0 ? 'text-emerald-700' : bal > 0 ? 'text-blue-800' : 'text-slate-500'
+                        }`}>
+                          {formatBalance(bal)}
+                        </td>
+                        <td className="py-2.5 px-4 text-slate-600 font-mono text-[11px]">{ledger.gstNumber || '-'}</td>
+                        <td className="py-2.5 px-4 text-right space-x-1 text-xs whitespace-nowrap">
+                          <button
+                            onClick={(e) => { e.stopPropagation(); setDisplayLedger(ledger); }}
+                            className="px-2 py-1 text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-md font-bold cursor-pointer inline-flex items-center gap-1"
+                            title="Display Ledger Details (Read-Only)"
+                          >
+                            <Eye size={11} />
+                            <span>View</span>
+                          </button>
+                          <button 
+                            onClick={(e) => { e.stopPropagation(); setWhatsAppTargetLedger(ledger); setIsWhatsAppModalOpen(true); }} 
+                            className="px-2 py-1 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-md font-bold cursor-pointer inline-flex items-center gap-1"
+                            title="Send WhatsApp Statement & PDF"
+                          >
+                            <MessageCircle size={11} />
+                            <span>WA</span>
+                          </button>
+                          <button 
+                            onClick={(e) => { e.stopPropagation(); navigate(`/reports?type=LEDGER&ledgerId=${ledger.id}`); }} 
+                            className="px-2 py-1 text-[#0f2942] bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer"
+                            title="View Statement"
+                          >
+                            Stmt
+                          </button>
+                          <button onClick={(e) => { e.stopPropagation(); handleEdit(ledger); }} className="px-2 py-1 text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md font-bold cursor-pointer" title="Alter">
+                            Edit
+                          </button>
+                          <button onClick={(e) => { e.stopPropagation(); setDeletingLedger(ledger); }} className="px-2 py-1 text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md font-bold cursor-pointer" title="Delete">
+                            Del
+                          </button>
+                        </td>
+                      </tr>
+                    );})}
+                    {filteredLedgers.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="py-10 text-center text-slate-500 font-medium">
+                          <div className="flex flex-col items-center gap-2.5">
+                            <span>No ledgers found{searchTerm ? ` matching "${searchTerm}"` : ''}.</span>
+                            {!searchTerm && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingId(null);
+                                  setFormData(getDefaultLedgerForm('Sundry Debtors'));
+                                  setIsModalOpen(true);
+                                }}
+                                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Plus size={14} />
+                                <span>Add First Customer / Ledger</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+                <div className="bg-[#0f2942] text-sky-200 px-4 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2 font-medium">
+                  <span className="tabular-nums">{filteredLedgers.length} ledgers displayed</span>
+                  <span>↑↓ Select · Enter Edit · C Create · Esc Back</span>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Delete Confirmation Modal */}
@@ -865,6 +1389,7 @@ export default function Ledgers() {
                       { label: 'Customer', group: 'Sundry Debtors', type: 'Dr' as const },
                       { label: 'Supplier / Vendor', group: 'Sundry Creditors', type: 'Cr' as const },
                       { label: 'Bank Account', group: 'Bank Accounts', type: 'Dr' as const },
+                      { label: 'Tax / GST Duty', group: 'Duties & Taxes', type: 'Cr' as const },
                       { label: 'Expense', group: 'Indirect Expenses', type: 'Dr' as const },
                       { label: 'Income', group: 'Indirect Incomes', type: 'Cr' as const },
                       { label: 'Cash', group: 'Cash-in-Hand', type: 'Dr' as const },
@@ -892,6 +1417,21 @@ export default function Ledgers() {
                       );
                     })}
                   </div>
+                  {formData.group === 'Duties & Taxes' && (
+                    <div className="mt-2.5 pt-2 border-t border-slate-200 flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-bold uppercase text-slate-500 mr-1">Tax Head Presets:</span>
+                      {['CGST', 'SGST', 'UTGST', 'IGST', 'TDS Payable', 'Output VAT'].map(taxName => (
+                        <button
+                          key={taxName}
+                          type="button"
+                          onClick={() => setFormData(prev => ({ ...prev, name: prev.name?.trim() ? prev.name : taxName }))}
+                          className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-bold cursor-pointer"
+                        >
+                          {taxName}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
               <div className="space-y-1">
@@ -1162,6 +1702,120 @@ export default function Ledgers() {
           }}
         />
       )}
+      {/* Read-Only Display Ledger Modal */}
+      {displayLedger && (
+        <div className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
+          <div className="bg-white border border-slate-200 w-full max-w-xl overflow-hidden shadow-2xl rounded-xl font-sans">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0f2942] to-[#163d66] text-white flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">Display Ledger (Read-Only)</h2>
+                <p className="text-[11px] text-sky-200 mt-0.5">{displayLedger.group}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDisplayLedger(null)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold cursor-pointer"
+              >
+                <span>Esc</span>
+                <X size={14} />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs text-slate-800 max-h-[78vh] overflow-y-auto">
+              <div className="grid grid-cols-2 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Ledger Name</div>
+                  <div className="text-sm font-extrabold text-[#0f2942] mt-0.5">{displayLedger.name}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Closing Balance</div>
+                  <div className="text-sm font-extrabold font-mono text-blue-800 mt-0.5">
+                    {formatBalance(ledgerBalances[displayLedger.id!] || 0)}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Under Group</div>
+                  <div className="font-bold text-slate-700 mt-0.5">{displayLedger.group}</div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">Opening Balance</div>
+                  <div className="font-bold font-mono text-slate-700 mt-0.5">
+                    {formatCurrency(Math.abs(displayLedger.openingBalance || 0))} {displayLedger.balanceType || 'Dr'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-500">GSTIN / Tax ID</span>
+                  <div className="font-mono font-semibold mt-0.5">{displayLedger.gstNumber || '—'}</div>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-500">Registration Type</span>
+                  <div className="font-semibold mt-0.5">{displayLedger.registrationType || 'Regular'}</div>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-500">PAN / IT No.</span>
+                  <div className="font-mono font-semibold mt-0.5">{displayLedger.panNumber || '—'}</div>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-500">Phone / Email</span>
+                  <div className="font-semibold mt-0.5">{displayLedger.phone || displayLedger.email || '—'}</div>
+                </div>
+                {displayLedger.bankAccountNumber && (
+                  <div className="col-span-2 bg-sky-50 border border-sky-200 rounded-lg p-2.5 grid grid-cols-3 gap-2">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Bank Name</span>
+                      <div className="font-bold mt-0.5">{displayLedger.bankName || '—'}</div>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-500">Account No.</span>
+                      <div className="font-mono font-bold mt-0.5">{displayLedger.bankAccountNumber}</div>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-500">IFSC Code</span>
+                      <div className="font-mono font-bold mt-0.5">{displayLedger.bankIfscCode || '—'}</div>
+                    </div>
+                  </div>
+                )}
+                {(displayLedger.address || displayLedger.state) && (
+                  <div className="col-span-2">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">Address &amp; State</span>
+                    <div className="font-medium text-slate-700 mt-0.5">
+                      {[displayLedger.address, displayLedger.state, displayLedger.pincode].filter(Boolean).join(', ')}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = displayLedger.id;
+                    setDisplayLedger(null);
+                    navigate(`/reports?type=LEDGER&ledgerId=${targetId}`);
+                  }}
+                  className="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-[#0f2942] border border-blue-200 rounded-lg font-bold cursor-pointer"
+                >
+                  Open Ledger Statement
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = displayLedger;
+                    setDisplayLedger(null);
+                    handleEdit(target);
+                  }}
+                  className="px-4 py-2 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg font-extrabold cursor-pointer"
+                >
+                  Alter Ledger
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <WhatsAppStatementModal
         isOpen={isWhatsAppModalOpen}
         onClose={() => setIsWhatsAppModalOpen(false)}

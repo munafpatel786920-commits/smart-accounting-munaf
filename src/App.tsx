@@ -20,10 +20,13 @@ import BudgetsScenarios from './pages/BudgetsScenarios';
 import PriceLists from './pages/PriceLists';
 import ChequePrinting from './pages/ChequePrinting';
 import StockGroups from './pages/StockGroups';
+import Gateway from './pages/Gateway';
+import VoucherTypes from './pages/VoucherTypes';
 import Login from './pages/Login';
 import LoginSplash from './components/LoginSplash';
 import SuperAdminPanel from './components/SuperAdminPanel';
 import { CompanyProvider, useCompany } from './contexts/CompanyContext';
+import { WorkingDateProvider } from './contexts/WorkingDateContext';
 import { dataService, authService, isElectronEnvironment } from './services/dataService';
 import { toast, Toaster } from 'sonner';
 import { useTheme } from './lib/useTheme';
@@ -250,15 +253,17 @@ function AppContent() {
         const cgstId = `default_cgst_${companyId}`;
         const sgstId = `default_sgst_${companyId}`;
         const igstId = `default_igst_${companyId}`;
+        const utgstId = `default_utgst_${companyId}`;
 
-        const [cashDoc, plDoc, purchaseDoc, salesDoc, cgstDoc, sgstDoc, igstDoc] = await Promise.all([
+        const [cashDoc, plDoc, purchaseDoc, salesDoc, cgstDoc, sgstDoc, igstDoc, utgstDoc] = await Promise.all([
           dataService.getDocument<Ledger>('ledgers', cashId).catch(() => null),
           dataService.getDocument<Ledger>('ledgers', plId).catch(() => null),
           dataService.getDocument<Ledger>('ledgers', purchaseId).catch(() => null),
           dataService.getDocument<Ledger>('ledgers', salesId).catch(() => null),
           dataService.getDocument<Ledger>('ledgers', cgstId).catch(() => null),
           dataService.getDocument<Ledger>('ledgers', sgstId).catch(() => null),
-          dataService.getDocument<Ledger>('ledgers', igstId).catch(() => null)
+          dataService.getDocument<Ledger>('ledgers', igstId).catch(() => null),
+          dataService.getDocument<Ledger>('ledgers', utgstId).catch(() => null)
         ]);
 
         if (!cashDoc) {
@@ -373,6 +378,22 @@ function AppContent() {
           }
         }
 
+        if (!utgstDoc) {
+          try {
+            await dataService.setDocument('ledgers', utgstId, {
+              name: 'UTGST',
+              group: 'Duties & Taxes',
+              openingBalance: 0,
+              currentBalance: 0,
+              companyId: companyId,
+              createdBy: uid,
+              createdAt: new Date().toISOString()
+            });
+          } catch (e) {
+            console.warn('Could not initialize utgst ledger:', e);
+          }
+        }
+
         const conditions = [
           { field: 'companyId', operator: '==' as const, value: companyId }
         ];
@@ -483,15 +504,16 @@ function AppContent() {
             )
           }
         >
-          <Route index element={<Dashboard />} />
+          <Route index element={<Gateway />} />
           <Route path="dashboard" element={<Dashboard />} />
-          <Route path="gateway" element={<Navigate to="/dashboard" replace />} />
+          <Route path="gateway" element={<Gateway />} />
           <Route path="masters" element={<MasterSelection />} />
           <Route path="ledgers" element={<Ledgers />} />
           <Route path="groups" element={<Groups />} />
           <Route path="units" element={<Units />} />
           <Route path="godowns" element={<Godowns />} />
           <Route path="cost-centers" element={<CostCenters />} />
+          <Route path="voucher-types" element={<VoucherTypes />} />
           <Route path="vouchers" element={<Vouchers />} />
           <Route path="inventory" element={<Inventory />} />
           <Route path="reports" element={<Reports />} />
@@ -512,8 +534,10 @@ function AppContent() {
 export default function App() {
   return (
     <CompanyProvider>
-      <Toaster position="top-right" richColors />
-      <AppContent />
+      <WorkingDateProvider>
+        <Toaster position="top-right" richColors />
+        <AppContent />
+      </WorkingDateProvider>
     </CompanyProvider>
   );
 }

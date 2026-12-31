@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
-import { db, auth } from '../firebase';
+import { dataService } from '../services/dataService';
 import { Product, Voucher, Godown } from '../types';
 import { formatCurrency } from '../lib/utils';
 import { X, Search, Calendar, Package, ArrowUpRight, ArrowDownLeft, Layers, Landmark, RefreshCw, Eye, FileSpreadsheet, Barcode, Printer } from 'lucide-react';
@@ -38,49 +37,51 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
   
-  // Fetch vouchers, ledgers and godowns for calculations
+  // Fetch vouchers, ledgers and godowns via dataService (supports Demo, SQLite, and authenticated Cloud modes)
   useEffect(() => {
     if (!companyId) return;
 
     setLoading(true);
+    const companyFilter = [{ field: 'companyId', operator: '==' as const, value: companyId }];
 
     // 1. Vouchers Snapshot
-    const vouchersQuery = query(
-      collection(db, 'vouchers'),
-      where('companyId', '==', companyId)
+    const unsubVouchers = dataService.onSnapshotCollection<Voucher>(
+      'vouchers',
+      companyFilter,
+      (list) => {
+        const vList = [...list].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        setVouchers(vList);
+      },
+      (err) => {
+        console.error('Error loading vouchers in ProductSummary:', err);
+      }
     );
-    const unsubVouchers = onSnapshot(vouchersQuery, (snapshot) => {
-      const vList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Voucher));
-      // Sort by date descending
-      vList.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-      setVouchers(vList);
-    }, (err) => {
-      console.error("Error loading vouchers in ProductSummary:", err);
-    });
 
     // 2. Ledgers Snapshot
-    const ledgersQuery = query(
-      collection(db, 'ledgers'),
-      where('companyId', '==', companyId)
+    const unsubLedgers = dataService.onSnapshotCollection<any>(
+      'ledgers',
+      companyFilter,
+      (list) => {
+        setLedgers(list);
+      },
+      (err) => {
+        console.error('Error loading ledgers in ProductSummary:', err);
+      }
     );
-    const unsubLedgers = onSnapshot(ledgersQuery, (snapshot) => {
-      setLedgers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-    }, (err) => {
-      console.error("Error loading ledgers in ProductSummary:", err);
-    });
 
     // 3. Godowns Snapshot
-    const godownsQuery = query(
-      collection(db, 'godowns'),
-      where('companyId', '==', companyId)
+    const unsubGodowns = dataService.onSnapshotCollection<Godown>(
+      'godowns',
+      companyFilter,
+      (list) => {
+        setGodowns(list);
+        setLoading(false);
+      },
+      (err) => {
+        console.error('Error loading godowns in ProductSummary:', err);
+        setLoading(false);
+      }
     );
-    const unsubGodowns = onSnapshot(godownsQuery, (snapshot) => {
-      setGodowns(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Godown)));
-      setLoading(false);
-    }, (err) => {
-      console.error("Error loading godowns in ProductSummary:", err);
-      setLoading(false);
-    });
 
     return () => {
       unsubVouchers();
@@ -106,12 +107,16 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
       batchNumber?: string;
       manufacturingDate?: string;
       expiryDate?: string;
+      closingQty: number;
+      closingValue: number;
       rawVoucher: Voucher;
     }> = [];
 
     const runningGodown: Record<string, number> = {
       'Main Location': Number(product.openingStock) || 0
     };
+    let runningTotalQty = Number(product.openingStock) || 0;
+    const costRate = Number(product.purchasePrice) || 0;
 
     const sortedVouchers = [...vouchers].sort(
       (a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '')
@@ -133,6 +138,7 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
         const manufacturedQty = Number(v.manufacturedQuantity) || 0;
         const destKey = normalizeGodownKey(v.manufacturedGodownId, godowns);
         runningGodown[destKey] = (runningGodown[destKey] || 0) + manufacturedQty;
+        runningTotalQty += manufacturedQty;
         const godownName = destKey === 'Main Location'
           ? 'Main Location'
           : godowns.find(g => g.id === destKey)?.name || destKey;
@@ -148,6 +154,8 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
           quantity: manufacturedQty,
           rate: product.purchasePrice || 0,
           amount: manufacturedQty * (product.purchasePrice || 0),
+          closingQty: runningTotalQty,
+          closingValue: runningTotalQty * costRate,
           rawVoucher: v
         });
       }
@@ -173,11 +181,13 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
               flowType = 'OUT';
               if (!isSkippedByNote) {
                 runningGodown[srcKey] = (runningGodown[srcKey] || 0) - rawQty;
+                runningTotalQty -= rawQty;
               }
             } else if (vType === 'Purchase' || vType === 'Credit Note' || vType === 'Receipt Note' || vType === 'Rejection In') {
               flowType = 'IN';
               if (!isSkippedByNote) {
                 runningGodown[srcKey] = (runningGodown[srcKey] || 0) + rawQty;
+                runningTotalQty += rawQty;
               }
             } else if (vType === 'Stock Journal') {
               flowType = 'TRANSFER';
@@ -188,6 +198,7 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
               const bookBefore = runningGodown[srcKey] || 0;
               const diff = rawQty - bookBefore;
               runningGodown[srcKey] = rawQty;
+              runningTotalQty += diff;
               flowType = diff > 0 ? 'IN' : diff < 0 ? 'OUT' : 'ADJUSTMENT';
               txQty = Math.abs(diff);
               txAmount = txQty * rate;
@@ -196,6 +207,7 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
               // As a consumed material component
               flowType = 'OUT';
               runningGodown[srcKey] = (runningGodown[srcKey] || 0) - rawQty;
+              runningTotalQty -= rawQty;
               partyName = 'Manufacturing Raw Material';
             }
 
@@ -222,6 +234,8 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
               batchNumber: item.batchNumber || '',
               manufacturingDate: item.manufacturingDate || '',
               expiryDate: item.expiryDate || '',
+              closingQty: runningTotalQty,
+              closingValue: runningTotalQty * costRate,
               rawVoucher: v
             });
           }
@@ -366,7 +380,9 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
       'Godown Location': tx.godownName + (tx.destinationGodownName ? ` ➔ ${tx.destinationGodownName}` : ''),
       'Quantity': tx.quantity,
       'Rate': tx.rate,
-      'Amount': tx.amount
+      'Amount': tx.amount,
+      'Closing Qty': tx.closingQty,
+      'Closing Value': tx.closingValue
     }));
 
     const ws = XLSX.utils.json_to_sheet(dataToExport);
@@ -661,6 +677,7 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
                     <th className="py-2.5 px-3 text-right">Outwards Qty</th>
                     <th className="py-2.5 px-3 text-right">Rate</th>
                     <th className="py-2.5 px-3 text-right">Amount</th>
+                    <th className="py-2.5 px-3 text-right">Closing Bal.</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/80 bg-white">
@@ -736,12 +753,18 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
                       <td className="py-2 px-3 text-right font-bold font-mono tabular-nums text-slate-900 whitespace-nowrap">
                         {formatCurrency(tx.amount)}
                       </td>
+
+                      {/* Running Bill-wise Closing Balance */}
+                      <td className={`py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap ${tx.closingQty < 0 ? 'text-rose-700' : 'text-[#0c2038]'}`}>
+                        <div className="font-bold">{tx.closingQty.toFixed(product.decimalPlaces || 0)} {product.unit}</div>
+                        <div className="text-[10px] text-slate-500">{formatCurrency(tx.closingValue)}</div>
+                      </td>
                     </tr>
                   ))}
 
                   {filteredTransactions.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400 text-xs">
+                      <td colSpan={10} className="py-12 text-center text-slate-400 text-xs">
                         No transactions found matching selected filters.
                       </td>
                     </tr>
@@ -769,6 +792,9 @@ export default function ProductSummaryModal({ product, companyId, onClose, onPri
                         {formatCurrency(
                           filteredTransactions.reduce((sum, tx) => sum + tx.amount, 0)
                         )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right text-[#0c2038]">
+                        {aggregateStats.closingStock.toFixed(product.decimalPlaces || 0)} {product.unit}
                       </td>
                     </tr>
                   </tfoot>

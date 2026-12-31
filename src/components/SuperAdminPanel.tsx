@@ -536,10 +536,10 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
   const pendingKeysCount = activationKeys.filter(k => k.status === 'pending').length;
 
   return (
-    <div className="min-h-screen bg-[#e8eef5] font-sans p-4 md:p-8 text-slate-800">
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#e8eef5] dark:bg-slate-900 font-sans p-4 md:p-6 text-slate-800 dark:text-slate-100">
       
       {/* Ultimate Super Admin Top Header */}
-      <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-6 rounded-xl shadow-md">
+      <div className="max-w-7xl w-full mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-4 md:p-5 rounded-xl shadow-md shrink-0">
         <div className="flex items-center space-x-4">
           <div className="bg-amber-400 text-[#0f2942] px-3.5 py-2.5 rounded-xl font-black text-lg shadow-sm">
             GS
@@ -602,6 +602,8 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
           </button>
         </div>
       </div>
+
+      <div className="flex-1 overflow-y-auto custom-scrollbar max-w-7xl w-full mx-auto space-y-4 pb-6">
 
       {apiEnablementError && (
         <div id="gcp-api-alert" className="max-w-7xl mx-auto mb-6 p-4 bg-amber-50 border border-amber-300 rounded-xl shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 animate-in fade-in duration-300">
@@ -1292,7 +1294,9 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto text-center mt-12 no-print">
+      </div>
+
+      <div className="max-w-7xl mx-auto text-center mt-2 no-print shrink-0">
         <p className="text-[11px] text-slate-500 tracking-tight">
           Global Software ERP Corporate System Platform • Designed and Managed by Global Software Solutions Team • Contact Support: <a href="mailto:patelmunaf90@gmail.com" className="text-blue-600 font-bold hover:underline">patelmunaf90@gmail.com</a>
         </p>

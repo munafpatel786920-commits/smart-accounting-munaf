@@ -834,46 +834,46 @@ export default function Payroll() {
   };
 
   return (
-    <div className="min-h-full font-sans text-slate-800 space-y-5">
+    <div className="min-h-full font-sans text-slate-800 space-y-3">
       
-      {/* Executive Header Banner */}
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-4 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 no-print shadow-sm">
-        <div className="flex items-center gap-3">
+      {/* Classic Header Bar */}
+      <div className="bg-[#0c2038] text-white px-3.5 py-2 rounded-[3px] border border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 no-print">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/15 hover:bg-white/25 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/10 hover:bg-white/20 border border-white/20 rounded-[3px] text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
             title="Back to Gateway (Esc)"
           >
-            <ArrowLeft size={14} />
+            <ArrowLeft size={13} />
             <span>Esc</span>
           </button>
-          <div>
-            <h1 className="text-lg font-extrabold uppercase tracking-tight text-amber-300 flex items-center gap-2">
-              <Users size={19} className="text-amber-300" />
-              Payroll &amp; Salary Ledger
+          <div className="flex items-center gap-2">
+            <h1 className="px-2 py-0.5 bg-[#0f766e] text-white rounded-[3px] text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
+              <Users size={13} />
+              <span>Payroll</span>
             </h1>
-            <p className="text-xs text-sky-200 mt-0.5">
-              Manage Employee profiles, log Attendance cycles, auto-process pay components, and view detailed salary calculations.
+            <p className="text-[11px] text-slate-300 hidden md:block">
+              Employee profiles, Attendance cycles, and Salary processing
             </p>
           </div>
         </div>
-        <div className="flex bg-[#091b2e]/80 border border-white/20 p-1 rounded-lg text-xs leading-none font-bold gap-1 overflow-x-auto">
+        <div className="flex bg-[#091b2e] border border-white/20 p-0.5 rounded-[3px] text-[11px] leading-none font-bold gap-0.5 overflow-x-auto">
           <button 
             onClick={() => setActiveTab('employees')}
-            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer whitespace-nowrap ${activeTab === 'employees' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
+            className={`px-3 py-1.5 uppercase rounded-[3px] transition-colors cursor-pointer whitespace-nowrap ${activeTab === 'employees' ? 'bg-[#0f766e] text-white' : 'text-slate-200 hover:bg-white/10'}`}
           >
             [1] Employees
           </button>
           <button 
             onClick={() => setActiveTab('attendance')}
-            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer whitespace-nowrap ${activeTab === 'attendance' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
+            className={`px-3 py-1.5 uppercase rounded-[3px] transition-colors cursor-pointer whitespace-nowrap ${activeTab === 'attendance' ? 'bg-[#0f766e] text-white' : 'text-slate-200 hover:bg-white/10'}`}
           >
             [2] Attendance
           </button>
           <button 
             onClick={() => setActiveTab('generate')}
-            className={`px-3.5 py-2 uppercase rounded-md transition-colors cursor-pointer whitespace-nowrap ${activeTab === 'generate' ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs' : 'text-sky-100 hover:bg-white/10'}`}
+            className={`px-3 py-1.5 uppercase rounded-[3px] transition-colors cursor-pointer whitespace-nowrap ${activeTab === 'generate' ? 'bg-[#0f766e] text-white' : 'text-slate-200 hover:bg-white/10'}`}
           >
             [3] Process Wages
           </button>

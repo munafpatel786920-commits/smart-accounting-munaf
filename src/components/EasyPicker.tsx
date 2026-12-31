@@ -22,6 +22,9 @@ interface EasyPickerProps {
   createNewLabel?: string;
   onSecondaryAction?: () => void;
   secondaryActionLabel?: string;
+  onAfterSelect?: () => void;
+  onEmptyEnter?: () => void;
+  allowTypeToOpen?: boolean;
   disabled?: boolean;
   className?: string;
 }
@@ -37,10 +40,14 @@ export default function EasyPicker({
   createNewLabel = 'Create New',
   onSecondaryAction,
   secondaryActionLabel,
+  onAfterSelect,
+  onEmptyEnter,
+  allowTypeToOpen = true,
   disabled = false,
   className = ''
 }: EasyPickerProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
   const [search, setSearch] = useState('');
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [coords, setCoords] = useState<{ top: number; left: number; width: number; openUp: boolean }>({
@@ -53,6 +60,8 @@ export default function EasyPicker({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const pendingSearchRef = useRef<string | null>(null);
 
   const selectedOption = useMemo(
     () => options.find((o) => o.value === value),
@@ -90,18 +99,41 @@ export default function EasyPicker({
   useEffect(() => {
     if (isOpen) {
       updatePosition();
-      setHighlightedIndex(0);
-      setTimeout(() => searchInputRef.current?.focus(), 20);
+      if (pendingSearchRef.current !== null) {
+        setSearch(pendingSearchRef.current);
+        pendingSearchRef.current = null;
+        setHighlightedIndex(0);
+      } else {
+        const selectedIdx = value ? options.findIndex((o) => o.value === value) : -1;
+        setHighlightedIndex(selectedIdx >= 0 ? selectedIdx : 0);
+      }
+      setTimeout(() => {
+        const input = searchInputRef.current;
+        if (input) {
+          input.focus();
+          const len = input.value.length;
+          input.setSelectionRange(len, len);
+        }
+      }, 15);
       window.addEventListener('resize', updatePosition);
       window.addEventListener('scroll', updatePosition, true);
     } else {
       setSearch('');
+      pendingSearchRef.current = null;
     }
     return () => {
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const el = optionRefs.current[highlightedIndex];
+    if (el) {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlightedIndex, isOpen]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -120,30 +152,135 @@ export default function EasyPicker({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [isOpen]);
 
-  const handleSelect = (val: string) => {
+  const handleSelect = (val: string, advance = false) => {
     onChange(val);
     setIsOpen(false);
     setSearch('');
+    if (advance && onAfterSelect) {
+      setTimeout(() => {
+        onAfterSelect();
+      }, 25);
+    }
+  };
+
+  const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+
+    // Alt+C directly opens Create New modal
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
+      if (onCreateNew) {
+        e.preventDefault();
+        e.stopPropagation();
+        onCreateNew();
+      }
+      return;
+    }
+
+    // Enter: empty item jumps to narration if configured; empty otherwise opens list; filled advances
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!value) {
+        if (onEmptyEnter) {
+          onEmptyEnter();
+        } else {
+          setIsOpen(true);
+        }
+      } else if (onAfterSelect) {
+        onAfterSelect();
+      } else {
+        setIsOpen(true);
+      }
+      return;
+    }
+
+    // Space opens dropdown without submitting/advancing
+    if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsOpen(true);
+      return;
+    }
+
+    // Type-to-open like Tally Prime
+    if (
+      allowTypeToOpen &&
+      e.key.length === 1 &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      pendingSearchRef.current = e.key;
+      setIsOpen(true);
+    }
   };
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
+      if (onCreateNew) {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsOpen(false);
+        setSearch('');
+        onCreateNew();
+      }
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsOpen(false);
+      setSearch('');
+      window.dispatchEvent(new CustomEvent('tally-ctrl-a', { cancelable: true }));
+      return;
+    }
+
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      e.stopPropagation();
       setHighlightedIndex((prev) => Math.min(prev + 1, Math.max(filteredOptions.length - 1, 0)));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      e.stopPropagation();
       setHighlightedIndex((prev) => Math.max(prev - 1, 0));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();
+      if (!search.trim() && !value && onEmptyEnter && filteredOptions.length === 0) {
+        setIsOpen(false);
+        setSearch('');
+        onEmptyEnter();
+        return;
+      }
       const chosen = filteredOptions[highlightedIndex];
       if (chosen) {
-        handleSelect(chosen.value);
+        handleSelect(chosen.value, true);
+      } else if (!search.trim() && onEmptyEnter) {
+        setIsOpen(false);
+        setSearch('');
+        onEmptyEnter();
+      }
+    } else if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      const chosen = filteredOptions[highlightedIndex];
+      if (chosen && search.trim()) {
+        handleSelect(chosen.value, true);
+      } else {
+        setIsOpen(false);
+        setSearch('');
+        if (onAfterSelect) {
+          setTimeout(() => onAfterSelect(), 20);
+        }
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       setIsOpen(false);
+      setSearch('');
       triggerRef.current?.focus();
     }
   };
@@ -156,12 +293,18 @@ export default function EasyPicker({
         disabled={disabled}
         data-tally-field={tallyField}
         onClick={() => !disabled && setIsOpen((prev) => !prev)}
+        onKeyDown={handleTriggerKeyDown}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
         className={`w-full flex items-center justify-between gap-2 bg-white border border-slate-300 hover:border-blue-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 rounded-lg px-3 py-2 text-left text-xs transition-all outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
       >
         <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
           {selectedOption ? (
             <>
-              <span className="font-semibold text-slate-900 truncate">{selectedOption.label}</span>
+              <span className="inline-flex items-center gap-0.5 min-w-0 truncate">
+                <span className="font-semibold text-slate-900 truncate">{selectedOption.label}</span>
+                {isFocused && !isOpen && <span className="tally-caret-blink" aria-hidden="true" />}
+              </span>
               {selectedOption.meta && (
                 <span className="text-[11px] font-mono text-slate-500 shrink-0 hidden sm:inline">
                   {selectedOption.meta}
@@ -169,7 +312,10 @@ export default function EasyPicker({
               )}
             </>
           ) : (
-            <span className="text-slate-400 font-normal truncate">{placeholder}</span>
+            <span className="inline-flex items-center gap-0.5 min-w-0 truncate">
+              {isFocused && !isOpen && <span className="tally-caret-blink" aria-hidden="true" />}
+              <span className="text-slate-400 font-normal truncate">{placeholder}</span>
+            </span>
           )}
         </div>
         <ChevronDown
@@ -240,9 +386,10 @@ export default function EasyPicker({
                   return (
                     <button
                       key={opt.value}
+                      ref={(el) => { optionRefs.current[idx] = el; }}
                       type="button"
                       onMouseEnter={() => setHighlightedIndex(idx)}
-                      onClick={() => handleSelect(opt.value)}
+                      onClick={() => handleSelect(opt.value, true)}
                       className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
                         isSelected
                           ? 'bg-blue-50 text-blue-800 font-semibold'

@@ -142,7 +142,7 @@ export const computePartyAgeingAlerts = (params: {
         ? ledger.creditPeriod
         : defaultCreditDays;
 
-    const invoiceTypes = mode === 'RECEIVABLES' ? ['Sales', 'Debit Note'] : ['Purchase', 'Credit Note'];
+    const invoiceTypes = mode === 'RECEIVABLES' ? ['Sales', 'Debit Note', 'Purchase Return'] : ['Purchase', 'Credit Note', 'Sales Return'];
     const bills = relevantVouchers
       .filter((v) => v.ledgerId === ledger.id && invoiceTypes.includes(v.type))
       .sort((a, b) => b.date.localeCompare(a.date)); // newest first allocates pending balance

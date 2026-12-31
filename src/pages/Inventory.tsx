@@ -274,9 +274,47 @@ export default function Inventory() {
       }
     };
 
+    const onAltC = (ev: Event) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (isModalOpen || deletingProduct || selectedSummaryProduct || isScannerModalOpen || isImportModalOpen) return;
+      ev.preventDefault();
+      setEditingId(null);
+      setAdditionalBarcodeInput('');
+      setFormData({
+        name: '',
+        sku: generateUniqueSku(products),
+        stockGroup: selectedStockGroup !== 'ALL' ? selectedStockGroup : 'Primary',
+        hsnCode: '',
+        barcode: '',
+        barcodeType: 'Code 128',
+        additionalBarcodes: [],
+        unit: 'Pcs',
+        openingStock: 0,
+        stockQuantity: 0,
+        purchasePrice: 0,
+        salesPrice: 0,
+        gstRate: 18
+      });
+      setIsModalOpen(true);
+    };
+
+    const onCtrlA = (ev: Event) => {
+      if (document.querySelector('[data-global-modal="true"]')) return;
+      if (isModalOpen && !isCreatingUnitInline && !isCreatingStockGroupInline) {
+        ev.preventDefault();
+        void handleSubmit({ preventDefault: () => {} } as unknown as React.FormEvent);
+      }
+    };
+
+    window.addEventListener('tally-alt-c', onAltC);
+    window.addEventListener('tally-ctrl-a', onCtrlA);
     window.addEventListener('keydown', handleKeyDown, { capture: true });
-    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isModalOpen, isCreatingUnitInline, deletingProduct, selectedSummaryProduct, selectedIndex, filteredProducts, isGroupListView, displayStockGroupNames, selectedStockGroup, navigate, products]);
+    return () => {
+      window.removeEventListener('tally-alt-c', onAltC);
+      window.removeEventListener('tally-ctrl-a', onCtrlA);
+      window.removeEventListener('keydown', handleKeyDown, { capture: true });
+    };
+  }, [isModalOpen, isCreatingUnitInline, isCreatingStockGroupInline, isScannerModalOpen, isImportModalOpen, deletingProduct, selectedSummaryProduct, selectedIndex, filteredProducts, isGroupListView, displayStockGroupNames, selectedStockGroup, navigate, products]);
   
   useEffect(() => {
     if (searchParams.get('action') === 'create') {
@@ -413,7 +451,7 @@ export default function Inventory() {
   const handleCreateInlineUnit = async () => {
     const symbol = newUnitData.symbol.trim();
     if (!symbol) {
-      toast.error('Unit symbol likhein (e.g. Pkt, Doz, Tin)');
+      toast.error('Please enter a unit symbol (e.g. Pkt, Doz, Tin)');
       newUnitSymbolRef.current?.focus();
       return;
     }
@@ -469,7 +507,7 @@ export default function Inventory() {
   const handleCreateInlineStockGroup = async () => {
     const groupName = newStockGroupName.trim();
     if (!groupName) {
-      toast.error('Stock group name likhein (e.g. Electronics)');
+      toast.error('Please enter a stock group name (e.g. Electronics)');
       newStockGroupRef.current?.focus();
       return;
     }
@@ -780,10 +818,10 @@ export default function Inventory() {
   };
 
   return (
-    <div 
+    <div
       ref={mainContainerRef}
       tabIndex={0}
-      className="h-full flex flex-col bg-[#e8eef5] overflow-hidden outline-none font-sans text-slate-900"
+      className="h-full flex flex-col bg-white overflow-hidden outline-none font-sans text-slate-900"
     >
       {error && (
         <div className="m-4 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-start gap-3 no-print">
@@ -809,17 +847,21 @@ export default function Inventory() {
         </div>
       )}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] border-b border-[#1d4873] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0 text-white rounded-xl shadow-sm">
-          <div>
-            <h2 className="text-base font-extrabold tracking-tight text-white">{t('list_of_stock_items')}</h2>
-            <p className="text-[11px] text-sky-200 font-medium tabular-nums">{filteredProducts.length} stock items tracked</p>
+        <div className="bg-[#0c2038] border-b border-slate-700 px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 shrink-0 text-white">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-[3px] bg-[#0f766e] text-white text-[10.5px] font-bold uppercase tracking-tight shrink-0">
+              Inventory
+            </span>
+            <h2 className="text-[13px] font-bold tracking-tight text-white truncate">{t('list_of_stock_items')}</h2>
+            <span className="hidden sm:inline text-[11px] text-slate-300 font-mono tabular-nums">({filteredProducts.length})</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sky-200" size={14} />
               <input
                 type="text"
-                placeholder="Search name, SKU, barcode, HSN..."
+                data-global-search="true"
+                placeholder="Search name, SKU, barcode, HSN (Ctrl+F)..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-8 pr-3 py-1.5 bg-white/10 text-white placeholder-sky-200/70 border border-white/20 rounded-lg text-xs font-medium outline-none w-56 focus:border-amber-300 focus:bg-white/15"

@@ -22,6 +22,11 @@ import {
   Building2,
   Tag,
   Landmark,
+  Sliders,
+  Compass,
+  FolderTree,
+  Warehouse,
+  Scale,
   X
 } from 'lucide-react';
 
@@ -63,39 +68,67 @@ export default function GoToModal({ isOpen, onClose }: GoToModalProps) {
 
   const baseOptions: GoToOption[] = useMemo(() => [
     // 1-Click Fast Actions
-    { id: 'act_sales', label: 'New Sale Bill (Invoice)', subLabel: 'Create customer GST invoice', path: '/vouchers', state: { defaultType: 'Sales', viewMode: 'entry' }, icon: Receipt, category: 'Quick Action', shortcut: 'F8' },
-    { id: 'act_purchase', label: 'New Purchase Bill', subLabel: 'Record supplier purchase', path: '/vouchers', state: { defaultType: 'Purchase', viewMode: 'entry' }, icon: ShoppingCart, category: 'Quick Action', shortcut: 'F9' },
-    { id: 'act_receipt', label: 'Receive Money (Receipt)', subLabel: 'Customer payment received', path: '/vouchers', state: { defaultType: 'Receipt', viewMode: 'entry' }, icon: ArrowDownLeft, category: 'Quick Action', shortcut: 'F6' },
-    { id: 'act_payment', label: 'Pay Money (Payment)', subLabel: 'Supplier or expense payment', path: '/vouchers', state: { defaultType: 'Payment', viewMode: 'entry' }, icon: ArrowUpRight, category: 'Quick Action', shortcut: 'F5' },
-    { id: 'act_party', label: 'Add Customer / Party Ledger', subLabel: 'Create party or account', path: '/ledgers?action=create', icon: UserPlus, category: 'Quick Action' },
+    { id: 'act_sales', label: 'New Sale Bill (Invoice)', subLabel: 'Create customer tax invoice', path: '/vouchers', state: { defaultType: 'Sales', viewMode: 'entry', ts: Date.now() }, icon: Receipt, category: 'Quick Action', shortcut: 'F8' },
+    { id: 'act_purchase', label: 'New Purchase Bill', subLabel: 'Record supplier purchase', path: '/vouchers', state: { defaultType: 'Purchase', viewMode: 'entry', ts: Date.now() }, icon: ShoppingCart, category: 'Quick Action', shortcut: 'F9' },
+    { id: 'act_receipt', label: 'Receive Money (Receipt)', subLabel: 'Customer payment received', path: '/vouchers', state: { defaultType: 'Receipt', viewMode: 'entry', ts: Date.now() }, icon: ArrowDownLeft, category: 'Quick Action', shortcut: 'F6' },
+    { id: 'act_payment', label: 'Pay Money (Payment)', subLabel: 'Supplier or expense payment', path: '/vouchers', state: { defaultType: 'Payment', viewMode: 'entry', ts: Date.now() }, icon: ArrowUpRight, category: 'Quick Action', shortcut: 'F5' },
+    { id: 'act_contra', label: 'Contra Entry (Cash / Bank)', subLabel: 'Deposit, withdraw or internal transfer', path: '/vouchers', state: { defaultType: 'Contra', viewMode: 'entry', ts: Date.now() }, icon: Landmark, category: 'Quick Action', shortcut: 'F4' },
+    { id: 'act_journal', label: 'Journal Entry (Adjustment)', subLabel: 'Non-cash adjustment voucher', path: '/vouchers', state: { defaultType: 'Journal', viewMode: 'entry', ts: Date.now() }, icon: FileText, category: 'Quick Action', shortcut: 'F7' },
+    { id: 'act_party', label: 'Add Customer / Party Ledger', subLabel: 'Create party or account', path: '/ledgers?action=create', icon: UserPlus, category: 'Quick Action', shortcut: 'Alt+C' },
     { id: 'act_item', label: 'Add Stock Item (Product)', subLabel: 'Create inventory item', path: '/inventory?action=create', icon: PackagePlus, category: 'Quick Action' },
 
-    // Core Pages & Reports
-    { id: 'dash', label: 'Dashboard Overview', path: '/dashboard', icon: LayoutDashboard, category: 'Pages' },
+    // Core Pages & Navigation
+    { id: 'dash', label: 'Dashboard Overview', path: '/dashboard', icon: LayoutDashboard, category: 'Pages', shortcut: 'Alt+M' },
+    { id: 'gateway', label: 'Gateway of Smart Accounting (Classic Menu)', subLabel: 'Keyboard-driven Tally-style main menu', path: '/gateway', icon: Compass, category: 'Pages' },
     { id: 'vouchers', label: 'All Vouchers & Day Book', path: '/vouchers', icon: FileText, category: 'Transactions' },
-    { id: 'daybook', label: 'Day Book Report', path: '/reports?type=DAYBOOK', icon: FileText, category: 'Reports' },
-    { id: 'ledgers', label: 'Parties & Ledgers', path: '/ledgers', icon: BookOpen, category: 'Masters' },
-    { id: 'inventory_list', label: 'Products & Stock List', path: '/inventory', icon: Package, category: 'Masters' },
-    { id: 'price_lists', label: 'Price Lists & Price Levels', subLabel: 'Wholesale, Retail & quantity slabs', path: '/price-lists', icon: Tag, category: 'Masters' },
-    { id: 'inventory_rep', label: 'Stock Summary Report', path: '/reports?type=STOCK', icon: Package, category: 'Reports' },
-    { id: 'pl', label: 'Profit & Loss Statement', path: '/reports?type=PL', icon: BarChart3, category: 'Reports' },
-    { id: 'bs', label: 'Balance Sheet', path: '/reports?type=BS', icon: BarChart3, category: 'Reports' },
-    { id: 'gst', label: 'GST & HSN Summary Report', path: '/reports?type=GST', icon: FileText, category: 'Reports' },
-    { id: 'outstanding', label: 'Pending Receivables & Payables', path: '/reports?type=OUTSTANDING', icon: FileText, category: 'Reports' },
-    { id: 'trial_balance', label: 'Trial Balance', path: '/reports?type=TRIAL_BALANCE', icon: BarChart3, category: 'Reports' },
-    { id: 'ratio_analysis', label: 'Ratio Analysis', path: '/reports?type=RATIO_ANALYSIS', icon: BarChart3, category: 'Reports' },
-    { id: 'cash_flow', label: 'Cash Flow Statement', path: '/reports?type=CASH_FLOW', icon: BarChart3, category: 'Reports' },
-    { id: 'brs', label: 'Bank Reconciliation (BRS)', path: '/reports?type=BRS', icon: BarChart3, category: 'Reports' },
     { id: 'cheque_print', label: 'Cheque Printing (SBI, HDFC, ICICI, Axis)', subLabel: 'Direct CTS-2010 cheque print & alignment', path: '/cheque-printing', icon: Landmark, category: 'Transactions' },
-    ...(activeCompany?.enableCostCenters !== false ? [{ id: 'cost_centers', label: 'Cost Centres', path: '/cost-centers', icon: Package, category: 'Masters' }] : []),
+
+    // Masters
+    { id: 'masters_hub', label: 'Master Hub (Create / Alter / Display)', path: '/masters', icon: Sliders, category: 'Masters' },
+    { id: 'ledgers', label: 'All Ledgers', path: '/ledgers', icon: BookOpen, category: 'Masters' },
+    { id: 'bank_accounts', label: 'Bank Accounts (Ledgers)', path: '/ledgers?filter=bank', icon: Landmark, category: 'Masters' },
+    { id: 'tax_ledgers', label: 'Tax Ledgers (CGST / SGST / IGST / UTGST / TDS)', path: '/ledgers?filter=tax', icon: Receipt, category: 'Masters' },
+    { id: 'groups', label: 'Account Groups', path: '/groups', icon: FolderTree, category: 'Masters' },
+    { id: 'voucher_types', label: 'Voucher Types (Numbering & Rules)', path: '/voucher-types', icon: FileText, category: 'Masters' },
+    { id: 'inventory_list', label: 'Stock Items (Products)', path: '/inventory', icon: Package, category: 'Masters' },
+    { id: 'stock_groups', label: 'Stock Groups', path: '/stock-groups', icon: FolderTree, category: 'Masters' },
+    { id: 'units', label: 'Units of Measurement', path: '/units', icon: Scale, category: 'Masters' },
+    { id: 'godowns', label: 'Godowns / Warehouses', path: '/godowns', icon: Warehouse, category: 'Masters' },
+    { id: 'price_lists', label: 'Price Lists & Price Levels', subLabel: 'Wholesale, Retail & quantity slabs', path: '/price-lists', icon: Tag, category: 'Masters' },
+    ...(activeCompany?.enableCostCenters !== false ? [{ id: 'cost_centers', label: 'Cost Centres & Cost Categories', path: '/cost-centers', icon: Package, category: 'Masters' }] : []),
     ...(activeCompany?.enableBudgetsAndScenarios !== false ? [
       { id: 'budgets_hub', label: 'Budgets & Scenarios', path: '/budgets', icon: Plus, category: 'Masters' },
+    ] : []),
+    ...(activeCompany?.enablePayroll ? [{ id: 'payroll', label: 'Payroll Management', path: '/payroll', icon: FileText, category: 'Masters' }] : []),
+
+    // Accounting & Inventory Reports
+    { id: 'all_reports', label: 'All Reports Hub', path: '/reports', icon: BarChart3, category: 'Reports' },
+    { id: 'daybook', label: 'Day Book Report', path: '/reports?type=DAYBOOK', icon: FileText, category: 'Reports' },
+    { id: 'cash_book', label: 'Cash Book', path: '/reports?type=CASH_BOOK', icon: BookOpen, category: 'Reports' },
+    { id: 'bank_book', label: 'Bank Book', path: '/reports?type=BANK_BOOK', icon: Landmark, category: 'Reports' },
+    { id: 'ledger_rep', label: 'Ledger Statement', path: '/reports?type=LEDGER', icon: BookOpen, category: 'Reports' },
+    { id: 'trial_balance', label: 'Trial Balance', path: '/reports?type=TRIAL_BALANCE', icon: BarChart3, category: 'Reports' },
+    { id: 'pl', label: 'Profit & Loss Statement', path: '/reports?type=PL', icon: BarChart3, category: 'Reports' },
+    { id: 'bs', label: 'Balance Sheet', path: '/reports?type=BS', icon: BarChart3, category: 'Reports' },
+    { id: 'receivables', label: 'Outstanding Receivables', path: '/reports?type=OUTSTANDING&sub=RECEIVABLES', icon: ArrowDownLeft, category: 'Reports' },
+    { id: 'payables', label: 'Outstanding Payables', path: '/reports?type=OUTSTANDING&sub=PAYABLES', icon: ArrowUpRight, category: 'Reports' },
+    { id: 'sales_reg', label: 'Sales Register', path: '/reports?type=SALES_REGISTER', icon: Receipt, category: 'Reports' },
+    { id: 'purchase_reg', label: 'Purchase Register', path: '/reports?type=PURCHASE_REGISTER', icon: ShoppingCart, category: 'Reports' },
+    { id: 'gst', label: 'GST & HSN Summary Report', path: '/reports?type=GST', icon: FileText, category: 'Reports' },
+    { id: 'inventory_rep', label: 'Stock Summary & Item Profitability', path: '/reports?type=STOCK', icon: Package, category: 'Reports' },
+    { id: 'stock_movement', label: 'Stock Movement (Inward / Outward)', path: '/reports?type=STOCK_MOVEMENT', icon: Package, category: 'Reports' },
+    { id: 'cash_flow', label: 'Cash Flow Statement', path: '/reports?type=CASH_FLOW', icon: BarChart3, category: 'Reports' },
+    { id: 'fund_flow', label: 'Fund Flow Statement', path: '/reports?type=FUND_FLOW', icon: BarChart3, category: 'Reports' },
+    { id: 'ratio_analysis', label: 'Ratio Analysis', path: '/reports?type=RATIO_ANALYSIS', icon: BarChart3, category: 'Reports' },
+    { id: 'brs', label: 'Bank Reconciliation (BRS)', path: '/reports?type=BRS', icon: BarChart3, category: 'Reports' },
+    ...(activeCompany?.enableBudgetsAndScenarios !== false ? [
       { id: 'budget_variance', label: 'Budget Variance Report', path: '/reports?type=BUDGET_VARIANCE', icon: BarChart3, category: 'Reports' },
       { id: 'scenario_report', label: 'Scenario Projection Report', path: '/reports?type=SCENARIO_REPORT', icon: BarChart3, category: 'Reports' },
     ] : []),
-    ...(activeCompany?.enablePayroll ? [{ id: 'payroll', label: 'Payroll Management', path: '/payroll', icon: FileText, category: 'Masters' }] : []),
+
     { id: 'company', label: 'Companies & Backup', path: '/company', icon: Building2, category: 'System' },
-    { id: 'settings', label: 'Settings & Features', path: '/settings', icon: Settings, category: 'System' },
+    { id: 'features', label: 'Company Features (F11)', path: '/settings?tab=features', icon: Settings, category: 'System' },
+    { id: 'settings', label: 'Settings & Configuration (F12)', path: '/settings?tab=configure', icon: Settings, category: 'System' },
   ], [activeCompany?.enableCostCenters, activeCompany?.enableBudgetsAndScenarios, activeCompany?.enablePayroll]);
 
   const filteredOptions = useMemo(() => {

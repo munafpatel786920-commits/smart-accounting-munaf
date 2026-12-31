@@ -57,6 +57,8 @@ const STANDARD_VOUCHER_TYPES = [
   'Contra',
   'Credit Note',
   'Debit Note',
+  'Sales Return',
+  'Purchase Return',
 ];
 
 function getDefaultFyDates(fy?: string) {
@@ -550,44 +552,43 @@ export default function BudgetsScenarios() {
   );
 
   return (
-    <div className="space-y-5 font-sans text-slate-800">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-sm">
-        <div className="flex items-center gap-3.5">
-          <div className="p-2.5 bg-white/10 border border-white/20 rounded-xl text-amber-300 shrink-0">
-            {activeTab === 'budgets' ? <Target size={22} /> : <GitBranch size={22} />}
-          </div>
-          <div>
-            <h1 className="text-lg font-extrabold tracking-tight text-white">Budgets &amp; Scenarios</h1>
-            <p className="text-xs text-sky-200 mt-0.5">
-              Plan group or ledger spending targets and simulate what-if financial scenarios
+    <div className="space-y-3 font-sans text-slate-800">
+      {/* Classic Header Bar */}
+      <div className="bg-[#0c2038] text-white px-3.5 py-2 rounded-[3px] border border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold rounded-[3px] transition-colors cursor-pointer shrink-0"
+            title="Back (Esc)"
+          >
+            <ArrowLeft size={13} />
+            <span>Esc</span>
+          </button>
+          <div className="flex items-center gap-2">
+            <h1 className="px-2 py-0.5 bg-[#0f766e] text-white rounded-[3px] text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
+              {activeTab === 'budgets' ? <Target size={13} /> : <GitBranch size={13} />}
+              <span>Budgets &amp; Scenarios</span>
+            </h1>
+            <p className="text-[11px] text-slate-300 hidden md:block">
+              Spending targets and what-if financial scenarios
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="inline-flex items-center gap-1 px-3 py-2 bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer"
-            title="Back (Esc)"
-          >
-            <ArrowLeft size={14} />
-            <span>Esc</span>
-          </button>
-
+        <div className="flex flex-wrap items-center gap-2">
           {/* Segmented Tab Switcher */}
-          <div className="flex items-center gap-1 p-1 bg-slate-900/40 border border-white/15 rounded-lg">
+          <div className="flex items-center gap-0.5 p-0.5 bg-[#091b2e] border border-white/20 rounded-[3px]">
             <button
               type="button"
               onClick={() => {
                 setActiveTab('budgets');
                 setSearchParams({ tab: 'budgets' }, { replace: true });
               }}
-              className={`px-3.5 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3 py-1 text-[11px] uppercase font-bold rounded-[3px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'budgets'
-                  ? 'bg-white text-[#0f2942] shadow-xs'
-                  : 'text-sky-100 hover:text-white hover:bg-white/10'
+                  ? 'bg-[#0f766e] text-white'
+                  : 'text-slate-200 hover:text-white hover:bg-white/10'
               }`}
             >
               Budgets ({budgets.length})
@@ -598,10 +599,10 @@ export default function BudgetsScenarios() {
                 setActiveTab('scenarios');
                 setSearchParams({ tab: 'scenarios' }, { replace: true });
               }}
-              className={`px-3.5 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`px-3 py-1 text-[11px] uppercase font-bold rounded-[3px] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeTab === 'scenarios'
-                  ? 'bg-white text-[#0f2942] shadow-xs'
-                  : 'text-sky-100 hover:text-white hover:bg-white/10'
+                  ? 'bg-[#0f766e] text-white'
+                  : 'text-slate-200 hover:text-white hover:bg-white/10'
               }`}
             >
               Scenarios ({scenarios.length})
@@ -611,9 +612,9 @@ export default function BudgetsScenarios() {
           <button
             type="button"
             onClick={activeTab === 'budgets' ? openCreateBudgetModal : openCreateScenarioModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0f766e] hover:bg-[#0d625c] text-white text-xs font-bold rounded-[3px] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Plus size={15} />
+            <Plus size={14} />
             <span>{activeTab === 'budgets' ? 'Create Budget' : 'Create Scenario'}</span>
           </button>
         </div>

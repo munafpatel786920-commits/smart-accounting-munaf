@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
 import { dataService, authService } from '../services/dataService';
 import { Company } from '../types';
 import { 
@@ -14,6 +15,8 @@ import { getCountryTaxInfo } from '../constants';
 
 export default function Settings() {
   const { t } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') === 'configure' ? 'configure' : 'features';
   const { activeCompany, setActiveCompany, refreshCompanies, isOfflineMode, environment } = useCompany();
   const [saving, setSaving] = useState(false);
   const [backupLoading, setBackupLoading] = useState(false);
@@ -210,147 +213,153 @@ export default function Settings() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 font-sans text-slate-800 pb-12">
+    <div className="max-w-5xl mx-auto space-y-3 font-sans text-slate-800 pb-10">
       
-      {/* Executive Header Banner */}
-      <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-5 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-md">
-        <div>
-          <h1 className="text-lg font-extrabold uppercase tracking-tight text-white flex items-center gap-2.5">
-            <SlidersHorizontal size={20} className="text-amber-300" />
-            <span>Company Features &amp; Architecture</span>
+      {/* Classic Header Bar */}
+      <div className="bg-[#0c2038] text-white px-3.5 py-2 rounded-[3px] border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <h1 className="px-2 py-0.5 bg-[#0f766e] text-white rounded-[3px] text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
+            <SlidersHorizontal size={13} />
+            <span>{activeTab === 'configure' ? 'F12: General Configuration' : 'F11: Company Features'}</span>
           </h1>
-          <p className="text-xs text-sky-200 mt-1">
-            Manage features, local backups, SQLite database, and cloud settings for <span className="font-bold text-amber-300">{activeCompany.name}</span>.
+          <p className="text-[11px] text-slate-300">
+            {activeCompany.name}
           </p>
         </div>
 
-        {/* Dual Version Storage Card */}
-        <div className="flex items-center space-x-2.5 bg-white/10 px-3.5 py-2 rounded-lg border border-white/20">
-          {isOfflineMode ? (
-            <>
-              <HardDrive size={16} className="text-emerald-300" />
-              <div className="flex flex-col">
-                <span className="text-[11px] font-bold uppercase text-emerald-300 leading-none">Offline Desktop Mode</span>
-                <span className="text-[10px] text-sky-200 mt-0.5">SQLite Local PC Storage</span>
-              </div>
-            </>
-          ) : (
-            <>
-              <Cloud size={16} className="text-amber-300" />
-              <div className="flex flex-col">
-                <span className="text-[11px] font-bold uppercase text-white leading-none">Online Web Mode</span>
-                <span className="text-[10px] text-sky-200 mt-0.5">Google Firebase Firestore</span>
-              </div>
-            </>
-          )}
+        {/* F11 vs F12 Tabs */}
+        <div className="flex items-center gap-1 bg-[#091b2e] p-0.5 rounded-[3px] border border-white/20 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSearchParams({ tab: 'features' }, { replace: true })}
+            className={`px-3 py-1 text-[11px] font-bold uppercase rounded-[3px] transition-colors cursor-pointer ${
+              activeTab === 'features' ? 'bg-[#0f766e] text-white' : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            F11: Features
+          </button>
+          <button
+            type="button"
+            onClick={() => setSearchParams({ tab: 'configure' }, { replace: true })}
+            className={`px-3 py-1 text-[11px] font-bold uppercase rounded-[3px] transition-colors cursor-pointer ${
+              activeTab === 'configure' ? 'bg-[#0f766e] text-white' : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            F12: Configure
+          </button>
         </div>
       </div>
 
-      {/* SECTION: Dual Architecture & Local SQLite Data Management */}
-      <div className="border border-slate-200 rounded-xl bg-white shadow-sm overflow-hidden">
-        <div className="bg-[#0f2942] px-5 py-3 flex items-center justify-between">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-2">
-            <Database size={15} />
-            <span>Data Storage, Backup &amp; SQLite Migration</span>
-          </h2>
-          <span className="text-[10px] bg-white/15 text-sky-100 px-2.5 py-0.5 rounded font-bold uppercase border border-white/20">
-            {isOfflineMode ? 'Desktop: SQLite .db' : 'Web: Cloud Firestore'}
-          </span>
-        </div>
-
-        <div className="p-5 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            {/* Card 1: Create Backup */}
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
-              <div>
-                <div className="font-bold text-[#0f2942] uppercase flex items-center gap-1.5 text-[11px]">
-                  <Download size={14} className="text-[#0f2942]" />
-                  <span>Create Timestamped Backup</span>
-                </div>
-                <p className="text-[11px] text-slate-500 font-sans mt-1.5">
-                  Generates a snapshot (<code className="bg-slate-200 px-1 rounded text-[10px]">SmartAccounting_Backup_*.db</code>) of all accounts, vouchers, products, and ledgers.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCreateBackup}
-                disabled={backupLoading}
-                className="w-full bg-[#0f2942] hover:bg-[#163d66] text-amber-300 py-2 px-3 rounded-lg font-extrabold uppercase text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                {backupLoading ? <RefreshCw size={12} className="animate-spin" /> : <Download size={12} />}
-                <span>Generate Backup File</span>
-              </button>
+      {activeTab === 'configure' ? (
+        /* F12: General Configuration & Data Backup */
+        <div className="space-y-4">
+          <div className="border border-slate-300 rounded-[3px] bg-white overflow-hidden">
+            <div className="bg-[#f8fafc] border-b-2 border-[#0c2038] px-4 py-2 flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#0c2038] flex items-center gap-2">
+                <Database size={14} />
+                <span>Data Storage, Backup &amp; SQLite Migration</span>
+              </h2>
+              <span className="text-[10px] bg-white text-[#0c2038] px-2 py-0.5 rounded-[3px] font-bold uppercase border border-slate-300">
+                {isOfflineMode ? 'Desktop: SQLite .db' : 'Web: Cloud Firestore'}
+              </span>
             </div>
 
-            {/* Card 2: Restore Backup */}
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
-              <div>
-                <div className="font-bold text-[#0f2942] uppercase flex items-center gap-1.5 text-[11px]">
-                  <Upload size={14} className="text-emerald-700" />
-                  <span>Restore Backup</span>
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                {/* Card 1: Create Backup */}
+                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
+                  <div>
+                    <div className="font-bold text-[#0f2942] uppercase flex items-center gap-1.5 text-[11px]">
+                      <Download size={14} className="text-[#0f2942]" />
+                      <span>Create Timestamped Backup</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 font-sans mt-1.5">
+                      Generates a snapshot (<code className="bg-slate-200 px-1 rounded text-[10px]">SmartAccounting_Backup_*.db</code>) of all accounts, vouchers, products, and ledgers.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCreateBackup}
+                    disabled={backupLoading}
+                    className="w-full bg-[#0f2942] hover:bg-[#163d66] text-amber-300 py-2 px-3 rounded-lg font-extrabold uppercase text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {backupLoading ? <RefreshCw size={12} className="animate-spin" /> : <Download size={12} />}
+                    <span>Generate Backup File</span>
+                  </button>
                 </div>
-                <p className="text-[11px] text-slate-500 font-sans mt-1.5">
-                  Restore database from an existing <code className="bg-slate-200 px-1 rounded text-[10px]">.db</code> or <code className="bg-slate-200 px-1 rounded text-[10px]">.json</code> file safely.
-                </p>
-              </div>
-              <input
-                type="file"
-                ref={backupFileInputRef}
-                onChange={handleFileRestore}
-                accept=".db,.json"
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => backupFileInputRef.current?.click()}
-                disabled={restoreLoading}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 px-3 rounded-lg font-bold uppercase text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                {restoreLoading ? <RefreshCw size={12} className="animate-spin" /> : <Upload size={12} />}
-                <span>Restore from File</span>
-              </button>
-            </div>
 
-            {/* Card 3: Import from Firebase */}
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
-              <div>
-                <div className="font-bold text-[#0f2942] uppercase flex items-center gap-1.5 text-[11px]">
-                  <ArrowDownToLine size={14} className="text-amber-600" />
-                  <span>Import from Firebase</span>
+                {/* Card 2: Restore Backup */}
+                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
+                  <div>
+                    <div className="font-bold text-[#0f2942] uppercase flex items-center gap-1.5 text-[11px]">
+                      <Upload size={14} className="text-emerald-700" />
+                      <span>Restore Backup</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 font-sans mt-1.5">
+                      Restore database from an existing <code className="bg-slate-200 px-1 rounded text-[10px]">.db</code> or <code className="bg-slate-200 px-1 rounded text-[10px]">.json</code> file safely.
+                    </p>
+                  </div>
+                  <input
+                    type="file"
+                    ref={backupFileInputRef}
+                    onChange={handleFileRestore}
+                    accept=".db,.json"
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => backupFileInputRef.current?.click()}
+                    disabled={restoreLoading}
+                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2 px-3 rounded-lg font-bold uppercase text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {restoreLoading ? <RefreshCw size={12} className="animate-spin" /> : <Upload size={12} />}
+                    <span>Restore from File</span>
+                  </button>
                 </div>
-                <p className="text-[11px] text-slate-500 font-sans mt-1.5">
-                  Populate local SQLite database with existing Firebase data while preserving IDs and accounts.
-                </p>
+
+                {/* Card 3: Import from Firebase */}
+                <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col justify-between space-y-3">
+                  <div>
+                    <div className="font-bold text-[#0f2942] uppercase flex items-center gap-1.5 text-[11px]">
+                      <ArrowDownToLine size={14} className="text-amber-600" />
+                      <span>Import from Firebase</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 font-sans mt-1.5">
+                      Populate local SQLite database with existing Firebase data while preserving IDs and accounts.
+                    </p>
+                  </div>
+                  <input
+                    type="file"
+                    ref={firebaseImportFileInputRef}
+                    onChange={handleFirebaseImportFile}
+                    accept=".json"
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => firebaseImportFileInputRef.current?.click()}
+                    disabled={importFirebaseLoading}
+                    className="w-full bg-amber-400 hover:bg-amber-300 text-slate-950 py-2 px-3 rounded-lg font-extrabold uppercase text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    {importFirebaseLoading ? <RefreshCw size={12} className="animate-spin" /> : <ArrowDownToLine size={12} />}
+                    <span>Import Firebase JSON</span>
+                  </button>
+                </div>
               </div>
-              <input
-                type="file"
-                ref={firebaseImportFileInputRef}
-                onChange={handleFirebaseImportFile}
-                accept=".json"
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => firebaseImportFileInputRef.current?.click()}
-                disabled={importFirebaseLoading}
-                className="w-full bg-amber-400 hover:bg-amber-300 text-slate-950 py-2 px-3 rounded-lg font-extrabold uppercase text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                {importFirebaseLoading ? <RefreshCw size={12} className="animate-spin" /> : <ArrowDownToLine size={12} />}
-                <span>Import Firebase JSON</span>
-              </button>
+
+              {lastBackupInfo && (
+                <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs flex items-center gap-1.5">
+                  <CheckCircle2 size={14} />
+                  <span>{lastBackupInfo}</span>
+                </div>
+              )}
             </div>
           </div>
-
-          {lastBackupInfo && (
-            <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs flex items-center gap-1.5">
-              <CheckCircle2 size={14} />
-              <span>{lastBackupInfo}</span>
-            </div>
-          )}
         </div>
-      </div>
+      ) : (
+        /* F11: Company Features Form */
+        <form onSubmit={handleSave} className="space-y-6">
 
-      <form onSubmit={handleSave} className="space-y-6">
         
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
 
@@ -680,6 +689,7 @@ export default function Settings() {
         </div>
 
       </form>
-    </div>
-  );
+        )}
+      </div>
+    );
 }

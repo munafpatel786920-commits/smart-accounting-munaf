@@ -1,26 +1,130 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth, db, authPersistenceReady } from '../firebase';
 import { markActiveSession, clearActiveSession } from '../lib/authSession';
 import { doc, getDoc, getDocFromServer, setDoc, query, collection, where, getDocs } from 'firebase/firestore';
 import { authService, isElectronEnvironment } from '../services/dataService';
 import { useTranslation } from 'react-i18next';
-import { LogIn, Mail, Lock, Shield, KeyRound, Eye, EyeOff, ArrowRight, Sun, Moon, CheckCircle2, HardDrive, Cloud, PlayCircle, Compass, Bot, Sparkles } from 'lucide-react';
+import {
+  LogIn,
+  Mail,
+  Lock,
+  Shield,
+  KeyRound,
+  Eye,
+  EyeOff,
+  ChevronRight,
+  ArrowLeft,
+  Sun,
+  Moon,
+  CheckCircle2,
+  PlayCircle,
+  Compass,
+  Maximize2,
+  Minimize2,
+  Play,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { useTheme } from '../lib/useTheme';
+import { useFullscreen } from '../lib/useFullscreen';
 import DemoVideoModal from '../components/DemoVideoModal';
 import QuickTour from '../components/QuickTour';
 import logoUrl from '../assets/images/global_software_logo_1781701883016.jpg';
 
 const LICENSE_PORTAL_URL = 'https://global-software-solutions-website-280090537452.asia-south1.run.app';
 
+type RightPanelView = 'menu' | 'login' | 'activate' | 'reactivate' | 'modules' | 'shortcuts';
+
+interface GatewayOption {
+  key: 'L' | 'A' | 'W' | 'F' | 'S';
+  title: string;
+  subtitle: string;
+  target: RightPanelView | 'DEMO';
+}
+
+const GATEWAY_OPTIONS: GatewayOption[] = [
+  {
+    key: 'L',
+    title: 'License Login',
+    subtitle: 'Sign in with Email / Login ID & Password · Cloud Sync',
+    target: 'login',
+  },
+  {
+    key: 'A',
+    title: 'Activate New License',
+    subtitle: 'First-time setup with Activation Key, Email ID & password',
+    target: 'activate',
+  },
+  {
+    key: 'W',
+    title: 'Start Free Workspace',
+    subtitle: 'Demo / Educational Mode (1st & 2nd dates · Local preview)',
+    target: 'DEMO',
+  },
+  {
+    key: 'F',
+    title: 'Suite Modules & Capabilities',
+    subtitle: 'Vouchers, multi-godown inventory, GST/VAT & payroll overview',
+    target: 'modules',
+  },
+  {
+    key: 'S',
+    title: 'Desktop Shortcut Keys',
+    subtitle: 'Keyboard navigation reference for rapid voucher entry',
+    target: 'shortcuts',
+  },
+];
+
+const CAPABILITY_ROWS = [
+  {
+    no: '01',
+    title: 'Multi-Country Tax & Currencies',
+    description: '22+ country presets (India, UAE, Saudi, UK, US, EU, Singapore) with automatic Currency, GST/VAT/Sales Tax & FY rules.',
+    scope: '22+ Presets',
+  },
+  {
+    no: '02',
+    title: 'Billing & Slab Price Lists',
+    description: 'Select a Price Level on Sales invoices to auto-fill quantity-slab rates, discounts, tax breakups & round-off.',
+    scope: 'Auto Slabs',
+  },
+  {
+    no: '03',
+    title: 'Multi-Godown & BOM Inventory',
+    description: 'Bill directly from any warehouse, monitor live closing stock, and convert raw materials via Bill of Materials.',
+    scope: 'Godown + BOM',
+  },
+  {
+    no: '04',
+    title: 'Statutory Reports & Cloud Books',
+    description: 'Instant Trial Balance, P&L, Balance Sheet, GSTR/VAT summaries, TDS, BRS & payroll inside isolated license books.',
+    scope: 'Live Books',
+  },
+];
+
+const DESKTOP_SHORTCUTS = [
+  { key: 'F2', action: 'Change Working Date', scope: 'Global' },
+  { key: 'F4', action: 'Contra Voucher Entry', scope: 'Vouchers' },
+  { key: 'F5', action: 'Payment Voucher Entry', scope: 'Vouchers' },
+  { key: 'F6', action: 'Receipt Voucher Entry', scope: 'Vouchers' },
+  { key: 'F7', action: 'Journal Voucher Entry', scope: 'Vouchers' },
+  { key: 'F8', action: 'Sales Invoice / Sales Voucher', scope: 'Vouchers' },
+  { key: 'F9', action: 'Purchase Invoice / Purchase Voucher', scope: 'Vouchers' },
+  { key: 'F10', action: 'Other Vouchers (Credit/Debit Note, Returns, Stock Journal)', scope: 'Vouchers' },
+  { key: 'Alt+C', action: 'Quick Create Ledger or Stock Item', scope: 'Inline' },
+  { key: 'Ctrl+A', action: 'Save Current Voucher or Master', scope: 'Forms' },
+  { key: 'Ctrl+F', action: 'Focus Search & Filter Box', scope: 'Lists' },
+  { key: 'Alt+G', action: 'Go To Any Report, Voucher, or Master', scope: 'Global' },
+  { key: 'Esc', action: 'Go Back / Close Current Panel', scope: 'Global' },
+];
+
 export default function Login() {
   const { t, i18n } = useTranslation();
   const { isDark, toggleTheme } = useTheme();
+  const { isFullscreen, toggleFullscreen } = useFullscreen();
 
-  // License Management Hub view mode:
-  // 'menu' (Tally-style startup license choice), 'login', 'activate', 'reactivate'
-  const [licenseView, setLicenseView] = useState<'menu' | 'login' | 'activate' | 'reactivate'>('menu');
+  const [licenseView, setLicenseView] = useState<RightPanelView>('menu');
+  const [activeMenuIndex, setActiveMenuIndex] = useState<number>(0);
 
   const [activationKey, setActivationKey] = useState('');
   const [email, setEmail] = useState('');
@@ -34,6 +138,83 @@ export default function Login() {
   const [showDemoVideo, setShowDemoVideo] = useState(false);
   const [showQuickTour, setShowQuickTour] = useState(false);
   const isOffline = isElectronEnvironment();
+
+  const switchView = useCallback((nextView: RightPanelView) => {
+    setError('');
+    setLicenseView(nextView);
+  }, []);
+
+  const handleEnterDemoMode = useCallback(async () => {
+    setError('');
+    setLoading(true);
+    try {
+      await authService.enterDemoMode();
+      toast.success('Demo Mode active — Voucher dates allowed: 1st & 2nd of every month.');
+    } catch (err: any) {
+      toast.error('Could not start Demo Mode: ' + (err?.message || 'Unknown error'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const executeOption = useCallback(
+    (option: GatewayOption) => {
+      if (option.target === 'DEMO') {
+        handleEnterDemoMode();
+      } else {
+        switchView(option.target);
+      }
+    },
+    [handleEnterDemoMode, switchView]
+  );
+
+  // Keyboard-driven gateway navigation (↑, ↓, Enter, Esc, L/A/W/F/S)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (showDemoVideo || showQuickTour) return;
+
+      const targetEl = e.target as HTMLElement | null;
+      const tag = targetEl?.tagName || '';
+      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable;
+
+      if (e.key === 'Escape' && licenseView !== 'menu') {
+        e.preventDefault();
+        switchView('menu');
+        return;
+      }
+
+      if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (licenseView === 'menu') {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setActiveMenuIndex((prev) => (prev + 1) % GATEWAY_OPTIONS.length);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setActiveMenuIndex((prev) => (prev - 1 + GATEWAY_OPTIONS.length) % GATEWAY_OPTIONS.length);
+          return;
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const chosen = GATEWAY_OPTIONS[activeMenuIndex];
+          if (chosen) executeOption(chosen);
+          return;
+        }
+        const upper = e.key.toUpperCase();
+        const matchedIdx = GATEWAY_OPTIONS.findIndex((o) => o.key === upper);
+        if (matchedIdx !== -1) {
+          e.preventDefault();
+          setActiveMenuIndex(matchedIdx);
+          executeOption(GATEWAY_OPTIONS[matchedIdx]);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [licenseView, activeMenuIndex, executeOption, switchView, showDemoVideo, showQuickTour]);
 
   // Handle standard login submit
   const handleSubmit = async (e: React.FormEvent) => {
@@ -65,7 +246,7 @@ export default function Login() {
           userDocExists = true;
           userDocData = docSnap.data();
         }
-      } catch (serverErr) {
+      } catch {
         const docSnap = await getDoc(doc(db, 'users', firebaseUser.uid));
         if (docSnap.exists()) {
           userDocExists = true;
@@ -81,8 +262,8 @@ export default function Login() {
             userDocExists = true;
             userDocData = qSnap.docs[0].data();
           }
-        } catch (e) {
-          console.warn('Error querying user doc by email:', e);
+        } catch (queryErr) {
+          console.warn('Error querying user doc by email:', queryErr);
         }
       }
 
@@ -112,17 +293,21 @@ export default function Login() {
             displayName: firebaseUser.displayName || 'Super Admin',
             role: 'admin',
             suspended: false,
-            createdAt: new Date().toISOString()
+            createdAt: new Date().toISOString(),
           };
           try {
             await setDoc(doc(db, 'users', firebaseUser.uid), newUserProfile, { merge: true });
-          } catch (e) {
-            console.warn('Could not save super admin profile doc:', e);
+          } catch (saveErr) {
+            console.warn('Could not save super admin profile doc:', saveErr);
           }
         }
       }
 
-      toast.success(cleanEmail === 'patelmunaf90@gmail.com' ? 'Welcome Super Admin! Opening Smart Accounting...' : 'Logged in successfully');
+      toast.success(
+        cleanEmail === 'patelmunaf90@gmail.com'
+          ? 'Welcome Super Admin! Opening Smart Accounting...'
+          : 'Logged in successfully'
+      );
     } catch (err: any) {
       clearActiveSession();
       if (err.code === 'auth/operation-not-allowed') {
@@ -171,14 +356,14 @@ export default function Login() {
       const response = await fetch('/api/auth/activate-key', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
         },
         body: JSON.stringify({
           activationKey: normalizedKey,
           email: cleanEmail,
           password: licenseView === 'activate' ? password : '',
-          mode: licenseView === 'reactivate' ? 'reactivate' : 'activate'
-        })
+          mode: licenseView === 'reactivate' ? 'reactivate' : 'activate',
+        }),
       });
 
       const result = await response.json().catch(() => ({}));
@@ -197,7 +382,7 @@ export default function Login() {
         toast.success('License activated & verified! Welcome to Smart Accounting.');
       } else {
         toast.success('License reactivated successfully. Please sign in.');
-        setLicenseView('login');
+        switchView('login');
       }
     } catch (err: any) {
       clearActiveSession();
@@ -212,480 +397,787 @@ export default function Login() {
   const passwordsMismatch = confirmPassword.length > 0 && password !== confirmPassword;
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-[#081529] via-[#0f2942] to-[#0b3b49] p-4 font-sans select-none relative">
-      {/* Top Bar: Theme, Language & Environment */}
-      <div className="absolute top-4 right-4 z-10 flex items-center gap-3">
-        <div className="flex items-center gap-1.5 bg-[#0b1c36]/80 backdrop-blur-md text-white px-3 py-1.5 text-xs rounded-lg border border-white/15 shadow-sm">
-          {isOffline ? (
-            <>
-              <HardDrive size={13} className="text-emerald-400" />
-              <span className="font-semibold text-emerald-300">Offline SQLite Desktop</span>
-            </>
-          ) : (
-            <>
-              <Cloud size={13} className="text-amber-400" />
-              <span className="font-semibold text-amber-300">Online Firebase Web</span>
-            </>
-          )}
-        </div>
-
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-white dark:bg-[#091526] text-slate-900 dark:text-slate-100 font-sans select-none">
+      {/* Top Navigation Bar (Strict 3-Zone Single-Row Contract) */}
+      <header className="bg-[#0c2038] text-white h-12 px-4 sm:px-6 flex items-center justify-between gap-8 border-b border-white/10 shrink-0">
+        {/* Zone 1: Single-line Brand Title */}
         <button
           type="button"
-          onClick={toggleTheme}
-          className={`p-2 rounded-lg border transition-colors cursor-pointer backdrop-blur-md ${
-            isDark
-              ? 'bg-amber-400 text-[#0f2942] border-amber-300'
-              : 'bg-[#0b1c36]/80 hover:bg-[#0f2942] text-amber-300 border-white/15'
-          }`}
-          title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          onClick={() => switchView('menu')}
+          className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded"
         >
-          {isDark ? <Sun size={14} /> : <Moon size={14} />}
+          <span className="w-7 h-7 rounded bg-white p-0.5 flex items-center justify-center shrink-0">
+            <img
+              src={logoUrl}
+              alt="Global Software"
+              data-keep-light="true"
+              className="w-full h-full object-contain rounded-xs"
+              referrerPolicy="no-referrer"
+            />
+          </span>
+          <span className="text-sm font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+            Smart Accounting (AI Edition)
+          </span>
         </button>
 
-        <select
-          value={i18n.language}
-          onChange={(e) => i18n.changeLanguage(e.target.value)}
-          className="text-xs bg-[#0b1c36]/80 backdrop-blur-md text-amber-300 border border-white/15 py-1.5 px-3 outline-none rounded-lg font-bold cursor-pointer"
-        >
-          <option value="en" className="bg-[#0f2942] text-white">English</option>
-          <option value="hi" className="bg-[#0f2942] text-white">हिंदी</option>
-          <option value="gu" className="bg-[#0f2942] text-white">ગુજરાતી</option>
-        </select>
-      </div>
+        {/* Zone 2: 5 Single-Line Navigation Links */}
+        <nav className="hidden md:flex items-center gap-6 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => switchView('menu')}
+            className={`py-3.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              licenseView === 'menu'
+                ? 'border-sky-300 text-white font-bold'
+                : 'border-transparent text-sky-100/75 hover:text-white'
+            }`}
+          >
+            Gateway
+          </button>
+          <button
+            type="button"
+            onClick={() => switchView('login')}
+            className={`py-3.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              licenseView === 'login'
+                ? 'border-sky-300 text-white font-bold'
+                : 'border-transparent text-sky-100/75 hover:text-white'
+            }`}
+          >
+            License Login
+          </button>
+          <button
+            type="button"
+            onClick={() => switchView('activate')}
+            className={`py-3.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              licenseView === 'activate' || licenseView === 'reactivate'
+                ? 'border-sky-300 text-white font-bold'
+                : 'border-transparent text-sky-100/75 hover:text-white'
+            }`}
+          >
+            Activate License
+          </button>
+          <button
+            type="button"
+            onClick={() => switchView('modules')}
+            className={`py-3.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              licenseView === 'modules'
+                ? 'border-sky-300 text-white font-bold'
+                : 'border-transparent text-sky-100/75 hover:text-white'
+            }`}
+          >
+            Modules
+          </button>
+          <button
+            type="button"
+            onClick={() => switchView('shortcuts')}
+            className={`py-3.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              licenseView === 'shortcuts'
+                ? 'border-sky-300 text-white font-bold'
+                : 'border-transparent text-sky-100/75 hover:text-white'
+            }`}
+          >
+            Shortcuts
+          </button>
+        </nav>
 
-      {/* Main Container */}
-      <div className="max-w-4xl w-full flex flex-col md:flex-row bg-white border border-white/15 shadow-2xl overflow-hidden rounded-2xl">
-        
-        {/* Left Column: Product Branding & Info */}
-        <div className="md:w-1/2 bg-gradient-to-br from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-8 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center space-x-3 mb-6 bg-white/10 p-3 rounded-xl border border-white/15">
-              <img 
-                src={logoUrl} 
-                alt="Global Software Logo" 
-                data-keep-light="true"
-                className="h-10 w-10 object-contain rounded-full bg-white border border-white/35"
-                referrerPolicy="no-referrer"
-              />
-              <div className="flex flex-col">
-                <span className="text-[11px] font-extrabold tracking-widest text-amber-300 uppercase leading-none">Global Software</span>
-                <span className="text-[10px] tracking-tight text-sky-200 leading-none mt-1">Empowering Your Digital World</span>
-              </div>
+        {/* Zone 3: Full Screen & Primary Action */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-sky-100 hover:text-white hover:bg-white/10 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title={isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+          >
+            {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            <span>{isFullscreen ? 'Exit Full' : 'Full Screen'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => switchView('login')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-[#05261a] text-xs font-bold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <LogIn size={13} />
+            <span>License Login</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Split Workspace */}
+      <main className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
+        {/* LEFT COLUMN: Editorial Product Overview & Capabilities Table */}
+        <section className="lg:col-span-6 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d192b]">
+          {/* Subheader Bar */}
+          <div className="px-6 sm:px-8 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px]">
+            <span className="font-extrabold tracking-[0.14em] text-[#0c2038] dark:text-sky-200 uppercase">
+              Global Software
+            </span>
+            <span className="text-slate-500 dark:text-slate-400 font-medium">
+              Financial Accounting ERP
+            </span>
+          </div>
+
+          {/* Core Editorial Body */}
+          <div className="px-6 sm:px-8 py-5 flex-1 flex flex-col justify-between gap-5 overflow-y-auto custom-scrollbar">
+            {/* Hero Intro Block */}
+            <div className="border-b-2 border-[#0c2038] dark:border-sky-400/60 pb-4">
+              <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400 mb-1.5">
+                Double-Entry <span aria-hidden="true">·</span> Inventory <span aria-hidden="true">·</span> Statutory
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0c2038] dark:text-white tracking-tight leading-tight mb-2 text-balance">
+                Smart Accounting
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
+                A classic keyboard-driven ledger built for multi-country GST, VAT, and Sales Tax accounting,
+                slab-based invoicing, godown inventory, and audit-ready financial statements.
+              </p>
             </div>
-            
-            <h1 className="text-2xl font-black uppercase text-white leading-tight tracking-tight mb-2">
-              Smart <br/>
-              <span className="text-amber-300">Accounting</span>
-            </h1>
-            <p className="text-xs text-sky-100/90 leading-relaxed mb-5">
-              AI-Powered GST Accounting, Inventory, BRS &amp; Enterprise Billing Workspace.
-            </p>
 
+            {/* Numbered Module / Capability Matrix */}
             <div className="space-y-3">
-              <div className="flex items-start space-x-3 rounded-xl bg-amber-400/15 border border-amber-300/40 p-3.5 shadow-sm">
-                <div className="w-8 h-8 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 mt-0.5">
-                  <Bot size={17} />
+              <div>
+                <div className="grid grid-cols-12 pb-1.5 border-b border-slate-300 dark:border-slate-700 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                  <div className="col-span-1">No.</div>
+                  <div className="col-span-8">Module / Capability</div>
+                  <div className="col-span-3 text-right">Scope</div>
                 </div>
-                <div>
-                  <h4 className="text-xs font-extrabold text-amber-200 uppercase tracking-wider">Smart AI Assistant (Alt+A)</h4>
-                  <p className="text-[11px] text-sky-50/90 mt-0.5 leading-snug">
-                    Type, speak in EN/हिंदी/ગુજ, or attach a bill photo to auto-create companies, budgets, scenarios, batches &amp; full order-to-payment vouchers.
-                  </p>
+
+                <div className="divide-y divide-slate-200 dark:divide-slate-800 border-b border-slate-200 dark:divide-slate-800">
+                  {CAPABILITY_ROWS.map((row) => (
+                    <div key={row.no} className="grid grid-cols-12 py-2.5 items-start gap-2">
+                      <div className="col-span-1 text-xs font-mono tabular-nums text-slate-400 dark:text-slate-500 pt-0.5">
+                        {row.no}
+                      </div>
+                      <div className="col-span-8 pr-3">
+                        <div className="text-xs sm:text-sm font-bold text-[#0c2038] dark:text-white leading-snug">
+                          {row.title}
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                          {row.description}
+                        </p>
+                      </div>
+                      <div className="col-span-3 text-right text-xs font-mono tabular-nums font-medium text-slate-600 dark:text-slate-300 pt-0.5 whitespace-nowrap">
+                        {row.scope}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              <div className="flex items-start space-x-3 rounded-xl bg-emerald-400/15 border border-emerald-300/35 p-3.5 shadow-sm">
-                <div className="w-8 h-8 rounded-lg bg-emerald-400 text-slate-950 flex items-center justify-center shrink-0 mt-0.5">
-                  <Sparkles size={17} />
-                </div>
-                <div>
-                  <h4 className="text-xs font-extrabold text-emerald-200 uppercase tracking-wider">Live AI Insights &amp; Analysis</h4>
-                  <p className="text-[11px] text-sky-50/90 mt-0.5 leading-snug">
-                    Instant plain-language summaries of Profit &amp; Loss, Balance Sheet, GST Payable, Cash Flow, BRS &amp; budget variance alerts.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center space-x-2.5 rounded-xl bg-white/10 border border-white/15 px-3.5 py-2.5">
-                <Shield size={14} className="text-sky-300 shrink-0" />
-                <p className="text-[11px] text-sky-100/90">
-                  <strong className="text-white">Secure Licensing &amp; Demo Mode</strong> — Online Cloud or Offline Desktop ready.
-                </p>
+              {/* Clean Text Metadata Summary Strip (Zero Pills) */}
+              <div className="grid grid-cols-3 border-b border-slate-200 dark:border-slate-800 py-2.5 text-center text-xs text-slate-600 dark:text-slate-300 font-medium divide-x divide-slate-200 dark:divide-slate-800 tabular-nums">
+                <div>14 Voucher Types</div>
+                <div>GST · VAT · Sales Tax</div>
+                <div>Admin · Accountant · Staff</div>
               </div>
             </div>
           </div>
 
-          <div className="mt-8 pt-4 border-t border-white/15 space-y-2.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {/* Bottom Bar of Left Pane */}
+          <div className="px-6 sm:px-8 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#091526] flex flex-wrap items-center justify-between gap-3 text-xs shrink-0">
+            <div className="flex flex-wrap items-center gap-3 text-slate-500 dark:text-slate-400">
+              <span>{isOffline ? 'Offline SQLite Desktop' : 'Offline preview available'} · Voucher dates: 1st & 2nd of every month</span>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">|</span>
               <button
                 type="button"
                 onClick={() => setShowDemoVideo(true)}
-                className="w-full py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 text-[#0c2038] dark:text-sky-300 font-semibold hover:underline cursor-pointer whitespace-nowrap"
               >
-                <PlayCircle size={15} />
+                <PlayCircle size={13} />
                 <span>Demo Video</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowQuickTour(true)}
-                className="w-full py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-300/40 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 text-[#0c2038] dark:text-sky-300 font-semibold hover:underline cursor-pointer whitespace-nowrap"
               >
-                <Compass size={15} />
+                <Compass size={13} />
                 <span>Quick Tour</span>
               </button>
-            </div>
-            <div className="flex items-center space-x-2 text-[11px] text-sky-100 tracking-tight font-mono">
-              <CheckCircle2 size={13} className="text-emerald-300" />
-              <span>Monthly, Yearly &amp; Lifetime Editions Supported</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column: Tally-Style License Options Menu & Forms */}
-        <div className="md:w-1/2 p-8 flex flex-col justify-center bg-white">
-          <div className="text-center mb-5 flex flex-col items-center">
-            <img 
-              src={logoUrl} 
-              alt="Global Software Logo" 
-              className="h-14 w-14 object-contain rounded-full border-2 border-amber-400 bg-white shadow-md mb-2.5 animate-in zoom-in-75 duration-300"
-              referrerPolicy="no-referrer"
-            />
-            <h2 className="text-base font-extrabold text-[#0f2942] uppercase tracking-wider">
-              {licenseView === 'menu' && 'License & Activation Hub'}
-              {licenseView === 'login' && 'Sign In to Account'}
-              {licenseView === 'activate' && 'Activate New License'}
-              {licenseView === 'reactivate' && 'Reactivate Existing License'}
-            </h2>
-            <div className="text-[11px] text-slate-500 mt-1">
-              © Global Software | <a href="mailto:patelmunaf90@gmail.com" className="text-blue-600 font-semibold hover:underline">patelmunaf90@gmail.com</a>
-            </div>
-          </div>
-
-          {/* 1. TALLY-STYLE STARTUP LICENSE MENU */}
-          {licenseView === 'menu' && (
-            <div className="space-y-3">
-              <p className="text-xs text-slate-600 text-center mb-2 font-medium">
-                Please select your preferred license activation or workspace mode:
-              </p>
-
-              {/* Option A: Demo Mode */}
               <button
                 type="button"
-                disabled={loading}
-                onClick={async () => {
-                  setLoading(true);
-                  try {
-                    await authService.enterDemoMode();
-                    toast.success('Demo Mode active — Voucher dates allowed: 1st & 2nd of every month.');
-                  } catch (err: any) {
-                    toast.error('Could not start Demo Mode: ' + (err?.message || 'Unknown error'));
-                  } finally {
-                    setLoading(false);
-                  }
-                }}
-                className="w-full text-left p-3.5 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/50 transition-all flex items-center justify-between group cursor-pointer shadow-2xs disabled:opacity-60"
+                onClick={toggleTheme}
+                className="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300 hover:text-[#0c2038] dark:hover:text-white cursor-pointer"
+                title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               >
-                <div>
-                  <div className="text-xs font-bold text-[#0f2942] uppercase tracking-wide group-hover:text-blue-600">
-                    A. Continue in Demo Mode
+                {isDark ? <Sun size={13} /> : <Moon size={13} />}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleEnterDemoMode}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#0c2038] dark:text-white font-bold rounded text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <Play size={12} />
+              <span>Start Free Workspace</span>
+            </button>
+          </div>
+        </section>
+
+        {/* RIGHT COLUMN: Classic Framed Gateway of Smart Accounting */}
+        <section className="lg:col-span-6 flex flex-col justify-between bg-[#fafbfd] dark:bg-[#0a1628]">
+          {/* Navy Gateway Header Strip */}
+          <div className="bg-[#0c2038] text-white px-5 py-2.5 flex items-center justify-between text-xs border-b border-white/10">
+            <div className="flex items-center gap-2 font-extrabold uppercase tracking-[0.08em]">
+              <Shield size={14} className="text-sky-300" />
+              <span>Gateway of Smart Accounting</span>
+            </div>
+            <span className="font-mono text-[11px] font-semibold tracking-wider text-sky-200">
+              L · A · W · F · S
+            </span>
+          </div>
+
+          {/* Framed Interactive Box */}
+          <div className="p-4 sm:p-5 flex-1 flex flex-col">
+            <div className="border-[1.5px] border-blue-600 dark:border-blue-500 bg-white dark:bg-[#0f1e35] flex-1 flex flex-col p-5 sm:p-6 min-h-[430px]">
+              {/* VIEW 1: TALLY-STYLE ACCESS MODE GATEWAY MENU */}
+              {licenseView === 'menu' && (
+                <div className="flex-1 flex flex-col justify-start">
+                  <div className="flex items-center justify-between mb-3 pb-1.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-slate-600 dark:text-slate-300">
+                      Select Access Mode
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      ↑ ↓ + Enter
+                    </span>
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Direct access. Voucher dates restricted to 1st and 2nd of each month.
+
+                  <div className="space-y-2.5">
+                    {GATEWAY_OPTIONS.map((option, idx) => {
+                      const isActive = activeMenuIndex === idx;
+                      return (
+                        <button
+                          key={option.key}
+                          type="button"
+                          disabled={loading}
+                          onMouseEnter={() => setActiveMenuIndex(idx)}
+                          onClick={() => executeOption(option)}
+                          className={`w-full text-left px-4 py-3 border transition-colors duration-150 flex items-center justify-between gap-3 cursor-pointer disabled:opacity-60 ${
+                            isActive
+                              ? 'bg-[#0c2038] border-[#0c2038] text-white'
+                              : 'bg-white dark:bg-slate-900/60 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 hover:border-slate-400'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <span
+                              className={`w-8 h-8 flex items-center justify-center font-mono text-xs font-bold border shrink-0 ${
+                                isActive
+                                  ? 'bg-white/10 border-white/25 text-white'
+                                  : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-[#0c2038] dark:text-sky-200'
+                              }`}
+                            >
+                              {option.key}
+                            </span>
+                            <div className="min-w-0">
+                              <div
+                                className={`text-sm font-bold leading-tight ${
+                                  isActive ? 'text-white' : 'text-[#0c2038] dark:text-white'
+                                }`}
+                              >
+                                {option.title}
+                              </div>
+                              <div
+                                className={`text-xs mt-0.5 truncate ${
+                                  isActive ? 'text-sky-100/90' : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {option.subtitle}
+                              </div>
+                            </div>
+                          </div>
+                          <ChevronRight
+                            size={16}
+                            className={`shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`}
+                          />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-                <ArrowRight size={16} className="text-slate-400 group-hover:text-blue-600 transition-transform group-hover:translate-x-1" />
-              </button>
+              )}
 
-              {/* Option B: Activate New License */}
-              <div className="rounded-xl border border-amber-300 bg-amber-50/40 hover:border-amber-500 hover:bg-amber-50 transition-all shadow-2xs overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setLicenseView('activate')}
-                  className="w-full text-left p-3.5 flex items-center justify-between group cursor-pointer"
-                >
+              {/* VIEW 2: LICENSE LOGIN FORM */}
+              {licenseView === 'login' && (
+                <div className="flex-1 flex flex-col justify-between max-w-md w-full mx-auto py-2">
                   <div>
-                    <div className="text-xs font-bold text-amber-900 uppercase tracking-wide">
-                      B. Activate New License
+                    <div className="flex items-center justify-between pb-3 mb-5 border-b border-slate-200 dark:border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => switchView('menu')}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#0c2038] dark:hover:text-white cursor-pointer"
+                      >
+                        <ArrowLeft size={14} />
+                        <span>Gateway (Esc)</span>
+                      </button>
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#0c2038] dark:text-sky-200">
+                        License Login
+                      </span>
                     </div>
-                    <div className="text-[11px] text-amber-800/80 mt-0.5">
-                      Enter License Key &amp; register email with secure server verification.
+
+                    <div className="mb-5">
+                      <h2 className="text-lg font-extrabold text-[#0c2038] dark:text-white">
+                        Sign In to Your Books
+                      </h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        {isOffline
+                          ? 'Enter your local desktop credentials to open SQLite company books.'
+                          : 'Enter your registered email and password to sync with cloud ledgers.'}
+                      </p>
+                    </div>
+
+                    <form onSubmit={handleSubmit} className="space-y-4">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-bold text-[#0c2038] dark:text-slate-200 uppercase tracking-wider">
+                          {t('email')} / Login ID
+                        </label>
+                        <div className="relative">
+                          <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                          <input
+                            type="email"
+                            required
+                            autoFocus
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            className="w-full pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-semibold outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-blue-600"
+                            placeholder="administrator@company.com"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-bold text-[#0c2038] dark:text-slate-200 uppercase tracking-wider">
+                          Password
+                        </label>
+                        <div className="relative">
+                          <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            className="w-full pl-9 pr-9 py-2.5 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-semibold outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-blue-600"
+                            placeholder="••••••••"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                            aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          >
+                            {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {error && (
+                        <div className="p-3 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs border border-rose-200 dark:border-rose-800 font-medium">
+                          {error}
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full bg-[#0c2038] hover:bg-[#133156] text-white font-bold py-2.5 px-4 transition-colors flex items-center justify-center gap-2 text-xs uppercase tracking-wider cursor-pointer disabled:opacity-60"
+                      >
+                        {loading ? (
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                        ) : (
+                          <>
+                            <LogIn size={15} />
+                            <span>{t('login')} &amp; Open Workspace</span>
+                          </>
+                        )}
+                      </button>
+                    </form>
+                  </div>
+
+                  <div className="pt-4 mt-5 border-t border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => switchView('activate')}
+                      className="text-blue-600 dark:text-sky-400 font-semibold hover:underline cursor-pointer"
+                    >
+                      Activate New License Key
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchView('reactivate')}
+                      className="text-slate-600 dark:text-slate-300 font-semibold hover:underline cursor-pointer"
+                    >
+                      Reactivate Existing License
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* VIEW 3 & 4: ACTIVATE NEW LICENSE / REACTIVATE LICENSE */}
+              {(licenseView === 'activate' || licenseView === 'reactivate') && (
+                <div className="flex-1 flex flex-col justify-between max-w-md w-full mx-auto py-1">
+                  <div>
+                    <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-200 dark:border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => switchView('menu')}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#0c2038] dark:hover:text-white cursor-pointer"
+                      >
+                        <ArrowLeft size={14} />
+                        <span>Gateway (Esc)</span>
+                      </button>
+
+                      {/* Mode Toggle: New Activation vs Reactivate */}
+                      <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200 dark:border-slate-700">
+                        <button
+                          type="button"
+                          onClick={() => switchView('activate')}
+                          className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors ${
+                            licenseView === 'activate'
+                              ? 'bg-[#0c2038] text-white'
+                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          New License
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => switchView('reactivate')}
+                          className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors ${
+                            licenseView === 'reactivate'
+                              ? 'bg-[#0c2038] text-white'
+                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          Reactivate
+                        </button>
+                      </div>
+                    </div>
+
+                    <form onSubmit={handleActivateAccount} className="space-y-3.5">
+                      <div className="space-y-1">
+                        <label className="block text-xs font-bold text-[#0c2038] dark:text-slate-200 uppercase tracking-wider">
+                          {licenseView === 'activate' ? 'License / Activation Key' : 'Existing License Key'}
+                        </label>
+                        <div className="relative">
+                          <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-600" size={15} />
+                          <input
+                            type="text"
+                            required
+                            autoFocus
+                            value={activationKey}
+                            onChange={(e) => setActivationKey(e.target.value.toUpperCase())}
+                            className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-mono font-bold tracking-wider uppercase outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-blue-600"
+                            placeholder="GS-XXXX-XXXX-XXXX"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-xs font-bold text-[#0c2038] dark:text-slate-200 uppercase tracking-wider">
+                          Registered Email ID
+                        </label>
+                        <div className="relative">
+                          <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                          <input
+                            type="email"
+                            required
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-semibold outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-blue-600"
+                            placeholder="assigned@company.com"
+                          />
+                        </div>
+                      </div>
+
+                      {licenseView === 'activate' && (
+                        <>
+                          <div className="space-y-1">
+                            <label className="block text-xs font-bold text-[#0c2038] dark:text-slate-200 uppercase tracking-wider">
+                              Create Password
+                            </label>
+                            <div className="relative">
+                              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                              <input
+                                type={showPassword ? 'text' : 'password'}
+                                required
+                                minLength={6}
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                className="w-full pl-9 pr-9 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs font-semibold outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-blue-600"
+                                placeholder="Minimum 6 characters"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowPassword((prev) => !prev)}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                              >
+                                {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="block text-xs font-bold text-[#0c2038] dark:text-slate-200 uppercase tracking-wider">
+                              Retype Password
+                            </label>
+                            <div className="relative">
+                              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                              <input
+                                type={showConfirmPassword ? 'text' : 'password'}
+                                required
+                                minLength={6}
+                                value={confirmPassword}
+                                onChange={(e) => setConfirmPassword(e.target.value)}
+                                className={`w-full pl-9 pr-9 py-2 bg-slate-50 dark:bg-slate-900 border text-slate-900 dark:text-white text-xs font-semibold outline-none focus:bg-white dark:focus:bg-slate-950 ${
+                                  passwordsMismatch
+                                    ? 'border-rose-500'
+                                    : passwordsMatch
+                                    ? 'border-emerald-500'
+                                    : 'border-slate-300 dark:border-slate-700'
+                                }`}
+                                placeholder="Re-enter password"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                              >
+                                {showConfirmPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                              </button>
+                            </div>
+                            {passwordsMismatch && (
+                              <p className="text-[11px] text-rose-600 font-medium">Passwords do not match.</p>
+                            )}
+                          </div>
+                        </>
+                      )}
+
+                      {error && (
+                        <div className="p-3 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs border border-rose-200 dark:border-rose-800 font-medium">
+                          {error}
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full bg-[#0c2038] hover:bg-[#133156] text-white font-bold py-2.5 px-4 transition-colors flex items-center justify-center gap-2 text-xs uppercase tracking-wider cursor-pointer disabled:opacity-60"
+                      >
+                        {loading ? (
+                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                        ) : (
+                          <>
+                            <CheckCircle2 size={15} />
+                            <span>
+                              {licenseView === 'activate' ? 'Activate & Verify License' : 'Reactivate Subscription'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </form>
+                  </div>
+
+                  <div className="pt-3 mt-4 border-t border-slate-200 dark:border-slate-700 text-center text-xs text-slate-500 dark:text-slate-400">
+                    Already activated?{' '}
+                    <button
+                      type="button"
+                      onClick={() => switchView('login')}
+                      className="text-blue-600 dark:text-sky-400 font-bold hover:underline cursor-pointer"
+                    >
+                      Sign In directly
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* VIEW 5: SUITE MODULES & CAPABILITIES */}
+              {licenseView === 'modules' && (
+                <div className="flex-1 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-200 dark:border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => switchView('menu')}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#0c2038] dark:hover:text-white cursor-pointer"
+                      >
+                        <ArrowLeft size={14} />
+                        <span>Gateway (Esc)</span>
+                      </button>
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#0c2038] dark:text-sky-200">
+                        Suite Modules &amp; Capabilities
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-slate-200 dark:divide-slate-800 border-b border-slate-200 dark:border-slate-800 text-xs">
+                      <div className="py-2.5 flex justify-between gap-4">
+                        <div>
+                          <div className="font-bold text-[#0c2038] dark:text-white">Double-Entry &amp; 14 Voucher Types</div>
+                          <div className="text-slate-500 dark:text-slate-400">Sales, Purchase, Payment, Receipt, Contra, Journal, Sales/Purchase Returns, Credit/Debit Notes, Orders &amp; Stock Journal.</div>
+                        </div>
+                        <span className="font-mono text-slate-500 shrink-0">F4–F10</span>
+                      </div>
+                      <div className="py-2.5 flex justify-between gap-4">
+                        <div>
+                          <div className="font-bold text-[#0c2038] dark:text-white">GST, UTGST, VAT &amp; Multi-Country Tax</div>
+                          <div className="text-slate-500 dark:text-slate-400">Automatic CGST/SGST/IGST/UTGST calculation, Tax-Inclusive pricing, HSN/SAC &amp; GSTR-1/2B/3B JSON export.</div>
+                        </div>
+                        <span className="font-mono text-slate-500 shrink-0">Statutory</span>
+                      </div>
+                      <div className="py-2.5 flex justify-between gap-4">
+                        <div>
+                          <div className="font-bold text-[#0c2038] dark:text-white">Godowns, Batches, Barcode &amp; Price Lists</div>
+                          <div className="text-slate-500 dark:text-slate-400">Multi-warehouse stock transfers, expiry tracking, quantity-slab price levels &amp; item-wise profitability.</div>
+                        </div>
+                        <span className="font-mono text-slate-500 shrink-0">Inventory</span>
+                      </div>
+                      <div className="py-2.5 flex justify-between gap-4">
+                        <div>
+                          <div className="font-bold text-[#0c2038] dark:text-white">Complete Financial Statements &amp; Banking</div>
+                          <div className="text-slate-500 dark:text-slate-400">Day Book, Cash &amp; Bank Books, Trial Balance, P&amp;L, Balance Sheet, Cash/Fund Flow, Cheque Printing &amp; BRS.</div>
+                        </div>
+                        <span className="font-mono text-slate-500 shrink-0">Reports</span>
+                      </div>
                     </div>
                   </div>
-                  <KeyRound size={16} className="text-amber-600 group-hover:scale-110 transition-transform shrink-0 ml-2" />
-                </button>
-                <div className="px-3.5 py-2 bg-amber-100/70 border-t border-amber-200/80 text-[11px] text-amber-950 font-medium">
-                  For license key visit :{' '}
-                  <a
-                    href={LICENSE_PORTAL_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-bold text-blue-700 hover:text-blue-900 underline break-all"
-                  >
-                    {LICENSE_PORTAL_URL}
-                  </a>
+
+                  <div className="pt-4 flex items-center justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={handleEnterDemoMode}
+                      className="px-3.5 py-2 border border-slate-300 dark:border-slate-700 text-xs font-bold text-[#0c2038] dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Start Free Workspace
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => switchView('login')}
+                      className="px-4 py-2 bg-[#0c2038] text-white text-xs font-bold hover:bg-[#133156] cursor-pointer"
+                    >
+                      License Login
+                    </button>
+                  </div>
                 </div>
+              )}
+
+              {/* VIEW 6: DESKTOP SHORTCUT KEYS */}
+              {licenseView === 'shortcuts' && (
+                <div className="flex-1 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200 dark:border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => switchView('menu')}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-[#0c2038] dark:hover:text-white cursor-pointer"
+                      >
+                        <ArrowLeft size={14} />
+                        <span>Gateway (Esc)</span>
+                      </button>
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#0c2038] dark:text-sky-200">
+                        Desktop Shortcut Keys
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-[340px] overflow-y-auto text-xs">
+                      {DESKTOP_SHORTCUTS.map((sc) => (
+                        <div key={sc.key} className="py-2 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <kbd className="min-w-[58px] px-2 py-0.5 text-center font-mono text-[11px] font-bold bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-[#0c2038] dark:text-sky-200">
+                              {sc.key}
+                            </kbd>
+                            <span className="font-medium text-slate-800 dark:text-slate-200">{sc.action}</span>
+                          </div>
+                          <span className="text-[11px] text-slate-400 font-mono">{sc.scope}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between text-[11px] text-slate-500">
+                    <span>Press Esc to return to Gateway menu</span>
+                    <button
+                      type="button"
+                      onClick={() => switchView('login')}
+                      className="text-[#0c2038] dark:text-sky-300 font-bold hover:underline cursor-pointer"
+                    >
+                      Proceed to Login →
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 3-Step Onboarding Strip Below Framed Gateway */}
+          <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 grid grid-cols-3 gap-4 bg-[#fafbfd] dark:bg-[#0a1628] text-xs">
+            <div>
+              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                01 · License Key
               </div>
-
-              {/* Option C: Reactivate Existing License */}
-              <button
-                type="button"
-                onClick={() => setLicenseView('reactivate')}
-                className="w-full text-left p-3.5 rounded-xl border border-slate-200 hover:border-indigo-500 hover:bg-indigo-50/50 transition-all flex items-center justify-between group cursor-pointer shadow-2xs"
-              >
-                <div>
-                  <div className="text-xs font-bold text-[#0f2942] uppercase tracking-wide group-hover:text-indigo-600">
-                    C. Reactivate Existing License
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Reactivate subscription on authorized device &amp; check device limits.
-                  </div>
-                </div>
-                <Shield size={16} className="text-slate-400 group-hover:text-indigo-600 transition-transform" />
-              </button>
-
-              <div className="pt-2 text-center">
-                <button
-                  type="button"
-                  onClick={() => setLicenseView('login')}
-                  className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
-                >
-                  Already have an account? Sign In directly
-                </button>
+              <div className="font-bold text-[#0c2038] dark:text-slate-200 mt-0.5">
+                Obtain activation key
               </div>
             </div>
-          )}
-
-          {/* 2. STANDARD LOGIN FORM */}
-          {licenseView === 'login' && (
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">{t('email')}</label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white focus:border-blue-600"
-                    placeholder="administrator@company.com"
-                  />
-                </div>
+            <div>
+              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                02 · Activate Once
               </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">Password</label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pl-9 pr-9 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white focus:border-blue-600"
-                    placeholder="••••••••"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                </div>
+              <div className="font-bold text-[#0c2038] dark:text-slate-200 mt-0.5">
+                Set your ID &amp; password
               </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+                03 · Open Ledgers
+              </div>
+              <div className="font-bold text-[#0c2038] dark:text-slate-200 mt-0.5">
+                Manage billing &amp; tax
+              </div>
+            </div>
+          </div>
 
-              {error && (
-                <div className="p-3 bg-rose-50 text-rose-700 text-xs rounded-lg border border-rose-200 font-medium">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-bold py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 text-xs uppercase tracking-wider shadow-md cursor-pointer disabled:opacity-60"
+          {/* License Portal Strip */}
+          <div className="px-5 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d192b] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div>
+              <span className="text-slate-500 dark:text-slate-400">For license key visit: </span>
+              <a
+                href={LICENSE_PORTAL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-bold text-blue-700 dark:text-sky-300 hover:underline break-all"
               >
-                {loading ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div> : <><LogIn size={15} /><span>{t('login')}</span></>}
-              </button>
+                {LICENSE_PORTAL_URL.replace(/^https?:\/\//, '')}
+              </a>
+            </div>
+            <span className="text-slate-500 dark:text-slate-400 font-medium">
+              {isOffline ? 'Offline SQLite Books' : 'Isolated Cloud Books'}
+            </span>
+          </div>
+        </section>
+      </main>
 
-              <div className="pt-2 text-center">
-                <button
-                  type="button"
-                  onClick={() => setLicenseView('menu')}
-                  className="text-xs font-bold text-slate-500 hover:text-[#0f2942] hover:underline cursor-pointer"
-                >
-                  ← Back to License Menu
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* 3. ACTIVATE NEW LICENSE FORM (OPTION B) */}
-          {licenseView === 'activate' && (
-            <form onSubmit={handleActivateAccount} className="space-y-3.5">
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">License Key</label>
-                <div className="relative">
-                  <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 text-amber-500" size={15} />
-                  <input
-                    type="text"
-                    required
-                    value={activationKey}
-                    onChange={(e) => setActivationKey(e.target.value.toUpperCase())}
-                    className="w-full pl-9 pr-3 py-2 bg-amber-50/50 border border-amber-300 text-slate-900 rounded-lg text-xs font-mono font-bold tracking-wider uppercase outline-none focus:bg-white focus:border-amber-600"
-                    placeholder="GS-XXXX-XXXX-XXXX"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">Registered Email ID</label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white"
-                    placeholder="assigned@company.com"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">Create Password</label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pl-9 pr-9 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white"
-                    placeholder="Minimum 6 characters"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">Retype Password</label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-                  <input
-                    type={showConfirmPassword ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="w-full pl-9 pr-9 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white"
-                    placeholder="Re-enter password"
-                  />
-                </div>
-              </div>
-
-              {error && (
-                <div className="p-3 bg-rose-50 text-rose-700 text-xs rounded-lg border border-rose-200 font-medium">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-gradient-to-r from-amber-500 to-orange-600 text-white font-bold py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 text-xs uppercase tracking-wider shadow-md cursor-pointer disabled:opacity-60"
-              >
-                {loading ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div> : <><CheckCircle2 size={15} /><span>Activate &amp; Verify License</span></>}
-              </button>
-
-              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-950 font-medium text-center">
-                For license key visit :{' '}
-                <a
-                  href={LICENSE_PORTAL_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-bold text-blue-700 hover:text-blue-900 underline break-all"
-                >
-                  {LICENSE_PORTAL_URL}
-                </a>
-              </div>
-
-              <div className="pt-1 text-center">
-                <button
-                  type="button"
-                  onClick={() => setLicenseView('menu')}
-                  className="text-xs font-bold text-slate-500 hover:text-[#0f2942] hover:underline cursor-pointer"
-                >
-                  ← Back to License Menu
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* 4. REACTIVATE LICENSE FORM (OPTION C) */}
-          {licenseView === 'reactivate' && (
-            <form onSubmit={handleActivateAccount} className="space-y-3.5">
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">Existing License Key</label>
-                <div className="relative">
-                  <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 text-indigo-500" size={15} />
-                  <input
-                    type="text"
-                    required
-                    value={activationKey}
-                    onChange={(e) => setActivationKey(e.target.value.toUpperCase())}
-                    className="w-full pl-9 pr-3 py-2 bg-indigo-50/50 border border-indigo-300 text-slate-900 rounded-lg text-xs font-mono font-bold tracking-wider uppercase outline-none focus:bg-white"
-                    placeholder="GS-XXXX-XXXX-XXXX"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#0f2942] uppercase tracking-wider">Registered Email ID</label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 text-slate-900 rounded-lg text-xs font-semibold outline-none focus:bg-white"
-                    placeholder="assigned@company.com"
-                  />
-                </div>
-              </div>
-
-              {error && (
-                <div className="p-3 bg-rose-50 text-rose-700 text-xs rounded-lg border border-rose-200 font-medium">
-                  {error}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full bg-gradient-to-r from-indigo-600 to-blue-600 text-white font-bold py-2.5 rounded-xl transition-all flex items-center justify-center space-x-2 text-xs uppercase tracking-wider shadow-md cursor-pointer disabled:opacity-60"
-              >
-                {loading ? <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div> : <><Shield size={15} /><span>Reactivate Subscription</span></>}
-              </button>
-
-              <div className="pt-1 text-center">
-                <button
-                  type="button"
-                  onClick={() => setLicenseView('menu')}
-                  className="text-xs font-bold text-slate-500 hover:text-[#0f2942] hover:underline cursor-pointer"
-                >
-                  ← Back to License Menu
-                </button>
-              </div>
-            </form>
-          )}
-
+      {/* Bottom Shortcut Legend & Support Bar */}
+      <footer className="bg-slate-50 dark:bg-[#081220] border-t border-slate-200 dark:border-slate-800 px-5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400 shrink-0">
+        <div className="flex items-center gap-2 font-mono">
+          <strong className="text-[#0c2038] dark:text-slate-200">↑ ↓ / Enter:</strong>
+          <span className="font-sans">Select gateway option</span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">|</span>
+          <span className="font-sans">Smart Accounting (AI Edition)</span>
         </div>
+        <div className="flex items-center gap-2">
+          <span>Copyright © 2026 Global Software</span>
+          <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">|</span>
+          <span>
+            Support:{' '}
+            <a
+              href="mailto:patelmunaf90@gmail.com"
+              className="text-[#0c2038] dark:text-sky-300 font-semibold hover:underline"
+            >
+              patelmunaf90@gmail.com
+            </a>
+          </span>
+        </div>
+      </footer>
 
-      </div>
       <DemoVideoModal
         isOpen={showDemoVideo}
         onClose={() => setShowDemoVideo(false)}

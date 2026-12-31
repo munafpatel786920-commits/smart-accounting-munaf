@@ -1,56 +1,42 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
-  LayoutGrid,
-  BookOpen,
-  FileText,
-  Package,
-  BarChart3,
-  Settings,
   LogOut,
   Search,
   Calculator as CalcIcon,
-  Keyboard,
   Building2,
   ChevronDown,
   Check,
-  Wifi,
-  WifiOff,
   Globe,
   ShieldCheck,
-  Plus,
-  Receipt,
-  ShoppingCart,
-  ArrowDownLeft,
-  ArrowUpRight,
-  UserPlus,
-  PackagePlus,
-  Menu,
-  X,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Warehouse,
-  Scale,
-  Briefcase,
-  PieChart,
-  Landmark,
-  FolderTree,
   Maximize2,
   Minimize2,
   Sun,
   Moon,
-  Compass,
-  PlayCircle,
-  Tag,
-  Printer
+  Calendar,
+  HelpCircle,
+  ArrowLeft,
+  ArrowRightToLine,
+  Bot,
+  X,
+  Loader2,
+  Sparkles,
 } from 'lucide-react';
+import Markdown from 'react-markdown';
+import { toast } from 'sonner';
+import { getFinancialInsights } from '../services/geminiService';
+import { calculateFinancialSummary } from '../lib/voucherUtils';
+import { dataService } from '../services/dataService';
+import { Ledger, Product, Voucher } from '../types';
 import { useCompany } from '../contexts/CompanyContext';
+import { useWorkingDate } from '../contexts/WorkingDateContext';
 import { User } from '../types';
 import { authService, isDemoMode } from '../services/dataService';
 import { getCountryTaxInfo } from '../constants';
 import { useFullscreen } from '../lib/useFullscreen';
 import { useTheme } from '../lib/useTheme';
+import { useTallyGlobalKeyboard } from '../lib/useTallyGlobalKeyboard';
 import GoToModal from './GoToModal';
 import Calculator from './Calculator';
 import ShortcutsHelp from './ShortcutsHelp';
@@ -63,9 +49,17 @@ interface LayoutProps {
   onReturnToSuperAdmin?: () => void;
 }
 
+function formatPeriodBadge(financialYear?: string): string {
+  const fy = (financialYear || '2026-27').trim();
+  const match = fy.match(/^(\d{4})/);
+  const startYear = match ? parseInt(match[1], 10) : 2026;
+  return `01-04-${startYear} – 31-03-${startYear + 1}`;
+}
+
 export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   const { t, i18n } = useTranslation();
-  const { activeCompany, companies, setActiveCompany, isOfflineMode } = useCompany();
+  const { activeCompany, companies, setActiveCompany } = useCompany();
+  const { workingDate, formattedWorkingDate, openDateModal } = useWorkingDate();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -75,60 +69,256 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   const [isQuickTourOpen, setIsQuickTourOpen] = useState(false);
   const [isDemoVideoOpen, setIsDemoVideoOpen] = useState(false);
   const [companyDropdownOpen, setCompanyDropdownOpen] = useState(false);
-  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const { isFullscreen, toggleFullscreen } = useFullscreen();
-  const { isDark, toggleTheme } = useTheme();
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('smartAccounting_sidebarCollapsed') === 'true';
-    } catch {
-      return false;
+  const [isAiInsightModalOpen, setIsAiInsightModalOpen] = useState(false);
+  const [aiInsightLoading, setAiInsightLoading] = useState(false);
+  const [aiInsightError, setAiInsightError] = useState<string | null>(null);
+  const [aiInsightText, setAiInsightText] = useState<string | null>(null);
+
+  const handleOpenAiInsights = useCallback(async () => {
+    if (!activeCompany) {
+      toast.error('Please select an active company first.');
+      return;
     }
-  });
+    setIsAiInsightModalOpen(true);
+    setAiInsightLoading(true);
+    setAiInsightError(null);
+    setAiInsightText(null);
+    try {
+      const conditions = [{ field: 'companyId' as const, operator: '==' as const, value: activeCompany.id }];
+      const ledgers = await dataService.getDocuments<Ledger>('ledgers', conditions);
+      const vouchers = await dataService.getDocuments<Voucher>('vouchers', conditions);
+      const products = await dataService.getDocuments<Product>('products', conditions);
+      const godowns = await dataService.getDocuments<any>('godowns', conditions);
+
+      const financialSummary = calculateFinancialSummary(ledgers, vouchers, products, godowns);
+      const cashBalance = ledgers
+        .filter(l => (l.group || '').trim().toLowerCase() === 'cash-in-hand' || ['cash', 'cash a/c'].includes((l.name || '').trim().toLowerCase()))
+        .reduce((s, l) => s + (Number(financialSummary.ledgerBalances[l.id!]) || 0), 0);
+      const bankBalance = ledgers
+        .filter(l => ['bank accounts', 'bank account', 'bank occ a/c', 'bank od a/c'].includes((l.group || '').trim().toLowerCase()))
+        .reduce((s, l) => s + (Number(financialSummary.ledgerBalances[l.id!]) || 0), 0);
+
+      const insights = await getFinancialInsights(
+        {
+          ...financialSummary,
+          cashBalance,
+          bankBalance,
+        },
+        activeCompany.name,
+        'MIS_DASHBOARD'
+      );
+      setAiInsightText(insights);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to generate financial insights';
+      setAiInsightError(msg);
+    } finally {
+      setAiInsightLoading(false);
+    }
+  }, [activeCompany]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('smartAccounting_sidebarCollapsed', String(sidebarCollapsed));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [sidebarCollapsed]);
+    const handler = () => handleOpenAiInsights();
+    window.addEventListener('open-ai-insights', handler);
+    return () => window.removeEventListener('open-ai-insights', handler);
+  }, [handleOpenAiInsights]);
 
-  const goBack = () => {
+  const { isFullscreen, toggleFullscreen } = useFullscreen();
+  const { isDark, toggleTheme } = useTheme();
+  useTallyGlobalKeyboard(location.pathname);
+
+  const isGatewayScreen = location.pathname === '/' || location.pathname === '/gateway';
+  const isVoucherScreen = location.pathname.startsWith('/vouchers');
+  const isEdgeToEdgeScreen =
+    isGatewayScreen ||
+    location.pathname === '/dashboard' ||
+    isVoucherScreen ||
+    location.pathname.startsWith('/masters') ||
+    location.pathname.startsWith('/ledgers') ||
+    location.pathname.startsWith('/inventory') ||
+    location.pathname.startsWith('/price-lists') ||
+    location.pathname.startsWith('/cheques');
+
+  const goBack = useCallback(() => {
     if (window.history.length > 1) {
       navigate(-1);
     } else {
       navigate('/');
     }
-  };
+  }, [navigate]);
 
+  const openVoucherScreen = useCallback(
+    (type: string) => {
+      if (location.pathname.startsWith('/vouchers')) {
+        window.dispatchEvent(new CustomEvent('tally-switch-voucher', { detail: { type } }));
+      } else {
+        navigate('/vouchers', { state: { defaultType: type, viewMode: 'entry', ts: Date.now() } });
+      }
+    },
+    [location.pathname, navigate]
+  );
+
+  const openOtherVouchersModal = useCallback(() => {
+    if (location.pathname.startsWith('/vouchers')) {
+      window.dispatchEvent(new CustomEvent('tally-open-other-vouchers'));
+    } else {
+      navigate('/vouchers', { state: { openOtherVouchers: true, viewMode: 'entry', ts: Date.now() } });
+    }
+  }, [location.pathname, navigate]);
+
+  const triggerAltCreate = useCallback(() => {
+    const evt = new CustomEvent('tally-alt-c', { cancelable: true });
+    const notPrevented = window.dispatchEvent(evt);
+    if (notPrevented) {
+      navigate('/masters?mode=create');
+    }
+  }, [navigate]);
+
+  const triggerSearchFocus = useCallback(() => {
+    const candidates = Array.from(document.querySelectorAll<HTMLInputElement>('[data-global-search="true"]'));
+    const visibleInput = candidates.find((el) => el.offsetParent !== null);
+    if (visibleInput) {
+      visibleInput.focus();
+      visibleInput.select();
+    } else {
+      setIsGoToOpen(true);
+    }
+  }, []);
+
+  const triggerCtrlSave = useCallback(() => {
+    window.dispatchEvent(new CustomEvent('tally-ctrl-a', { cancelable: true }));
+  }, []);
+
+  // Keep global ERP keyboard navigation active without visual shortcut sidebars
   useEffect(() => {
+    const hasBlockingModal = () =>
+      Boolean(document.querySelector('[data-global-modal="true"], [data-easy-picker-dropdown="true"], .fixed.inset-0'));
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.altKey || e.ctrlKey) && e.key.toLowerCase() === 'g') {
         e.preventDefault();
         setIsGoToOpen(true);
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'q') {
+        e.preventDefault();
+        setIsGoToOpen((prev) => !prev);
+        return;
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        setIsGoToOpen(prev => !prev);
+        setIsGoToOpen((prev) => !prev);
+        return;
       }
-      if (e.altKey && e.key.toLowerCase() === 'c') {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'b') {
         e.preventDefault();
-        setIsCalculatorOpen(prev => !prev);
+        navigate('/reports?type=BRS');
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        triggerSearchFocus();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        triggerCtrlSave();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCalculatorOpen((prev) => !prev);
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        triggerAltCreate();
+        return;
       }
       if (e.altKey && e.key.toLowerCase() === 'h') {
         e.preventDefault();
-        setIsShortcutsHelpOpen(prev => !prev);
+        setIsShortcutsHelpOpen((prev) => !prev);
+        return;
       }
       if (e.altKey && e.key.toLowerCase() === 'm') {
         e.preventDefault();
         navigate('/dashboard');
+        return;
       }
       if (e.altKey && e.key === 'F11') {
         e.preventDefault();
         toggleFullscreen();
+        return;
       }
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'F1') {
+        e.preventDefault();
+        setIsShortcutsHelpOpen((prev) => !prev);
+        return;
+      }
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'F2') {
+        e.preventDefault();
+        openDateModal();
+        return;
+      }
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'F3') {
+        e.preventDefault();
+        setCompanyDropdownOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !hasBlockingModal()) {
+        if (e.key === 'F5') {
+          e.preventDefault();
+          openVoucherScreen('Debit Note');
+          return;
+        }
+        if (e.key === 'F6') {
+          e.preventDefault();
+          openVoucherScreen('Credit Note');
+          return;
+        }
+      }
+
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && !hasBlockingModal()) {
+        switch (e.key) {
+          case 'F4':
+            e.preventDefault();
+            openVoucherScreen('Contra');
+            return;
+          case 'F5':
+            e.preventDefault();
+            openVoucherScreen('Payment');
+            return;
+          case 'F6':
+            e.preventDefault();
+            openVoucherScreen('Receipt');
+            return;
+          case 'F7':
+            e.preventDefault();
+            openVoucherScreen('Journal');
+            return;
+          case 'F8':
+            e.preventDefault();
+            openVoucherScreen('Sales');
+            return;
+          case 'F9':
+            e.preventDefault();
+            openVoucherScreen('Purchase');
+            return;
+          case 'F10':
+            e.preventDefault();
+            openOtherVouchersModal();
+            return;
+          case 'F11':
+            e.preventDefault();
+            navigate('/settings?tab=features');
+            return;
+          case 'F12':
+            e.preventDefault();
+            navigate('/settings?tab=configure');
+            return;
+        }
+      }
+
       if (e.key === 'Escape' && !e.defaultPrevented) {
         if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
           return;
@@ -138,23 +328,13 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
           setCompanyDropdownOpen(false);
           return;
         }
-        if (quickCreateOpen) {
-          e.preventDefault();
-          setQuickCreateOpen(false);
-          return;
-        }
-        if (mobileNavOpen) {
-          e.preventDefault();
-          setMobileNavOpen(false);
-          return;
-        }
         if (isGoToOpen || isCalculatorOpen || isShortcutsHelpOpen || isQuickTourOpen || isDemoVideoOpen) {
           return;
         }
-        if (location.pathname === '/' || location.pathname === '/dashboard') {
+        if (location.pathname === '/' || location.pathname === '/gateway' || location.pathname === '/dashboard') {
           return;
         }
-        if (document.querySelector('[data-global-modal="true"], [data-easy-picker-dropdown="true"], .fixed.inset-0')) {
+        if (hasBlockingModal()) {
           return;
         }
         e.preventDefault();
@@ -172,12 +352,27 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
       window.removeEventListener('open-quick-tour', onOpenTour);
       window.removeEventListener('open-demo-video', onOpenDemo);
     };
-  }, [navigate, toggleFullscreen, companyDropdownOpen, quickCreateOpen, mobileNavOpen, isGoToOpen, isCalculatorOpen, isShortcutsHelpOpen, isQuickTourOpen, isDemoVideoOpen, location.pathname]);
+  }, [
+    navigate,
+    toggleFullscreen,
+    companyDropdownOpen,
+    isGoToOpen,
+    isCalculatorOpen,
+    isShortcutsHelpOpen,
+    isQuickTourOpen,
+    isDemoVideoOpen,
+    location.pathname,
+    openDateModal,
+    openVoucherScreen,
+    openOtherVouchersModal,
+    triggerAltCreate,
+    triggerSearchFocus,
+    triggerCtrlSave,
+    goBack,
+  ]);
 
   useEffect(() => {
-    setQuickCreateOpen(false);
     setCompanyDropdownOpen(false);
-    setMobileNavOpen(false);
   }, [location.pathname, location.search]);
 
   const handleLogout = async () => {
@@ -188,130 +383,12 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
     i18n.changeLanguage(lang);
   };
 
-  const isActiveRoute = (path: string) => {
-    if (path === '/dashboard') {
-      return location.pathname === '/' || location.pathname === '/dashboard';
-    }
-    return location.pathname === path || location.pathname.startsWith(`${path}/`);
-  };
-
-  const sidebarSections: {
-    title: string;
-    items: { path: string; label: string; icon: React.ComponentType<{ size?: number; className?: string }>; exactReports?: boolean }[];
-  }[] = [
-    {
-      title: 'Overview',
-      items: [
-        { path: '/dashboard', label: t('dashboard', 'Dashboard'), icon: LayoutGrid },
-      ]
-    },
-    {
-      title: 'Transactions',
-      items: [
-        { path: '/vouchers', label: t('vouchers', 'Vouchers'), icon: FileText },
-        { path: '/reports?type=DAYBOOK', label: t('day_book', 'Day Book'), icon: BookOpen },
-      ]
-    },
-    {
-      title: 'Masters & Stock',
-      items: [
-        { path: '/ledgers', label: t('ledgers', 'Ledgers'), icon: BookOpen },
-        { path: '/groups', label: 'Account Groups', icon: FolderTree },
-        { path: '/inventory', label: t('stock_items', 'Stock Items'), icon: Package },
-        { path: '/price-lists', label: 'Price Lists', icon: Tag },
-        { path: '/godowns', label: 'Godowns', icon: Warehouse },
-        ...(activeCompany?.enableCostCenters !== false
-          ? [{ path: '/cost-centers', label: t('cost_centers', 'Cost Centres'), icon: Briefcase }]
-          : []),
-        ...(activeCompany?.enableBudgetsAndScenarios !== false
-          ? [{ path: '/budgets', label: 'Budgets & Scenarios', icon: Scale }]
-          : []),
-      ]
-    },
-    {
-      title: 'Reports & Finance',
-      items: [
-        { path: '/reports', label: t('reports', 'All Reports'), icon: BarChart3, exactReports: true },
-        { path: '/reports?type=STOCK', label: t('stock_summary', 'Stock Summary'), icon: Package },
-        { path: '/reports?type=BS', label: t('balance_sheet', 'Balance Sheet'), icon: PieChart },
-        { path: '/reports?type=PL', label: t('profit_and_loss', 'Profit & Loss'), icon: BarChart3 },
-        { path: '/reports?type=GST', label: 'GST Reports', icon: Receipt },
-        { path: '/reports?type=BRS', label: 'Banking (BRS)', icon: Landmark },
-        { path: '/cheque-printing', label: 'Cheque Printing', icon: Printer },
-        ...(activeCompany?.enablePayroll
-          ? [{ path: '/payroll', label: 'Payroll', icon: Briefcase }]
-          : []),
-      ]
-    },
-    {
-      title: 'System',
-      items: [
-        { path: '/company', label: 'Companies', icon: Building2 },
-        { path: '/settings', label: t('settings', 'Settings'), icon: Settings },
-      ]
-    }
-  ];
-
-  const isSidebarItemActive = (item: { path: string; exactReports?: boolean }) => {
-    if (item.path.includes('?')) {
-      return `${location.pathname}${location.search}` === item.path;
-    }
-    if (item.exactReports) {
-      return location.pathname === '/reports' && !location.search;
-    }
-    return isActiveRoute(item.path);
-  };
-
-  const quickActions = [
-    {
-      label: 'New Sale Bill (Invoice)',
-      hint: 'Customer invoice',
-      icon: Receipt,
-      color: 'text-blue-600 bg-blue-50',
-      onClick: () => navigate('/vouchers', { state: { defaultType: 'Sales', viewMode: 'entry' } })
-    },
-    {
-      label: 'Record Purchase Bill',
-      hint: 'Supplier bill',
-      icon: ShoppingCart,
-      color: 'text-amber-600 bg-amber-50',
-      onClick: () => navigate('/vouchers', { state: { defaultType: 'Purchase', viewMode: 'entry' } })
-    },
-    {
-      label: 'Receive Money (Receipt)',
-      hint: 'From customer',
-      icon: ArrowDownLeft,
-      color: 'text-emerald-600 bg-emerald-50',
-      onClick: () => navigate('/vouchers', { state: { defaultType: 'Receipt', viewMode: 'entry' } })
-    },
-    {
-      label: 'Pay Money (Payment)',
-      hint: 'To supplier / expense',
-      icon: ArrowUpRight,
-      color: 'text-rose-600 bg-rose-50',
-      onClick: () => navigate('/vouchers', { state: { defaultType: 'Payment', viewMode: 'entry' } })
-    },
-    {
-      label: 'Add Customer / Party',
-      hint: 'New ledger account',
-      icon: UserPlus,
-      color: 'text-indigo-600 bg-indigo-50',
-      onClick: () => navigate('/ledgers?action=create')
-    },
-    {
-      label: 'Add Stock Item',
-      hint: 'New product',
-      icon: PackagePlus,
-      color: 'text-teal-600 bg-teal-50',
-      onClick: () => navigate('/inventory?action=create')
-    }
-  ];
-
   const anyModalOpen = isGoToOpen || isCalculatorOpen || isShortcutsHelpOpen || isQuickTourOpen || isDemoVideoOpen;
+  const userInitial = (user?.displayName || user?.email || 'U').trim().charAt(0).toUpperCase();
 
   return (
     <div
-      className="h-screen flex flex-col bg-[#e8eef5] font-sans text-slate-900 antialiased overflow-hidden select-none"
+      className="classic-app-shell h-screen flex flex-col bg-[#f4f6f9] dark:bg-slate-950 font-sans text-slate-900 antialiased overflow-hidden select-none"
       data-global-modal={anyModalOpen ? 'true' : undefined}
     >
       <GoToModal isOpen={isGoToOpen} onClose={() => setIsGoToOpen(false)} />
@@ -323,7 +400,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         onOpenGoTo={() => setIsGoToOpen(true)}
         onOpenCalculator={() => setIsCalculatorOpen(true)}
         onOpenShortcuts={() => setIsShortcutsHelpOpen(true)}
-        onOpenQuickEntry={() => setQuickCreateOpen(true)}
+        onOpenQuickEntry={() => navigate('/vouchers', { state: { defaultType: 'Sales', viewMode: 'entry' } })}
       />
       <DemoVideoModal
         isOpen={isDemoVideoOpen}
@@ -331,66 +408,72 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         onStartQuickTour={() => setIsQuickTourOpen(true)}
       />
 
-      {/* Top Classic Executive Navy Bar */}
-      <header className="bg-gradient-to-r from-[#0b1f35] via-[#0f2942] to-[#163d66] text-white border-b border-amber-400/25 px-3 sm:px-5 h-12 flex items-center justify-between gap-3 shrink-0 shadow-sm z-30 no-print">
-        {/* Zone 1: Brand + Company Switcher */}
-        <div className="flex items-center gap-3 min-w-0 shrink-0">
+      {/* Slim Classic Top Shell Header (hidden on /vouchers which owns its full-screen navy header) */}
+      {!isVoucherScreen && (
+      <header className="bg-[#0c2038] text-white border-b border-white/10 px-3 sm:px-4 h-11 flex items-center justify-between gap-2 shrink-0 z-30 no-print">
+        {/* Left: Brand + Optional Back to Smart Desk */}
+        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
           <Link
-            to="/dashboard"
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0 group"
-            title="Go to Dashboard (Alt+M)"
+            to="/gateway"
+            className="flex items-center gap-2 whitespace-nowrap shrink-0 group"
+            title="Smart Desk (Gateway)"
           >
             <img
               src="/assets/aistudio/global_software_square.png"
-              alt="Global Software Logo"
+              alt="Smart Accounting Logo"
               data-keep-light="true"
-              className="w-8 h-8 rounded-lg object-contain bg-white border border-white/30 p-0.5 shrink-0 shadow-xs group-hover:ring-2 group-hover:ring-amber-300/60 transition-all"
+              className="w-6.5 h-6.5 rounded object-contain bg-white border border-white/25 p-0.5 shrink-0"
             />
-            <span className="hidden sm:inline text-sm font-bold tracking-tight text-white group-hover:text-amber-300 transition-colors whitespace-nowrap">
-              Smart Accounting
+            <span className="text-[13px] font-bold tracking-tight text-white group-hover:text-slate-200 transition-colors whitespace-nowrap">
+              Smart Accounting <span className="hidden sm:inline font-medium text-slate-300">(AI Edition)</span>
             </span>
           </Link>
 
-          <div className="h-5 w-px bg-white/15 hidden sm:block shrink-0" />
+          {!isGatewayScreen && (
+            <button
+              type="button"
+              onClick={() => navigate('/gateway')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold border border-white/20 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              title="Back to Smart Desk (Esc)"
+            >
+              <ArrowLeft size={12} />
+              <span>Smart Desk</span>
+            </button>
+          )}
+        </div>
 
-          {/* Active Company Switcher Dropdown */}
+        {/* Right: Company Dropdown, Date/Period, License, Calc, Go To, Fullscreen, Help, Theme, Logout */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
+          {/* Active Company Selector */}
           <div className="relative" data-tour="company-switcher">
             <button
               type="button"
-              onClick={() => setCompanyDropdownOpen(prev => !prev)}
-              className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 transition-colors text-left cursor-pointer group"
-              title="Click to switch company"
+              onClick={() => setCompanyDropdownOpen((prev) => !prev)}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-white/10 hover:bg-white/15 border border-white/20 transition-colors text-left cursor-pointer max-w-[160px] sm:max-w-[230px]"
+              title="Switch Active Company (F3)"
             >
-              <Building2 size={14} className="text-amber-300 shrink-0" />
-              <div className="flex flex-col truncate max-w-[130px] sm:max-w-[210px]">
-                <span className="font-bold text-white text-xs leading-tight truncate flex items-center gap-1">
-                  {activeCompany?.name || 'Select Company'}
-                  <ChevronDown size={12} className={`text-sky-200 transition-transform shrink-0 ${companyDropdownOpen ? 'rotate-180' : ''}`} />
-                </span>
-                <span className="text-[10px] text-sky-200 font-medium truncate tabular-nums">
-                  {activeCompany?.financialYear ? `FY ${activeCompany.financialYear}` : 'Switch Company'}
-                  {activeCompany?.gstNumber ? ` · ${activeCompany.taxLabel || (activeCompany.country ? getCountryTaxInfo(activeCompany.country).taxLabel : 'Tax')}` : ''}
-                </span>
-              </div>
+              <Building2 size={12} className="text-slate-300 shrink-0" />
+              <span className="font-semibold text-white text-[11.5px] truncate">
+                {activeCompany?.name || 'Select Company'}
+              </span>
+              <ChevronDown
+                size={11}
+                className={`text-slate-300 transition-transform shrink-0 ${companyDropdownOpen ? 'rotate-180' : ''}`}
+              />
             </button>
 
             {companyDropdownOpen && (
               <>
-                <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setCompanyDropdownOpen(false)}
-                />
-                <div className="absolute left-0 mt-2 w-72 sm:w-80 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 py-2 z-50">
-                  <div className="px-3.5 py-2 border-b border-slate-100 text-[11px] font-bold text-slate-500 flex items-center justify-between">
+                <div className="fixed inset-0 z-40" onClick={() => setCompanyDropdownOpen(false)} />
+                <div className="absolute right-0 mt-1.5 w-72 sm:w-80 bg-white text-slate-900 rounded-md shadow-xl border border-slate-200 py-2 z-50">
+                  <div className="px-3.5 py-1.5 border-b border-slate-100 text-[11px] font-bold text-slate-500 flex items-center justify-between">
                     <span>Companies ({companies.length})</span>
-                    <span className="text-blue-600">Select Active</span>
+                    <span className="text-[#0c2038]">Select Active</span>
                   </div>
 
                   <div className="max-h-64 overflow-y-auto py-1 px-1.5 space-y-0.5 custom-scrollbar">
                     {companies.length === 0 ? (
-                      <div className="px-4 py-3 text-xs text-slate-500 text-center">
-                        No companies found.
-                      </div>
+                      <div className="px-4 py-3 text-xs text-slate-500 text-center">No companies found.</div>
                     ) : (
                       companies.map((comp) => {
                         const isSelected = activeCompany?.id === comp.id;
@@ -409,30 +492,32 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
                               }
                               setCompanyDropdownOpen(false);
                             }}
-                            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
+                            className={`w-full flex items-center justify-between px-3 py-2 rounded text-left text-xs transition-colors cursor-pointer ${
                               isSelected
-                                ? 'bg-blue-50 text-[#0f2942] font-bold border border-blue-200'
+                                ? 'bg-blue-50 text-[#0c2038] font-bold border border-blue-200'
                                 : 'text-slate-700 hover:bg-slate-50 border border-transparent'
                             }`}
                           >
                             <div className="flex items-center gap-2.5 truncate">
-                              <div className={`w-6 h-6 rounded-md flex items-center justify-center font-bold text-[10px] shrink-0 ${
-                                isSelected ? 'bg-[#0f2942] text-amber-300' : 'bg-slate-100 text-slate-600'
-                              }`}>
+                              <div
+                                className={`w-6 h-6 rounded flex items-center justify-center font-bold text-[10px] shrink-0 ${
+                                  isSelected ? 'bg-[#0c2038] text-amber-300' : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
                                 {(comp.name || 'C').substring(0, 2).toUpperCase()}
                               </div>
                               <div className="flex flex-col truncate">
                                 <span className="font-semibold truncate">
-                                  {comp.name} · {comp.currencySymbol || (comp.country === 'India' ? '₹' : (comp.country === 'United States' ? '$' : '¤'))}
+                                  {comp.name} ·{' '}
+                                  {comp.currencySymbol ||
+                                    (comp.country === 'India' ? '₹' : comp.country === 'United States' ? '$' : '¤')}
                                 </span>
                                 <span className="text-[11px] text-slate-500 truncate tabular-nums">
                                   {comp.financialYear || 'Active FY'} · {comp.state || comp.country || 'India'}
                                 </span>
                               </div>
                             </div>
-                            {isSelected && (
-                              <Check size={14} className="text-[#0f2942] shrink-0 ml-2" />
-                            )}
+                            {isSelected && <Check size={14} className="text-[#0c2038] shrink-0 ml-2" />}
                           </button>
                         );
                       })
@@ -446,7 +531,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
                         setCompanyDropdownOpen(false);
                         navigate('/company');
                       }}
-                      className="w-full py-1.5 text-center text-xs font-bold text-blue-700 hover:text-blue-800 hover:bg-blue-50 rounded-lg transition-colors cursor-pointer"
+                      className="w-full py-1.5 text-center text-xs font-bold text-[#0c2038] hover:bg-slate-100 rounded transition-colors cursor-pointer"
                     >
                       + Manage &amp; Create Companies
                     </button>
@@ -455,180 +540,98 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
               </>
             )}
           </div>
-        </div>
 
-        {/* Zone 2: Sidebar Collapse Toggle on Desktop */}
-        <div className="hidden lg:flex items-center">
+          {/* Financial Period + Working Date (F2) */}
           <button
             type="button"
-            onClick={() => setSidebarCollapsed(prev => !prev)}
-            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 border border-white/15 transition-colors cursor-pointer"
-            title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+            onClick={openDateModal}
+            className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-white/10 hover:bg-white/15 border border-white/20 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title={`Working Date: ${formattedWorkingDate} (Press F2 to change)`}
           >
-            {sidebarCollapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+            <Calendar size={12} className="text-slate-300 shrink-0" />
+            <span className="text-[11px] font-mono font-semibold text-white tabular-nums">
+              {formatPeriodBadge(activeCompany?.financialYear)}
+            </span>
           </button>
-        </div>
 
-        {/* Zone 3: Quick Entry, Go To Search, Utilities & Logout */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-
-          {/* 1-Click Quick Entry Dropdown */}
-          <div className="relative" data-tour="quick-entry">
+          {/* Activate / Login in Demo Mode */}
+          {isDemoMode() && (
             <button
               type="button"
-              onClick={() => setQuickCreateOpen(prev => !prev)}
-              className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="Quickly create Bill, Payment, Party or Item"
+              onClick={handleLogout}
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-white text-[#0c2038] hover:bg-slate-200 border border-slate-300 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Activate or sign in with your company license"
             >
-              <Plus size={14} />
-              <span className="hidden sm:inline">Quick Entry</span>
-              <ChevronDown size={12} className={`transition-transform ${quickCreateOpen ? 'rotate-180' : ''}`} />
+              <ArrowRightToLine size={12} />
+              <span>Activate / Login</span>
             </button>
+          )}
 
-            {quickCreateOpen && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setQuickCreateOpen(false)} />
-                <div className="absolute right-0 mt-2 w-64 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 py-2 z-50">
-                  <div className="px-3.5 py-1.5 border-b border-slate-100 text-[11px] font-bold text-slate-500">
-                    1-Click Fast Entry
-                  </div>
-                  <div className="p-1.5 space-y-0.5">
-                    {quickActions.map((act) => {
-                      const Icon = act.icon;
-                      return (
-                        <button
-                          key={act.label}
-                          type="button"
-                          onClick={() => {
-                            setQuickCreateOpen(false);
-                            act.onClick();
-                          }}
-                          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-slate-50 transition-colors cursor-pointer"
-                        >
-                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${act.color}`}>
-                            <Icon size={14} />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-slate-800 truncate">{act.label}</div>
-                            <div className="text-[11px] text-slate-500 truncate">{act.hint}</div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </>
-            )}
-          </div>
-
-          {/* Demo Video Button */}
+          {/* Calculator (Alt+K) */}
           <button
             type="button"
-            data-tour="demo-video-btn"
-            onClick={() => setIsDemoVideoOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-400/15 hover:bg-sky-400 text-sky-100 hover:text-slate-950 text-xs font-bold border border-sky-300/35 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title="Watch Demo Video (How the app works)"
+            onClick={() => setIsCalculatorOpen(!isCalculatorOpen)}
+            className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-[2px] bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium border border-white/20 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title="Calculator (Alt+K)"
           >
-            <PlayCircle size={14} />
-            <span className="hidden lg:inline">Demo Video</span>
+            <CalcIcon size={12} className="text-slate-300" />
+            <span className="hidden xl:inline">Calc</span>
           </button>
 
-          {/* Quick Tour Button */}
-          <button
-            type="button"
-            data-tour="quick-tour-btn"
-            onClick={() => setIsQuickTourOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400 text-amber-200 hover:text-slate-950 text-xs font-bold border border-amber-300/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title="Start Quick Tour (How to use the app)"
-          >
-            <Compass size={14} />
-            <span className="hidden md:inline">Quick Tour</span>
-          </button>
-
-          {/* Universal Search / Go To (Ctrl+K / Alt+G) */}
+          {/* Go To (Ctrl+K) */}
           <button
             type="button"
             data-tour="goto-search"
             onClick={() => setIsGoToOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/15 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            title="Search pages, parties, items (Ctrl+K or Alt+G)"
+            className="flex items-center gap-1 px-2 py-1 rounded-[2px] bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium border border-white/20 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title="Go To Search (Ctrl+K or Alt+G)"
           >
-            <Search size={14} className="text-amber-300" />
+            <Search size={12} className="text-slate-300" />
             <span className="hidden xl:inline">Go To</span>
-            <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[10px] bg-white/15 text-amber-200 rounded font-mono font-semibold">
-              Ctrl+K
-            </kbd>
           </button>
 
-          {/* Calculator (Alt+C) */}
-          <button
-            type="button"
-            onClick={() => setIsCalculatorOpen(!isCalculatorOpen)}
-            className="hidden sm:flex p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 transition-colors cursor-pointer border border-white/15"
-            title="Calculator (Alt+C)"
-          >
-            <CalcIcon size={15} />
-          </button>
-
-          {/* Shortcuts Guide (Alt+H) */}
-          <button
-            type="button"
-            onClick={() => setIsShortcutsHelpOpen(!isShortcutsHelpOpen)}
-            className="hidden sm:flex p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sky-200 transition-colors cursor-pointer border border-white/15"
-            title="Shortcuts Help (Alt+H)"
-          >
-            <Keyboard size={15} />
-          </button>
-
-          {/* Settings */}
-          <button
-            type="button"
-            onClick={() => navigate('/settings')}
-            className={`hidden sm:flex p-1.5 rounded-lg transition-colors cursor-pointer border ${
-              isActiveRoute('/settings')
-                ? 'bg-amber-400 text-slate-950 border-amber-300'
-                : 'bg-white/10 hover:bg-white/20 text-slate-200 border-white/15'
-            }`}
-            title={t('settings', 'Settings')}
-          >
-            <Settings size={15} />
-          </button>
-
-          {/* Light / Dark Mode Toggle */}
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className={`flex p-1.5 rounded-lg transition-colors cursor-pointer border ${
-              isDark
-                ? 'bg-amber-400 text-slate-950 border-amber-300'
-                : 'bg-white/10 hover:bg-white/20 text-amber-300 border-white/15'
-            }`}
-            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          >
-            {isDark ? <Sun size={15} /> : <Moon size={15} />}
-          </button>
-
-          {/* Full Screen Toggle */}
+          {/* Full Screen Toggle (Alt+F11) */}
           <button
             type="button"
             onClick={toggleFullscreen}
-            className={`flex p-1.5 rounded-lg transition-colors cursor-pointer border ${
-              isFullscreen
-                ? 'bg-amber-400 text-slate-950 border-amber-300'
-                : 'bg-white/10 hover:bg-white/20 text-amber-300 border-white/15'
-            }`}
-            title={isFullscreen ? 'Exit Full Screen (Esc / Alt+F11)' : 'Full Screen (Alt+F11 / F11)'}
+            className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-[2px] bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium border border-white/20 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title={isFullscreen ? 'Exit Full Screen (Alt+F11)' : 'Full Screen (Alt+F11)'}
           >
-            {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            <span className="hidden xl:inline">{isFullscreen ? 'Exit Full' : 'Full Screen'}</span>
+          </button>
+
+          {/* Help / Shortcuts (F1 / Alt+H) */}
+          <button
+            type="button"
+            onClick={() => setIsShortcutsHelpOpen(!isShortcutsHelpOpen)}
+            className="hidden sm:flex p-1.5 rounded-[2px] bg-white/10 hover:bg-white/20 text-slate-200 transition-colors cursor-pointer border border-white/20"
+            title="Keyboard Shortcuts (F1 or Alt+H)"
+          >
+            <HelpCircle size={13} />
+          </button>
+
+          {/* Theme Toggle */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className={`flex p-1.5 rounded-[2px] transition-colors cursor-pointer border ${
+              isDark
+                ? 'bg-slate-200 text-[#0c2038] border-slate-300'
+                : 'bg-white/10 hover:bg-white/20 text-slate-200 border-white/20'
+            }`}
+            title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          >
+            {isDark ? <Sun size={13} /> : <Moon size={13} />}
           </button>
 
           {/* Language Selector */}
-          <div className="relative hidden md:flex items-center">
-            <Globe size={13} className="absolute left-2 text-amber-300 pointer-events-none" />
+          <div className="relative hidden xl:flex items-center">
+            <Globe size={11} className="absolute left-1.5 text-slate-300 pointer-events-none" />
             <select
               value={i18n.language || 'en'}
               onChange={(e) => changeLanguage(e.target.value)}
-              className="pl-6 pr-1.5 py-1.5 text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/15 rounded-lg text-white outline-none cursor-pointer [&>option]:text-slate-900"
+              className="pl-4.5 pr-1 py-1 text-[10.5px] font-semibold bg-white/10 hover:bg-white/15 border border-white/20 rounded-[2px] text-white outline-none cursor-pointer [&>option]:text-slate-900"
             >
               <option value="en">EN</option>
               <option value="hi">हिंदी</option>
@@ -636,289 +639,182 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
             </select>
           </div>
 
-          {isDemoMode() && (
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 text-[11px] font-bold border border-amber-400/40 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="Demo Mode active (1st & 2nd of every month only). Click to activate full license."
-            >
-              <span>DEMO MODE</span>
-              <span className="text-white/50">·</span>
-              <span className="underline">Activate</span>
-            </button>
-          )}
-
           {onReturnToSuperAdmin && (
             <button
               type="button"
               onClick={onReturnToSuperAdmin}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 text-xs font-bold border border-amber-400/30 transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-2 py-1 rounded-[2px] bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold border border-white/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               title="Return to Super Admin Control Center"
             >
-              <ShieldCheck size={14} />
+              <ShieldCheck size={12} />
               <span className="hidden xl:inline">Super Admin</span>
             </button>
           )}
 
-          {/* Logout */}
-          <button
-            type="button"
-            onClick={handleLogout}
-            title={`${t('logout', 'Logout')} (${user?.displayName || user?.email})`}
-            className="p-1.5 rounded-lg bg-white/10 hover:bg-rose-500/30 text-slate-200 hover:text-rose-200 border border-white/15 transition-colors cursor-pointer shrink-0"
-          >
-            <LogOut size={15} />
-          </button>
-
-          {/* Mobile Menu Toggle (< lg) */}
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(prev => !prev)}
-            className="lg:hidden p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white border border-white/15 cursor-pointer"
-            title="Menu"
-          >
-            {mobileNavOpen ? <X size={17} /> : <Menu size={17} />}
-          </button>
+          {/* User Badge + Sign Out */}
+          <div className="flex items-center gap-1 shrink-0">
+            <div
+              className="hidden sm:flex w-6.5 h-6.5 rounded-[2px] bg-white/15 text-white text-[11px] font-bold items-center justify-center border border-white/25"
+              title={`${user?.displayName || user?.email || 'User'}${activeCompany?.taxLabel ? ` · ${getCountryTaxInfo(activeCompany.country || 'India').taxLabel}` : ''}`}
+            >
+              {userInitial}
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title={`${t('logout', 'Sign Out')} (${user?.displayName || user?.email})`}
+              className="p-1.5 rounded-[2px] bg-white/10 hover:bg-white/20 text-slate-200 border border-white/20 transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut size={13} />
+            </button>
+          </div>
         </div>
       </header>
+      )}
 
-      {/* Mobile Navigation Drawer (< lg) */}
-      {mobileNavOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex no-print">
-          <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-2xs"
-            onClick={() => setMobileNavOpen(false)}
-          />
-          <aside className="relative w-68 max-w-[85vw] h-full bg-gradient-to-b from-[#0b1f35] via-[#0f2942] to-[#0a1c2e] text-white border-r border-amber-400/20 flex flex-col shadow-2xl z-10">
-            <div className="px-4 h-14 border-b border-white/10 flex items-center justify-between shrink-0">
-              <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                Navigation Menu
-              </span>
+      {/* Full-Screen Main Canvas */}
+      <main
+        className={`flex-1 min-w-0 min-h-0 ${
+          isEdgeToEdgeScreen
+            ? 'overflow-hidden bg-white dark:bg-slate-900 p-0'
+            : 'overflow-y-auto bg-[#f4f6f9] dark:bg-slate-950 p-2.5 sm:p-3.5'
+        } print:p-0 print:overflow-visible print:bg-white`}
+      >
+        <Outlet />
+      </main>
+
+      {/* Authentic Tally Prime Slim Bottom Function-Key Bar (Mouse + Keyboard) */}
+      {!isVoucherScreen && (
+        <footer className="bg-[#e9edf2] dark:bg-[#0d1c2e] border-t border-slate-300 dark:border-slate-700 px-2 h-7 flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-print">
+          <div className="flex items-center gap-0.5 shrink-0">
+            {[
+              { key: 'F1', label: 'Help', onClick: () => setIsShortcutsHelpOpen(true) },
+              { key: 'F2', label: 'Date', onClick: () => openDateModal() },
+              { key: 'F3', label: 'Company', onClick: () => setCompanyDropdownOpen((p) => !p) },
+              { key: 'F4', label: 'Contra', onClick: () => openVoucherScreen('Contra') },
+              { key: 'F5', label: 'Pay', onClick: () => openVoucherScreen('Payment') },
+              { key: 'F6', label: 'Rcpt', onClick: () => openVoucherScreen('Receipt') },
+              { key: 'F7', label: 'Jrnl', onClick: () => openVoucherScreen('Journal') },
+              { key: 'F8', label: 'Sales', onClick: () => openVoucherScreen('Sales') },
+              { key: 'F9', label: 'Pur', onClick: () => openVoucherScreen('Purchase') },
+              { key: 'F10', label: 'Other', onClick: () => openOtherVouchersModal() },
+              { key: 'F11', label: 'Feat', onClick: () => navigate('/settings?tab=features') },
+              { key: 'F12', label: 'Config', onClick: () => navigate('/settings?tab=configure') },
+            ].map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={item.onClick}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] text-[10.5px] font-mono bg-white dark:bg-slate-800 hover:bg-[#fef9c3] dark:hover:bg-[#293818] text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 cursor-pointer whitespace-nowrap transition-colors"
+                title={`${item.label} (${item.key})`}
+              >
+                <span className="font-bold text-[#0c2038] dark:text-slate-100">{item.key}</span>
+                <span className="text-slate-600 dark:text-slate-300 hidden md:inline">{item.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="hidden lg:flex items-center gap-1 shrink-0 font-mono text-[10.5px]">
+            <button
+              type="button"
+              onClick={triggerAltCreate}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-white dark:bg-slate-800 hover:bg-[#fef9c3] border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <strong className="text-[#0c2038] dark:text-slate-100">Alt+C</strong> Create
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsGoToOpen(true)}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-white dark:bg-slate-800 hover:bg-[#fef9c3] border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <strong className="text-[#0c2038] dark:text-slate-100">Alt+G</strong> Go To
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsCalculatorOpen((p) => !p)}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-white dark:bg-slate-800 hover:bg-[#fef9c3] border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <strong className="text-[#0c2038] dark:text-slate-100">Alt+K</strong> Calc
+            </button>
+            <button
+              type="button"
+              onClick={triggerCtrlSave}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-white dark:bg-slate-800 hover:bg-[#fef9c3] border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <strong className="text-[#0c2038] dark:text-slate-100">Ctrl+A</strong> Accept
+            </button>
+            {!isGatewayScreen && (
               <button
                 type="button"
-                onClick={() => setMobileNavOpen(false)}
-                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                onClick={goBack}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[2px] bg-white dark:bg-slate-800 hover:bg-[#fef9c3] border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 cursor-pointer"
               >
-                <X size={16} />
+                <strong className="text-[#0c2038] dark:text-slate-100">Esc</strong> Back
               </button>
-            </div>
-            <nav className="flex-1 overflow-y-auto px-2.5 py-2 space-y-3 custom-scrollbar">
-              {sidebarSections.map((section) => (
-                <div key={section.title}>
-                  <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-amber-300/80">
-                    {section.title}
-                  </div>
-                  <div className="space-y-0.5 mt-0.5">
-                    {section.items.map((item) => {
-                      const active = isSidebarItemActive(item);
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.path}
-                          type="button"
-                          onClick={() => {
-                            navigate(item.path);
-                            setMobileNavOpen(false);
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
-                              : 'text-sky-100 hover:bg-white/10 hover:text-white'
-                          }`}
-                        >
-                          <Icon size={15} className="shrink-0" />
-                          <span className="truncate">{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+            )}
+          </div>
+        </footer>
+      )}
+
+      {/* AI Financial Insights Modal */}
+      {isAiInsightModalOpen && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 no-print">
+          <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl max-w-2xl w-full max-h-[82vh] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-800">
+            <div className="px-5 py-4 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-white/15 border border-white/20 rounded-lg text-amber-300">
+                  <Bot size={22} />
                 </div>
-              ))}
-            </nav>
-            <div className="p-2.5 border-t border-white/10 shrink-0 grid grid-cols-2 gap-2">
-              <button
+                <div>
+                  <h3 className="text-base font-extrabold uppercase tracking-wider text-amber-300">AI Financial Insights</h3>
+                  <p className="text-xs text-sky-200">Automated Statement Review &amp; Health Analysis</p>
+                </div>
+              </div>
+              <button 
                 type="button"
-                onClick={() => {
-                  setMobileNavOpen(false);
-                  setIsDemoVideoOpen(true);
-                }}
-                className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-sky-400/15 hover:bg-sky-400 text-sky-100 hover:text-slate-950 text-xs font-bold border border-sky-300/35 transition-colors cursor-pointer"
+                onClick={() => setIsAiInsightModalOpen(false)}
+                className="flex items-center gap-1.5 px-2.5 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors cursor-pointer"
               >
-                <PlayCircle size={14} />
-                <span>Demo</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileNavOpen(false);
-                  setIsQuickTourOpen(true);
-                }}
-                className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-amber-400/20 hover:bg-amber-400 text-amber-200 hover:text-slate-950 text-xs font-bold border border-amber-300/40 transition-colors cursor-pointer"
-              >
-                <Compass size={14} />
-                <span>Tour</span>
+                <span>Esc</span>
+                <X size={14} />
               </button>
             </div>
-          </aside>
+            <div className="p-6 overflow-y-auto flex-1 prose prose-sm max-w-none bg-slate-50 dark:bg-slate-950/50 text-slate-800 dark:text-slate-100">
+              {aiInsightError ? (
+                <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200 p-5 rounded-xl space-y-3">
+                  <div className="font-extrabold text-sm">Could not generate AI Financial Insights</div>
+                  <p className="text-xs leading-relaxed">{aiInsightError}</p>
+                  <button
+                    type="button"
+                    onClick={handleOpenAiInsights}
+                    className="px-4 py-1.5 bg-[#0f2942] hover:bg-[#163d66] text-amber-300 rounded-lg text-xs font-bold cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : aiInsightText ? (
+                <div className="markdown-body bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
+                  <Markdown>{aiInsightText}</Markdown>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center py-20 text-slate-500 gap-4">
+                  <Loader2 size={40} className="animate-spin text-[#0f2942] dark:text-sky-400" />
+                  <p className="font-bold text-[#0f2942] dark:text-slate-200">Generating financial insights with Gemini AI...</p>
+                </div>
+              )}
+            </div>
+            <div className="px-5 py-3 bg-[#0f2942] border-t border-slate-700 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsAiInsightModalOpen(false)}
+                className="px-5 py-2 bg-amber-400 hover:bg-amber-300 text-slate-950 rounded-lg font-extrabold text-xs uppercase tracking-wider transition-colors shadow-xs cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Workspace Shell (Sidebar + Main Canvas) */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        <aside
-          data-tour="sidebar-nav"
-          className={`hidden lg:flex flex-col shrink-0 bg-gradient-to-b from-[#0b1f35] via-[#0f2942] to-[#091a2d] text-white border-r border-amber-400/20 transition-all duration-200 no-print ${
-            sidebarCollapsed ? 'w-16' : 'w-60'
-          }`}
-        >
-          <nav className="flex-1 min-h-0 overflow-y-auto px-2 py-3 space-y-3 custom-scrollbar">
-            {sidebarSections.map((section) => (
-              <div key={section.title}>
-                {!sidebarCollapsed ? (
-                  <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-widest text-amber-300/80">
-                    {section.title}
-                  </div>
-                ) : (
-                  <div className="mx-2 my-1 border-t border-white/10" />
-                )}
-                <div className="space-y-0.5">
-                  {section.items.map((item) => {
-                    const active = isSidebarItemActive(item);
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.path}
-                        type="button"
-                        onClick={() => navigate(item.path)}
-                        title={sidebarCollapsed ? item.label : undefined}
-                        className={`w-full flex items-center ${
-                          sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-2.5 px-3 py-2'
-                        } rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-amber-400 text-slate-950 font-bold shadow-xs'
-                            : 'text-sky-100/90 hover:bg-white/10 hover:text-white'
-                        }`}
-                      >
-                        <Icon size={15} className="shrink-0" />
-                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </nav>
-
-          {/* Bottom Sidebar Collapse Toggle */}
-          <div className="p-2 border-t border-white/10 shrink-0">
-            <button
-              type="button"
-              onClick={() => setSidebarCollapsed(prev => !prev)}
-              className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-sky-200 text-[11px] font-semibold transition-colors cursor-pointer"
-              title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
-            >
-              {sidebarCollapsed ? <PanelLeftOpen size={14} /> : <PanelLeftClose size={14} />}
-              {!sidebarCollapsed && <span>Collapse</span>}
-            </button>
-          </div>
-        </aside>
-
-        {/* Main Workspace Canvas */}
-        <main className={`flex-1 min-w-0 min-h-0 overflow-y-auto bg-[#e8eef5] ${isActiveRoute('/dashboard') ? 'p-3 sm:p-4' : 'p-4 sm:p-5'} print:p-0 print:overflow-visible print:bg-white`}>
-          <Outlet />
-        </main>
-      </div>
-
-      {/* Bottom Quick Function Bar */}
-      <footer className="bg-[#0f2942] text-white py-1.5 px-3 sm:px-5 flex items-center justify-between gap-3 text-[11px] font-mono no-print border-t border-slate-700/60 shrink-0">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {!isActiveRoute('/dashboard') && (
-            <button
-              type="button"
-              onClick={goBack}
-              className="px-2.5 py-1 rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 bg-white/15 hover:bg-rose-600 text-amber-200 hover:text-white font-bold"
-              title="Go Back (Esc)"
-            >
-              Esc: Back
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => navigate('/dashboard')}
-            className={`px-2.5 py-1 rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              isActiveRoute('/dashboard') ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white/10 hover:bg-blue-600 text-white'
-            }`}
-          >
-            Alt+M: Dashboard
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/company')}
-            className={`px-2.5 py-1 rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              isActiveRoute('/company') ? 'bg-blue-600 text-white font-bold' : 'bg-white/10 hover:bg-blue-600 text-white'
-            }`}
-          >
-            Company
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/vouchers')}
-            className={`px-2.5 py-1 rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              isActiveRoute('/vouchers') ? 'bg-blue-600 text-white font-bold' : 'bg-white/10 hover:bg-blue-600 text-white'
-            }`}
-          >
-            Vouchers
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/ledgers')}
-            className={`px-2.5 py-1 rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              isActiveRoute('/ledgers') ? 'bg-blue-600 text-white font-bold' : 'bg-white/10 hover:bg-blue-600 text-white'
-            }`}
-          >
-            Ledgers
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/inventory')}
-            className={`px-2.5 py-1 rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              isActiveRoute('/inventory') ? 'bg-blue-600 text-white font-bold' : 'bg-white/10 hover:bg-blue-600 text-white'
-            }`}
-          >
-            Stock Items
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/reports')}
-            className={`px-2.5 py-1 rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              isActiveRoute('/reports') ? 'bg-blue-600 text-white font-bold' : 'bg-white/10 hover:bg-blue-600 text-white'
-            }`}
-          >
-            Reports
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/dashboard')}
-            className={`px-2.5 py-1 rounded cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-              isActiveRoute('/dashboard') ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-amber-400/20 hover:bg-amber-400 hover:text-slate-950 text-amber-300 font-semibold'
-            }`}
-          >
-            Dashboard
-          </button>
-        </div>
-
-        <div className="hidden md:flex items-center gap-3 text-[11px] shrink-0">
-          <span className="text-sky-200 truncate max-w-[160px]">
-            {user?.displayName || user?.email?.split('@')[0]}
-          </span>
-          <span className="text-white/30">·</span>
-          <span className={`inline-flex items-center gap-1 font-semibold ${isDemoMode() ? 'text-amber-300' : isOfflineMode ? 'text-amber-300' : 'text-emerald-300'}`}>
-            {isOfflineMode || isDemoMode() ? <WifiOff size={12} /> : <Wifi size={12} />}
-            <span>{isDemoMode() ? 'Demo Mode (1st & 2nd Dates)' : isOfflineMode ? 'Offline' : 'Cloud'}</span>
-          </span>
-        </div>
-      </footer>
       <AiAssistantWidget />
     </div>
   );

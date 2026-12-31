@@ -674,38 +674,35 @@ export default function ChequePrinting() {
   );
 
   return (
-    <div className="h-full flex flex-col bg-[#e8eef5] text-slate-800 font-sans overflow-hidden">
-      {/* Top Executive Header */}
-      <div className="cheque-screen-only bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white h-12 px-4 flex items-center justify-between shrink-0 shadow-sm">
-        <div className="flex items-center gap-3">
+    <div className="h-full flex flex-col bg-white text-slate-800 font-sans overflow-hidden">
+      {/* Classic Top Header */}
+      <div className="cheque-screen-only bg-[#0c2038] text-white h-11 px-3 flex items-center justify-between shrink-0 border-b border-slate-800">
+        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="hover:bg-white/15 px-2.5 py-1.5 rounded-lg text-white text-xs flex items-center gap-1.5 border border-white/20 cursor-pointer"
+            className="hover:bg-white/15 px-2 py-1 rounded-[3px] text-white text-xs flex items-center gap-1 border border-white/20 cursor-pointer"
           >
-            <ArrowLeft size={14} />
+            <ArrowLeft size={13} />
             <span className="hidden sm:inline">Back</span>
           </button>
-          <div className="flex items-center gap-2">
-            <Landmark size={18} className="text-amber-300" />
-            <div>
-              <h1 className="text-sm font-bold tracking-wide text-amber-300 leading-tight">
-                Cheque Printing (CTS-2010)
-              </h1>
-              <p className="text-[10px] text-sky-200 leading-tight hidden sm:block">
-                Ready millimeter formats for SBI, HDFC, ICICI &amp; Axis Bank direct cheque print
-              </p>
-            </div>
-          </div>
+          <span className="px-2 py-0.5 bg-[#0f766e] text-white text-[11px] font-bold rounded-[3px] tracking-wide flex items-center gap-1.5">
+            <Landmark size={12} />
+            Cheque Print (CTS-2010)
+          </span>
+          <span className="text-slate-400 text-xs hidden sm:inline">|</span>
+          <span className="text-xs text-slate-200 font-medium truncate hidden sm:inline">
+            Ready millimeter formats for SBI, HDFC, ICICI &amp; Axis Bank direct cheque print
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setShowRegister((s) => !s)}
-            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 border cursor-pointer ${
+            className={`px-2.5 py-1 rounded-[3px] text-xs font-bold flex items-center gap-1.5 border cursor-pointer ${
               showRegister
-                ? 'bg-amber-400 text-[#0f2942] border-amber-300'
+                ? 'bg-[#0f766e] text-white border-[#0f766e]'
                 : 'bg-white/10 hover:bg-white/20 text-white border-white/20'
             }`}
           >

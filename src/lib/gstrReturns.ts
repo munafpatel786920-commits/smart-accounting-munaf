@@ -58,7 +58,7 @@ export const buildGstr1Json = (params: {
       v.date <= dateRange.to &&
       v.status !== 'Cancelled' &&
       (!v.taxType || v.taxType === 'GST') &&
-      ['Sales', 'Debit Note', 'Credit Note'].includes(v.type)
+      ['Sales', 'Debit Note', 'Credit Note', 'Sales Return', 'Purchase Return'].includes(v.type)
   );
 
   // Group B2B sales by buyer GSTIN
@@ -77,7 +77,7 @@ export const buildGstr1Json = (params: {
     const isInter = Boolean(v.isInterState || (buyerGstin && pos !== sellerStateCode));
     const txval = round2(v.amount || 0);
     const cgst = round2(v.cgst || 0);
-    const sgst = round2(v.sgst || 0);
+    const sgst = round2((v.sgst || 0) + (v.utgst || 0));
     const igst = round2(v.igst || 0);
     const total = round2(v.totalAmount || txval + cgst + sgst + igst);
     const rate = round2(v.gstRate || 0);
@@ -88,10 +88,11 @@ export const buildGstr1Json = (params: {
       const hsn = (prod?.hsnCode || '9999').trim();
       const uqc = (prod?.unit || 'NOS').toUpperCase().slice(0, 8);
       const key = `${hsn}__${uqc}`;
-      const itTx = round2(it.amount || 0);
+      const rawAmt = Number(it.amount || 0);
       const itRt = Number(it.gstRate ?? prod?.gstRate ?? v.gstRate ?? 0);
+      const itTx = round2(v.taxInclusive && itRt > 0 ? rawAmt / (1 + itRt / 100) : rawAmt);
       const itCgst = round2(it.cgst ?? (!isInter ? (itTx * itRt) / 200 : 0));
-      const itSgst = round2(it.sgst ?? (!isInter ? (itTx * itRt) / 200 : 0));
+      const itSgst = round2((it.sgst ?? 0) + (it.utgst ?? 0) || (!isInter ? (itTx * itRt) / 200 : 0));
       const itIgst = round2(it.igst ?? (isInter ? (itTx * itRt) / 100 : 0));
       const cur = hsnMap.get(key) || {
         num: hsnMap.size + 1,
@@ -115,13 +116,13 @@ export const buildGstr1Json = (params: {
       hsnMap.set(key, cur);
     });
 
-    if (v.type === 'Credit Note' || v.type === 'Debit Note') {
+    if (v.type === 'Credit Note' || v.type === 'Debit Note' || v.type === 'Sales Return' || v.type === 'Purchase Return') {
       if (!buyerGstin) continue;
       const list = cdnrMap.get(buyerGstin) || [];
       list.push({
         nt_num: v.voucherNumber,
         nt_dt: toPortalDate(v.date),
-        ntty: v.type === 'Credit Note' ? 'C' : 'D',
+        ntty: (v.type === 'Credit Note' || v.type === 'Sales Return') ? 'C' : 'D',
         val: total,
         pos,
         rchrg: 'N',
@@ -204,17 +205,17 @@ export const buildGstr3bJson = (params: {
       (!v.taxType || v.taxType === 'GST')
   );
 
-  const sales = periodVouchers.filter((v) => ['Sales', 'Debit Note'].includes(v.type));
-  const purchases = periodVouchers.filter((v) => ['Purchase', 'Credit Note'].includes(v.type));
+  const sales = periodVouchers.filter((v) => ['Sales', 'Debit Note', 'Purchase Return'].includes(v.type));
+  const purchases = periodVouchers.filter((v) => ['Purchase', 'Credit Note', 'Sales Return'].includes(v.type));
 
   const outTx = round2(sales.reduce((s, v) => s + (v.amount || 0), 0));
   const outIgst = round2(sales.reduce((s, v) => s + (v.igst || 0), 0));
   const outCgst = round2(sales.reduce((s, v) => s + (v.cgst || 0), 0));
-  const outSgst = round2(sales.reduce((s, v) => s + (v.sgst || 0), 0));
+  const outSgst = round2(sales.reduce((s, v) => s + (v.sgst || 0) + (v.utgst || 0), 0));
 
   const inIgst = round2(purchases.reduce((s, v) => s + (v.igst || 0), 0));
   const inCgst = round2(purchases.reduce((s, v) => s + (v.cgst || 0), 0));
-  const inSgst = round2(purchases.reduce((s, v) => s + (v.sgst || 0), 0));
+  const inSgst = round2(purchases.reduce((s, v) => s + (v.sgst || 0) + (v.utgst || 0), 0));
 
   return {
     gstin: companyGstin || 'URP',

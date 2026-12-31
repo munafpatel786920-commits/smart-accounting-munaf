@@ -105,6 +105,20 @@ export const INDIAN_STATES = [
   'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal'
 ] as const;
 
+export const INDIAN_UTGST_TERRITORIES = [
+  'Andaman and Nicobar Islands',
+  'Chandigarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Ladakh',
+  'Lakshadweep',
+] as const;
+
+export const isUnionTerritoryState = (state?: string): boolean => {
+  const s = (state || '').trim().toLowerCase();
+  if (!s) return false;
+  return INDIAN_UTGST_TERRITORIES.some((ut) => ut.toLowerCase() === s);
+};
+
 export const COUNTRY_DATA: Record<string, CountryInfo> = {
   'India': {
     currencySymbol: '₹',

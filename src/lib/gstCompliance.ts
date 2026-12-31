@@ -3,8 +3,8 @@ import { Company, Ledger, Product, Voucher, EWayBillDetails } from '../types';
 
 /** Map app voucher types to NIC GST e-Invoice DocTyp codes */
 export const getNicDocType = (type: Voucher['type']): 'INV' | 'CRN' | 'DBN' => {
-  if (type === 'Credit Note') return 'CRN';
-  if (type === 'Debit Note') return 'DBN';
+  if (type === 'Credit Note' || type === 'Sales Return') return 'CRN';
+  if (type === 'Debit Note' || type === 'Purchase Return') return 'DBN';
   return 'INV';
 };
 

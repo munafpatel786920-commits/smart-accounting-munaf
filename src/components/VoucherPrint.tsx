@@ -112,9 +112,11 @@ export default function VoucherPrint({
       return [];
     const items = voucher.items || [];
     if (items.length === 0) return [];
+    const isInclusive = Boolean(voucher.taxInclusive);
+    const useUtgst = Boolean(voucher.useUtgst || (Number(voucher.utgst) || 0) > 0);
     const map = new Map<
       number,
-      { rate: number; taxable: number; cgst: number; sgst: number; igst: number }
+      { rate: number; taxable: number; cgst: number; sgst: number; utgst: number; igst: number }
     >();
     items.forEach((it) => {
       const prod = products.find((p) => p.id === it.productId);
@@ -124,19 +126,27 @@ export default function VoucherPrint({
           : voucher.isMultiGst && prod?.gstRate !== undefined
           ? Number(prod.gstRate)
           : Number(voucher.gstRate) || 0;
-      const amt = Number(it.amount) || 0;
-      const itemTax = (amt * r) / 100;
+      const rawAmt = Number(it.amount) || 0;
+      const taxableAmt = isInclusive && r > 0 ? Number((rawAmt / (1 + r / 100)).toFixed(2)) : rawAmt;
+      const itemTax = isInclusive && r > 0 ? Number((rawAmt - taxableAmt).toFixed(2)) : Number(((taxableAmt * r) / 100).toFixed(2));
       const cgst =
         it.cgst !== undefined
           ? Number(it.cgst)
           : !voucher.isInterState
           ? Number((itemTax / 2).toFixed(2))
           : 0;
+      const secondHalf = Number((itemTax - cgst).toFixed(2));
       const sgst =
         it.sgst !== undefined
           ? Number(it.sgst)
-          : !voucher.isInterState
-          ? Number((itemTax / 2).toFixed(2))
+          : !voucher.isInterState && !useUtgst
+          ? secondHalf
+          : 0;
+      const utgst =
+        it.utgst !== undefined
+          ? Number(it.utgst)
+          : !voucher.isInterState && useUtgst
+          ? secondHalf
           : 0;
       const igst =
         it.igst !== undefined
@@ -149,11 +159,13 @@ export default function VoucherPrint({
         taxable: 0,
         cgst: 0,
         sgst: 0,
+        utgst: 0,
         igst: 0,
       };
-      cur.taxable += amt;
+      cur.taxable += taxableAmt;
       cur.cgst += cgst;
       cur.sgst += sgst;
+      cur.utgst += utgst;
       cur.igst += igst;
       map.set(r, cur);
     });
@@ -172,6 +184,8 @@ export default function VoucherPrint({
       return [];
     }
     const items = voucher.items || [];
+    const isInclusive = Boolean(voucher.taxInclusive);
+    const useUtgst = Boolean(voucher.useUtgst || (Number(voucher.utgst) || 0) > 0);
     const map = new Map<
       string,
       {
@@ -180,6 +194,7 @@ export default function VoucherPrint({
         taxable: number;
         cgst: number;
         sgst: number;
+        utgst: number;
         igst: number;
       }
     >();
@@ -193,19 +208,27 @@ export default function VoucherPrint({
           ? Number(prod.gstRate)
           : Number(voucher.gstRate) || 0;
       const key = `${hsn}__${rate}`;
-      const amt = Number(it.amount) || 0;
-      const itemTax = (amt * rate) / 100;
+      const rawAmt = Number(it.amount) || 0;
+      const taxableAmt = isInclusive && rate > 0 ? Number((rawAmt / (1 + rate / 100)).toFixed(2)) : rawAmt;
+      const itemTax = isInclusive && rate > 0 ? Number((rawAmt - taxableAmt).toFixed(2)) : Number(((taxableAmt * rate) / 100).toFixed(2));
       const cgst =
         it.cgst !== undefined
           ? Number(it.cgst)
           : !voucher.isInterState
           ? Number((itemTax / 2).toFixed(2))
           : 0;
+      const secondHalf = Number((itemTax - cgst).toFixed(2));
       const sgst =
         it.sgst !== undefined
           ? Number(it.sgst)
-          : !voucher.isInterState
-          ? Number((itemTax / 2).toFixed(2))
+          : !voucher.isInterState && !useUtgst
+          ? secondHalf
+          : 0;
+      const utgst =
+        it.utgst !== undefined
+          ? Number(it.utgst)
+          : !voucher.isInterState && useUtgst
+          ? secondHalf
           : 0;
       const igst =
         it.igst !== undefined
@@ -219,16 +242,18 @@ export default function VoucherPrint({
         taxable: 0,
         cgst: 0,
         sgst: 0,
+        utgst: 0,
         igst: 0,
       };
-      cur.taxable += amt;
+      cur.taxable += taxableAmt;
       cur.cgst += cgst;
       cur.sgst += sgst;
+      cur.utgst += utgst;
       cur.igst += igst;
       map.set(key, cur);
     });
     return Array.from(map.values()).filter(
-      (r) => r.taxable > 0 || r.cgst > 0 || r.sgst > 0 || r.igst > 0
+      (r) => r.taxable > 0 || r.cgst > 0 || r.sgst > 0 || r.utgst > 0 || r.igst > 0
     );
   }, [voucher, products, isStockJournal, isPhysicalStock, isManufacturing]);
 
@@ -243,9 +268,11 @@ export default function VoucherPrint({
         voucher.items?.some((i) => i.gstRate !== undefined))
   );
 
+  const isUtgstVoucher = Boolean(voucher.useUtgst || (Number(voucher.utgst) || 0) > 0);
   const totalGstAmount =
     (Number(voucher.cgst) || 0) +
     (Number(voucher.sgst) || 0) +
+    (Number(voucher.utgst) || 0) +
     (Number(voucher.igst) || 0);
 
   const documentTitle = React.useMemo(() => {
@@ -259,6 +286,8 @@ export default function VoucherPrint({
       return 'BILL OF SUPPLY / INVOICE';
     }
     if (voucher.type === 'Purchase') return 'PURCHASE INVOICE';
+    if (voucher.type === 'Sales Return') return 'SALES RETURN (CREDIT NOTE)';
+    if (voucher.type === 'Purchase Return') return 'PURCHASE RETURN (DEBIT NOTE)';
     if (voucher.type === 'Sales Order') return 'SALES ORDER';
     if (voucher.type === 'Purchase Order') return 'PURCHASE ORDER';
     if (voucher.type === 'Delivery Note') return 'DELIVERY CHALLAN';
@@ -392,11 +421,13 @@ export default function VoucherPrint({
                       <span>
                         {voucher.isInterState
                           ? `IGST (${slab.rate}%):`
+                          : isUtgstVoucher
+                          ? `CGST+UTGST (${slab.rate}%):`
                           : `CGST+SGST (${slab.rate}%):`}
                       </span>
                       <span>
                         {formatCurrency(
-                          voucher.isInterState ? slab.igst : slab.cgst + slab.sgst
+                          voucher.isInterState ? slab.igst : slab.cgst + slab.sgst + slab.utgst
                         )}
                       </span>
                     </div>
@@ -416,9 +447,9 @@ export default function VoucherPrint({
                     </div>
                     <div className="flex justify-between">
                       <span>
-                        SGST ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18) / 2}%):
+                        {isUtgstVoucher ? 'UTGST' : 'SGST'} ({((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18) / 2}%):
                       </span>
-                      <span>{formatCurrency(voucher.sgst || 0)}</span>
+                      <span>{formatCurrency(isUtgstVoucher ? (voucher.utgst || 0) : (voucher.sgst || 0))}</span>
                     </div>
                   </>
                 )}
@@ -704,8 +735,10 @@ export default function VoucherPrint({
                   ? `${paymentDueDate} (${ledger?.creditPeriod}d)`
                   : voucher.mode === 'Invoice' && voucher.withTax !== false
                   ? voucher.isInterState
-                    ? 'Inter-State (IGST)'
-                    : 'Intra-State (CGST+SGST)'
+                    ? `Inter-State (IGST)${voucher.taxInclusive ? ' · Tax Incl.' : ''}`
+                    : isUtgstVoucher
+                    ? `Intra-UT (CGST+UTGST)${voucher.taxInclusive ? ' · Tax Incl.' : ''}`
+                    : `Intra-State (CGST+SGST)${voucher.taxInclusive ? ' · Tax Incl.' : ''}`
                   : voucher.mode}
               </span>
             </div>
@@ -799,7 +832,7 @@ export default function VoucherPrint({
               <div className="col-span-7 p-2.5 border-r border-[#0f2942] space-y-0.5">
                 <span className="block text-[9px] font-bold uppercase text-slate-500">
                   {voucher.mode === 'Invoice'
-                    ? ['Purchase', 'Purchase Order', 'Debit Note', 'Receipt Note'].includes(
+                    ? ['Purchase', 'Purchase Order', 'Debit Note', 'Purchase Return', 'Receipt Note'].includes(
                         voucher.type
                       )
                       ? 'Supplier / Vendor'
@@ -841,6 +874,7 @@ export default function VoucherPrint({
                       {[
                         'Sales',
                         'Credit Note',
+                        'Sales Return',
                         'Sales Order',
                         'Delivery Note',
                         'Rejection In',
@@ -1337,9 +1371,9 @@ export default function VoucherPrint({
                                 </div>
                                 <div className="flex justify-between text-slate-700">
                                   <span>
-                                    SGST ({slab.rate / 2}% on {formatCurrency(slab.taxable)}):
+                                    {isUtgstVoucher ? 'UTGST' : 'SGST'} ({slab.rate / 2}% on {formatCurrency(slab.taxable)}):
                                   </span>
-                                  <span className="font-mono">{formatCurrency(slab.sgst)}</span>
+                                  <span className="font-mono">{formatCurrency(isUtgstVoucher ? slab.utgst : slab.sgst)}</span>
                                 </div>
                               </>
                             )}
@@ -1361,10 +1395,10 @@ export default function VoucherPrint({
                           </div>
                           <div className="flex justify-between text-slate-700">
                             <span>
-                              SGST (
+                              {isUtgstVoucher ? 'UTGST' : 'SGST'} (
                               {((printGstSlabs[0]?.rate ?? voucher.gstRate) || 18) / 2}%):
                             </span>
-                            <span className="font-mono">{formatCurrency(voucher.sgst || 0)}</span>
+                            <span className="font-mono">{formatCurrency(isUtgstVoucher ? (voucher.utgst || 0) : (voucher.sgst || 0))}</span>
                           </div>
                         </>
                       )}
@@ -1442,10 +1476,10 @@ export default function VoucherPrint({
                         CGST Amt
                       </th>
                       <th className="border-r border-slate-300 px-2 py-1 text-right">
-                        SGST Rate
+                        {isUtgstVoucher ? 'UTGST Rate' : 'SGST Rate'}
                       </th>
                       <th className="border-r border-slate-300 px-2 py-1 text-right">
-                        SGST Amt
+                        {isUtgstVoucher ? 'UTGST Amt' : 'SGST Amt'}
                       </th>
                     </>
                   )}
@@ -1457,7 +1491,7 @@ export default function VoucherPrint({
                   const rowTax =
                     voucher.isInterState || (voucher.igst && voucher.igst > 0)
                       ? row.igst
-                      : row.cgst + row.sgst;
+                      : row.cgst + (isUtgstVoucher ? row.utgst : row.sgst);
                   return (
                     <tr key={idx} className="border-b border-slate-200 font-mono">
                       <td className="border-r border-slate-300 px-2 py-1 text-left font-semibold">
@@ -1487,7 +1521,7 @@ export default function VoucherPrint({
                             {row.rate / 2}%
                           </td>
                           <td className="border-r border-slate-300 px-2 py-1 text-right">
-                            {formatCurrency(row.sgst)}
+                            {formatCurrency(isUtgstVoucher ? row.utgst : row.sgst)}
                           </td>
                         </>
                       )}
