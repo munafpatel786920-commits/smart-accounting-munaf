@@ -712,12 +712,12 @@ export default function CompanyManagement() {
         </div>
       )}
 
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center border border-slate-300 dark:border-slate-600 rounded-[3px] p-[2px] bg-white dark:bg-slate-800 shrink-0">
+      <div className="bg-white dark:bg-[#0f1f33] border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+        <div className="inline-flex items-center border border-slate-200 dark:border-slate-700 rounded-lg p-0.5 bg-slate-50 dark:bg-slate-800/80 shrink-0 gap-0.5">
           <button
             type="button"
             onClick={() => navigate('/gateway')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white text-xs font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             <Menu size={12} className="text-slate-500 dark:text-slate-400" />
             <span>Smart Desk</span>
@@ -725,7 +725,7 @@ export default function CompanyManagement() {
           <button
             type="button"
             onClick={() => navigate('/dashboard')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white text-xs font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             <LayoutGrid size={12} className="text-slate-500 dark:text-slate-400" />
             <span>Dashboard</span>
@@ -733,32 +733,36 @@ export default function CompanyManagement() {
           <button
             type="button"
             onClick={() => navigate('/company')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#0c2038] text-white text-[11.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-teal-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
           >
             <Building2 size={12} />
-            <span>Company</span>
+            <span>Company Hub</span>
           </button>
         </div>
-        <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+        <div className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
           {companies.length} {companies.length === 1 ? 'company' : 'companies'}
         </div>
       </div>
 
-      <div className="bg-[#0c2038] text-white rounded-[3px] border border-slate-800 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
-          <h1 className="px-2 py-0.5 bg-[#0f766e] text-white rounded-[3px] text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
-            <Building2 size={13} />
-            <span>Company Hub</span>
-          </h1>
-          <p className="text-[11px] text-slate-300 hidden md:block">
-            Select, Create, Alter, Backup &amp; Restore companies. Use Settings &amp; Features for active modules.
-          </p>
+      <div className="bg-white dark:bg-[#0f1f33] text-slate-900 dark:text-white rounded-xl border border-slate-200 dark:border-slate-800 px-5 py-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-500/15 border border-teal-200/80 dark:border-teal-500/30 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+            <Building2 size={20} />
+          </div>
+          <div>
+            <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
+              Company Hub
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Select, create, alter, backup &amp; restore companies. Use Settings &amp; Features for active modules.
+            </p>
+          </div>
         </div>
         {!showForm && (
           <button
             type="button"
             onClick={handleAddNew}
-            className="bg-[#0f766e] hover:bg-[#0d625c] text-white px-3 py-1.5 rounded-[3px] text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
+            className="bg-teal-700 hover:bg-teal-800 text-white px-4 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
           >
             <Plus size={14} />
             <span>Create New Company</span>
@@ -768,57 +772,61 @@ export default function CompanyManagement() {
 
       {!showForm ? (
         <div className="space-y-3">
-          {/* Tally Prime Style Company Table / List */}
-          <div className="border border-slate-300 rounded-[3px] bg-white overflow-hidden shadow-sm">
-            <div className="bg-[#0c2038] text-white px-4 py-2 flex items-center justify-between text-xs font-bold uppercase tracking-wider">
-              <span>List of Registered Companies (Company Hub)</span>
-              <span className="font-mono text-amber-300">{companies.length} Loaded</span>
+          {/* Cloud SaaS Company Directory Card */}
+          <div className="border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-[#0f1f33] overflow-hidden shadow-xs">
+            <div className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 px-5 py-3 flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                Registered Companies
+              </span>
+              <span className="text-xs font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
+                {companies.length} Loaded
+              </span>
             </div>
 
-            <div className="divide-y divide-slate-200 font-mono text-xs">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {companies.map((c, idx) => {
                 const isActive = activeCompany?.id === c.id;
                 return (
                   <div
                     key={c.id || idx}
-                    className={`flex flex-col md:flex-row items-start md:items-center justify-between p-3 transition-colors ${
-                      isActive ? 'bg-[#fef9c3]/60 border-l-4 border-l-[#0f766e]' : 'hover:bg-slate-50'
+                    className={`flex flex-col md:flex-row items-start md:items-center justify-between px-5 py-4 transition-colors ${
+                      isActive ? 'bg-teal-50/70 dark:bg-teal-500/10' : 'hover:bg-slate-50/80 dark:hover:bg-white/4'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0 mb-2 md:mb-0">
-                      <span className="w-6 h-6 rounded-[2px] bg-slate-100 border border-slate-300 flex items-center justify-center font-bold text-[#0c2038] text-[11px] shrink-0">
+                    <div className="flex items-center gap-3.5 min-w-0 mb-2 md:mb-0">
+                      <span className="w-6 h-6 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center font-semibold text-slate-600 dark:text-slate-300 text-[11px] tabular-nums shrink-0">
                         {idx + 1}
                       </span>
-                      <div className="w-9 h-9 rounded-[2px] bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                      <div className="w-10 h-10 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
                         {c.logoUrl ? (
                           <img src={c.logoUrl} alt={c.name} className="w-full h-full object-contain" referrerPolicy="no-referrer" />
                         ) : (
-                          <Building2 size={18} className="text-[#0c2038]" />
+                          <Building2 size={18} className="text-teal-700 dark:text-teal-300" />
                         )}
                       </div>
-                      <div className="min-w-0 font-sans">
+                      <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <h3 className="font-bold text-[#0c2038] text-sm truncate">{c.name}</h3>
+                          <h3 className="font-bold text-slate-900 dark:text-white text-sm truncate">{c.name}</h3>
                           {isActive && (
-                            <span className="px-1.5 py-0.5 bg-[#0f766e] text-white text-[10px] font-bold rounded-[2px] uppercase shrink-0">
+                            <span className="px-2 py-0.5 bg-teal-700 text-white text-[10px] font-semibold rounded-md uppercase shrink-0">
                               Active
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-500 font-mono flex items-center gap-3 mt-0.5 flex-wrap">
+                        <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-3 mt-0.5 flex-wrap">
                           <span>{c.state}, {c.country}</span>
-                          <span>FY: {c.financialYear}</span>
-                          <span>{c.taxLabel || 'GSTIN'}: {c.gstNumber || 'Not Set'}</span>
+                          <span className="tabular-nums">FY: {c.financialYear}</span>
+                          <span className="font-mono text-[11px]">{c.taxLabel || 'GSTIN'}: {c.gstNumber || 'Not Set'}</span>
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap shrink-0 font-sans">
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                       {!isActive && (
                         <button
                           type="button"
                           onClick={() => handleCompanySelect(c)}
-                          className="px-3 py-1 bg-[#0c2038] hover:bg-[#163d66] text-amber-300 font-bold text-[11px] uppercase rounded-[2px] cursor-pointer transition-colors"
+                          className="px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors"
                         >
                           Select
                         </button>
@@ -826,31 +834,31 @@ export default function CompanyManagement() {
                       <button
                         type="button"
                         onClick={() => handleEdit(c)}
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] uppercase rounded-[2px] border border-slate-300 cursor-pointer transition-colors flex items-center gap-1"
+                        className="px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer transition-colors flex items-center gap-1.5"
                       >
-                        <Edit2 size={11} /> Alter
+                        <Edit2 size={12} /> Alter
                       </button>
                       <button
                         type="button"
                         onClick={() => handleBackup(c.id!, c.name)}
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] uppercase rounded-[2px] border border-slate-300 cursor-pointer transition-colors flex items-center gap-1"
+                        className="px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer transition-colors flex items-center gap-1.5"
                       >
-                        <Download size={11} /> Backup
+                        <Download size={12} /> Backup
                       </button>
                       <button
                         type="button"
                         onClick={() => triggerRestore(c.id!)}
-                        className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] uppercase rounded-[2px] border border-slate-300 cursor-pointer transition-colors flex items-center gap-1"
+                        className="px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer transition-colors flex items-center gap-1.5"
                       >
-                        <Upload size={11} /> Restore
+                        <Upload size={12} /> Restore
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeletingCompany(c)}
-                        className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] uppercase rounded-[2px] border border-rose-200 cursor-pointer transition-colors"
+                        className="p-1.5 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-600 dark:text-rose-400 rounded-lg border border-rose-200 dark:border-rose-800/60 cursor-pointer transition-colors"
                         title="Delete Company"
                       >
-                        <Trash2 size={12} />
+                        <Trash2 size={13} />
                       </button>
                     </div>
                   </div>
@@ -858,7 +866,7 @@ export default function CompanyManagement() {
               })}
 
               {companies.length === 0 && (
-                <div className="p-12 text-center text-slate-500 font-sans text-xs">
+                <div className="p-12 text-center text-slate-500 dark:text-slate-400 text-xs">
                   No registered companies found. Click &quot;Create New Company&quot; above to add one.
                 </div>
               )}
@@ -866,18 +874,18 @@ export default function CompanyManagement() {
           </div>
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-xl shadow-md overflow-hidden max-w-4xl mx-auto">
-          <div className="px-5 py-3.5 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white flex items-center justify-between">
+        <div className="bg-white dark:bg-[#0f1f33] border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm overflow-hidden max-w-4xl mx-auto">
+          <div className="px-5 py-4 bg-white dark:bg-[#0f1f33] border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white flex items-center justify-between">
             <div>
-              <h2 className="text-xs font-extrabold uppercase text-amber-300 tracking-wider">
+              <h2 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
                 {editingCompany ? 'Alter Company Details' : 'Create Company'}
               </h2>
-              <p className="text-[11px] text-sky-200 font-sans mt-0.5">Enter base company details. Feature switches can be adjusted anytime from Settings &amp; Features.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Enter base company details. Feature switches can be adjusted anytime from Settings &amp; Features.</p>
             </div>
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="px-3 py-1 bg-white/15 hover:bg-white/25 text-white border border-white/20 rounded-md text-xs font-bold uppercase transition-colors cursor-pointer"
+              className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
             >
               Esc · Back
             </button>

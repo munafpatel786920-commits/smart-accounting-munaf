@@ -584,66 +584,58 @@ export default function SuperAdminPanel({ user, onSwitchToAccounting }: SuperAdm
   const pendingKeysCount = activationKeys.filter(k => k.status === 'pending').length;
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#e8eef5] dark:bg-slate-900 font-sans p-4 md:p-6 text-slate-800 dark:text-slate-100">
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#f6f8fa] dark:bg-[#07111e] font-sans p-4 md:p-6 text-slate-800 dark:text-slate-100">
       
-      {/* Ultimate Super Admin Top Header */}
-      <div className="max-w-7xl w-full mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4 bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white p-4 md:p-5 rounded-xl shadow-md shrink-0">
-        <div className="flex items-center space-x-4">
-          <div className="bg-amber-400 text-[#0f2942] px-3.5 py-2.5 rounded-xl font-black text-lg shadow-sm">
-            GS
+      {/* Airy Cloud Super Admin Top Header */}
+      <div className="max-w-7xl w-full mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4 bg-white dark:bg-[#0f1f33] text-slate-900 dark:text-white border border-slate-200 dark:border-slate-800 p-4 md:p-5 rounded-xl shadow-xs shrink-0">
+        <div className="flex items-center space-x-3.5">
+          <div className="bg-teal-700 text-white px-3.5 py-2.5 rounded-xl font-black text-base shadow-xs">
+            SA
           </div>
           <div>
-            <h1 className="text-xl font-extrabold uppercase tracking-wide flex items-center gap-2">
-              Global Software Super Admin
-              <Sparkles size={16} className="text-amber-300" />
+            <h1 className="text-lg font-bold tracking-tight flex items-center gap-2 text-slate-900 dark:text-white">
+              Smart Accounting Super Admin
+              <Sparkles size={15} className="text-teal-600 dark:text-teal-400" />
             </h1>
-            <p className="text-xs text-sky-200 mt-0.5">
-              Logged in: <strong className="text-white underline">{user.email}</strong> | Ultimate System Control Center
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Signed in: <strong className="text-slate-800 dark:text-slate-200">{user.email}</strong> · License &amp; System Control Center
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           {onSwitchToAccounting && (
             <button 
               onClick={onSwitchToAccounting}
-              className="px-4 py-2 bg-amber-400 hover:bg-amber-300 text-[#0f2942] font-bold text-xs uppercase tracking-wider rounded-xl flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
+              className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
             >
               <Receipt size={14} />
-              Open Accounting Workspace
+              Open Workspace
             </button>
           )}
           <button 
             onClick={toggleTheme}
-            className={`p-2 border rounded-xl flex items-center justify-center transition-all cursor-pointer ${
-              isDark
-                ? 'bg-amber-400 text-[#0f2942] border-amber-300'
-                : 'bg-white/10 hover:bg-white/20 text-amber-300 border-white/15'
-            }`}
+            className="p-2 border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
             title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
           >
             {isDark ? <Sun size={16} /> : <Moon size={16} />}
           </button>
           <button 
             onClick={toggleFullscreen}
-            className={`p-2 border rounded-xl flex items-center justify-center transition-all cursor-pointer ${
-              isFullscreen
-                ? 'bg-amber-400 text-[#0f2942] border-amber-300'
-                : 'bg-white/10 hover:bg-white/20 text-amber-300 border-white/15'
-            }`}
+            className="p-2 border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
             title={isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
           >
             {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
           <button 
             onClick={handleRefresh}
-            className={`p-2 bg-white/10 hover:bg-white/20 text-white border border-white/15 rounded-xl flex items-center justify-center transition-all cursor-pointer ${refreshing ? 'animate-spin' : ''}`}
+            className={`p-2 border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${refreshing ? 'animate-spin' : ''}`}
             title="Refresh statistics counters"
           >
             <RefreshCw size={16} />
           </button>
           <button 
             onClick={handleLogout}
-            className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs uppercase tracking-wider rounded-xl flex items-center gap-2 transition-all shadow-sm cursor-pointer"
+            className="px-3.5 py-2 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60 font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <LogOut size={14} />
             Logout

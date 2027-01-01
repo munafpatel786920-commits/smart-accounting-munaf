@@ -226,32 +226,32 @@ export default function GoToModal({ isOpen, onClose }: GoToModalProps) {
       onClick={onClose}
     >
       <div
-        className="bg-white w-full max-w-2xl rounded-xl shadow-2xl overflow-hidden border border-slate-200 flex flex-col max-h-[72vh]"
+        className="bg-white dark:bg-[#0f1f33] w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden border border-slate-200 dark:border-slate-700 flex flex-col max-h-[72vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] px-4 py-2.5 flex items-center justify-between text-white">
+        <div className="bg-gradient-to-r from-[#0c2038] via-[#112d4e] to-[#0f4c5c] px-4 py-3 flex items-center justify-between text-white">
           <div className="flex items-center gap-2">
-            <Search className="text-amber-300" size={16} />
-            <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-              Go To · Quick Navigation
+            <Search className="text-teal-300" size={16} />
+            <span className="text-xs font-bold uppercase tracking-wider text-white">
+              Global Search &amp; Navigation
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-[10px] font-mono font-bold bg-white/15 hover:bg-white/25 text-white px-2 py-0.5 rounded border border-white/20 cursor-pointer"
+            className="text-[10.5px] font-mono font-semibold bg-white/10 hover:bg-white/20 text-white px-2 py-0.5 rounded-md border border-white/20 cursor-pointer"
           >
             Esc
           </button>
         </div>
 
-        <div className="p-3.5 border-b border-slate-200 flex items-center gap-3 bg-slate-50">
-          <Search className="text-[#0f2942] shrink-0" size={18} />
+        <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3 bg-slate-50 dark:bg-slate-900/60">
+          <Search className="text-teal-700 dark:text-teal-400 shrink-0" size={17} />
           <input
             ref={inputRef}
             type="text"
             placeholder="Search any page, party name, stock item, or report..."
-            className="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 outline-none text-sm font-semibold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:ring-2 focus:ring-blue-500/30 focus:border-[#0f2942]"
+            className="flex-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 outline-none text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400"
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -262,7 +262,7 @@ export default function GoToModal({ isOpen, onClose }: GoToModalProps) {
             <button
               type="button"
               onClick={() => setSearch('')}
-              className="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer rounded-md hover:bg-slate-200/60"
+              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer rounded-md hover:bg-slate-200/60 dark:hover:bg-slate-700"
               title="Clear search"
             >
               <X size={15} />
@@ -270,9 +270,9 @@ export default function GoToModal({ isOpen, onClose }: GoToModalProps) {
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 custom-scrollbar bg-white">
+        <div className="flex-1 overflow-y-auto p-2 custom-scrollbar bg-white dark:bg-[#0f1f33]">
           {filteredOptions.length > 0 ? (
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {filteredOptions.map((opt, index) => {
                 const Icon = opt.icon;
                 const isSelected = index === selectedIndex;
@@ -282,32 +282,32 @@ export default function GoToModal({ isOpen, onClose }: GoToModalProps) {
                     type="button"
                     onMouseEnter={() => setSelectedIndex(index)}
                     onClick={() => handleSelectOption(opt)}
-                    className={`w-full flex items-center justify-between p-2.5 rounded-lg transition-all cursor-pointer ${
-                      isSelected 
-                        ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-xs' 
-                        : 'hover:bg-slate-100 text-slate-800'
+                    className={`w-full flex items-center justify-between p-2.5 rounded-lg transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#0c2038] text-white'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className={`p-2 rounded-lg shrink-0 ${isSelected ? 'bg-white/20 text-amber-300' : 'bg-slate-100 text-[#0f2942]'}`}>
-                        <Icon size={16} />
+                      <div className={`p-2 rounded-lg shrink-0 ${isSelected ? 'bg-teal-500/20 text-teal-300' : 'bg-slate-100 dark:bg-slate-800 text-[#0c2038] dark:text-teal-400'}`}>
+                        <Icon size={15} />
                       </div>
                       <div className="text-left min-w-0">
-                        <p className="font-bold text-xs sm:text-sm truncate">{opt.label}</p>
-                        <p className={`text-[11px] truncate ${isSelected ? 'text-sky-100' : 'text-slate-500'}`}>
+                        <p className="font-semibold text-xs sm:text-sm truncate">{opt.label}</p>
+                        <p className={`text-[11px] truncate ${isSelected ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
                           {opt.category}{opt.subLabel ? ` · ${opt.subLabel}` : ''}
                         </p>
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0 ml-2">
                       {opt.shortcut && (
-                        <kbd className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
-                          isSelected ? 'bg-white/20 text-amber-300' : 'bg-slate-100 text-slate-600'
+                        <kbd className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold ${
+                          isSelected ? 'bg-white/15 text-teal-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-300'
                         }`}>
                           {opt.shortcut}
                         </kbd>
                       )}
-                      {isSelected && <ArrowRight size={16} className="text-amber-300" />}
+                      {isSelected && <ArrowRight size={15} className="text-teal-300" />}
                     </div>
                   </button>
                 );
@@ -320,9 +320,9 @@ export default function GoToModal({ isOpen, onClose }: GoToModalProps) {
           )}
         </div>
 
-        <div className="px-4 py-2.5 bg-[#0f2942] border-t border-slate-700/60 flex justify-between items-center text-[11px] font-medium text-sky-200">
+        <div className="px-4 py-2.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center text-[11px] font-medium text-slate-500 dark:text-slate-400">
           <span>Type a party name, item, or report name</span>
-          <span className="font-mono text-amber-300 font-semibold">↑↓ Navigate · Enter Open · Esc Close</span>
+          <span className="font-mono text-[#0c2038] dark:text-teal-400 font-semibold">↑↓ Navigate · Enter Open · Esc Close</span>
         </div>
       </div>
     </div>

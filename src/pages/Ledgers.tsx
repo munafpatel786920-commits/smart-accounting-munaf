@@ -746,33 +746,33 @@ export default function Ledgers() {
         </div>
       )}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <div className="bg-[#0c2038] border-b border-slate-700 px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 shrink-0 text-white">
+        <div className="bg-white dark:bg-[#0f1f33] border-b border-slate-200 dark:border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0 text-slate-900 dark:text-white">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center px-2 py-0.5 rounded-[3px] bg-[#0f766e] text-white text-[10.5px] font-bold uppercase tracking-tight shrink-0">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-500/15 border border-teal-200/80 dark:border-teal-500/30 text-teal-800 dark:text-teal-300 text-[10.5px] font-bold uppercase tracking-tight shrink-0">
               {activeFilter === 'bank' ? 'Banks' : activeFilter === 'tax' ? 'Tax' : activeFilter === 'parties' ? 'Parties' : 'Ledgers'}
             </span>
-            <h2 className="text-[13px] font-bold tracking-tight text-white truncate">
+            <h2 className="text-[13.5px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
               Chart of Accounts · {activeFilter === 'bank' ? 'Bank Accounts' : activeFilter === 'tax' ? 'Tax Ledgers (GST & Duties)' : activeFilter === 'parties' ? 'Sundry Debtors & Creditors' : 'Ledgers'}
-              {isDisplayMode && <span className="ml-2 text-[10px] bg-amber-400 text-[#0c2038] px-1.5 py-0.5 rounded-[2px] font-black uppercase">Display Mode</span>}
+              {isDisplayMode && <span className="ml-2 text-[10px] bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.5 rounded-md font-bold uppercase">Display Mode</span>}
             </h2>
-            <span className="hidden sm:inline text-[11px] text-slate-300 font-mono tabular-nums">({filteredLedgers.length})</span>
+            <span className="hidden sm:inline text-xs text-slate-500 dark:text-slate-400 tabular-nums">({filteredLedgers.length})</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sky-200" size={14} />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
               <input
                 type="text"
                 data-global-search="true"
                 placeholder="Search Ledgers (Ctrl+F)..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-8 pr-3 py-1.5 bg-white/10 text-white placeholder-sky-200/70 border border-white/20 rounded-lg text-xs font-medium outline-none w-48 focus:border-amber-300 focus:bg-white/15"
+                className="pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none w-52 focus:border-teal-600 focus:bg-white dark:focus:bg-slate-900"
               />
             </div>
 
             <button 
               onClick={() => navigate(-1)}
-              className="bg-white/15 hover:bg-white/25 text-white px-2.5 py-1.5 border border-white/20 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+              className="bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer"
               title="Back (Esc)"
             >
               <ArrowLeft size={13} />
@@ -781,7 +781,7 @@ export default function Ledgers() {
             
             <button 
               onClick={downloadTemplate}
-              className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
+              className="bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
               title="Download Excel Template"
             >
               <FileText size={13} />
@@ -799,10 +799,10 @@ export default function Ledgers() {
               <button 
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing}
-                className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {importing ? (
-                  <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white"></div>
+                  <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-teal-700"></div>
                 ) : (
                   <Upload size={13} />
                 )}
@@ -812,7 +812,7 @@ export default function Ledgers() {
             
             <button 
               onClick={handlePrint}
-              className="p-1.5 px-2.5 bg-white/15 text-white border border-white/20 rounded-lg hover:bg-white/25 cursor-pointer"
+              className="p-1.5 px-2.5 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
               title="Print List"
             >
               <Printer size={14} />
@@ -821,7 +821,7 @@ export default function Ledgers() {
             <button
               type="button"
               onClick={() => setIsPartyScannerOpen(true)}
-              className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="bg-teal-50 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-900/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-500/40 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
               title="Scan GST Certificate or Visiting Card Photo / PDF"
             >
               <CreditCard size={14} />
@@ -831,14 +831,14 @@ export default function Ledgers() {
             <button 
               type="button"
               onClick={() => setSearchParams({ action: 'multi_create' }, { replace: true })}
-              className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-bold transition-all cursor-pointer"
+              className="bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold transition-all cursor-pointer"
             >
               Multi-Create
             </button>
             <button 
               type="button"
               onClick={() => setSearchParams({ action: 'multi_alter' }, { replace: true })}
-              className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-bold transition-all cursor-pointer"
+              className="bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold transition-all cursor-pointer"
             >
               Multi-Alter
             </button>
@@ -849,7 +849,7 @@ export default function Ledgers() {
                 setFormData(getDefaultLedgerForm(getGroupForActiveFilter()));
                 setIsModalOpen(true);
               }}
-              className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="bg-teal-700 hover:bg-teal-800 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
             >
               <Plus size={14} />
               {activeFilter === 'bank' ? 'Add Bank A/c' : activeFilter === 'tax' ? 'Add Tax Ledger' : t('add_ledger')}

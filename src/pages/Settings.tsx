@@ -243,25 +243,25 @@ export default function Settings() {
   return (
     <div className="max-w-5xl mx-auto space-y-3 font-sans text-slate-800 pb-10">
       
-      {/* Classic Header Bar */}
-      <div className="bg-[#0c2038] text-white px-3.5 py-2 rounded-[3px] border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <h1 className="px-2 py-0.5 bg-[#0f766e] text-white rounded-[3px] text-xs font-bold uppercase tracking-wide flex items-center gap-1.5">
-            <SlidersHorizontal size={13} />
+      {/* Airy Cloud Header Bar */}
+      <div className="bg-white dark:bg-[#0f1f33] text-slate-900 dark:text-white px-5 py-3.5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
+            <SlidersHorizontal size={16} className="text-teal-700 dark:text-teal-400" />
             <span>{activeTab === 'configure' ? 'F12: General Configuration' : 'F11: Company Features'}</span>
           </h1>
-          <p className="text-[11px] text-slate-300">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {activeCompany.name}
           </p>
         </div>
 
         {/* F11 vs F12 Tabs */}
-        <div className="flex items-center gap-1 bg-[#091b2e] p-0.5 rounded-[3px] border border-white/20 shrink-0">
+        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 shrink-0">
           <button
             type="button"
             onClick={() => setSearchParams({ tab: 'features' }, { replace: true })}
-            className={`px-3 py-1 text-[11px] font-bold uppercase rounded-[3px] transition-colors cursor-pointer ${
-              activeTab === 'features' ? 'bg-[#0f766e] text-white' : 'text-slate-300 hover:text-white'
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+              activeTab === 'features' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             F11: Features
@@ -269,8 +269,8 @@ export default function Settings() {
           <button
             type="button"
             onClick={() => setSearchParams({ tab: 'configure' }, { replace: true })}
-            className={`px-3 py-1 text-[11px] font-bold uppercase rounded-[3px] transition-colors cursor-pointer ${
-              activeTab === 'configure' ? 'bg-[#0f766e] text-white' : 'text-slate-300 hover:text-white'
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+              activeTab === 'configure' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             F12: Configure
@@ -281,13 +281,13 @@ export default function Settings() {
       {activeTab === 'configure' ? (
         /* F12: General Configuration & Data Backup */
         <div className="space-y-4">
-          <div className="border border-slate-300 rounded-[3px] bg-white overflow-hidden">
-            <div className="bg-[#f8fafc] border-b-2 border-[#0c2038] px-4 py-2 flex items-center justify-between">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[#0c2038] flex items-center gap-2">
-                <Database size={14} />
+          <div className="border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-[#0f1f33] overflow-hidden shadow-xs">
+            <div className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 px-5 py-3 flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                <Database size={14} className="text-teal-700 dark:text-teal-400" />
                 <span>Data Storage, Backup &amp; SQLite Migration</span>
               </h2>
-              <span className="text-[10px] bg-white text-[#0c2038] px-2 py-0.5 rounded-[3px] font-bold uppercase border border-slate-300">
+              <span className="text-[11px] bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 px-2.5 py-0.5 rounded-md font-semibold border border-slate-200 dark:border-slate-700">
                 {isDesktopElectron ? 'PC Desktop: Local File' : isOfflineMode ? 'Offline Preview: Local Browser' : 'Web: Cloud Firestore'}
               </span>
             </div>

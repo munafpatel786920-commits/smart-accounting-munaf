@@ -7,7 +7,7 @@ import { updateBalances, calculateLedgerBalances, calculateGodownStock, calculat
 import { Voucher, Ledger, Product, VoucherTemplate, Godown, CostCenter, CostCategory, UnitMaster, PriceList } from '../types';
 import { formatCurrency as formatCurrencyUtil, formatBalance as formatBalanceUtil } from '../lib/utils';
 import { TALLY_GROUPS, getGroupCategory, getCountryCurrency, getCountryTaxInfo, isUnionTerritoryState } from '../constants';
-import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, ChevronLeft, Layers, ArrowLeft, Wrench, Upload, QrCode, ScanLine, ShieldCheck, Tag, Calendar, MoreHorizontal, Settings, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { Plus, Search, FileText, X, Calculator, Printer, Download, Edit2, Trash2, Trash, AlertCircle, AlertTriangle, CheckCircle2, Copy, Save, Sparkles, Loader2, ShoppingBag, Check, ArrowRightLeft, ArrowDownLeft, ArrowUpRight, Receipt, ShoppingCart, BookOpen, SlidersHorizontal, Wallet, Building2, Zap, ChevronDown, ChevronRight, ChevronLeft, Layers, ArrowLeft, Wrench, Upload, QrCode, ScanLine, ShieldCheck, Tag, Calendar, MoreHorizontal, Settings, PanelRightClose, PanelRightOpen, Maximize2, Minimize2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import { toPng } from 'html-to-image';
@@ -20,6 +20,7 @@ import BillScannerModal from '../components/BillScannerModal';
 import EInvoiceEwayModal from '../components/EInvoiceEwayModal';
 import CameraBarcodeScannerModal from '../components/CameraBarcodeScannerModal';
 import AuditTrailPanel from '../components/AuditTrailPanel';
+import SmartAccountingLogo from '../components/SmartAccountingLogo';
 import { recordVoucherAudit } from '../lib/auditLog';
 import {
   findDuplicateSkuOrBarcode,
@@ -32,6 +33,7 @@ import {
 } from '../lib/barcodeUtils';
 import { useCompany } from '../contexts/CompanyContext';
 import { useWorkingDate } from '../contexts/WorkingDateContext';
+import { useFullscreen } from '../lib/useFullscreen';
 import { dataService, authService, isDemoMode, isElectronEnvironment } from '../services/dataService';
 import { getNarrationSuggestions } from '../services/geminiService';
 import {
@@ -108,6 +110,7 @@ export default function Vouchers() {
   const location = useLocation();
   const { activeCompany } = useCompany();
   const { workingDate, openDateModal } = useWorkingDate();
+  const { isFullscreen, toggleFullscreen } = useFullscreen();
   const defaultUtgstForCompany = useMemo(() => isUnionTerritoryState(activeCompany?.state), [activeCompany?.state]);
   const currencySymbol = activeCompany?.currencySymbol || getCountryCurrency(activeCompany?.country).symbol;
   const companyTaxInfo = useMemo(() => getCountryTaxInfo(activeCompany?.country), [activeCompany?.country]);
@@ -4116,34 +4119,30 @@ export default function Vouchers() {
       (Number(formData.serviceTaxAmount) || 0) > 0);
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-[#e9eef4] overflow-hidden print:overflow-visible print:h-auto font-sans text-slate-900">
+    <div className="flex-1 flex flex-col h-full bg-[#f4f6f9] dark:bg-[#07111e] overflow-hidden print:overflow-visible print:h-auto font-sans text-slate-900 dark:text-slate-100">
       <div className={showPrintPreview ? "print:hidden flex-1 flex flex-col h-full overflow-hidden" : "flex-1 flex flex-col h-full overflow-hidden"}>
         {viewMode === 'entry' ? (
           <>
             <div className="flex-1 flex flex-col overflow-hidden">
-              {/* Full-Screen Dark Navy Voucher Header */}
-              <header className="h-11 bg-[#0c2038] text-white flex items-center justify-between px-3 gap-2 shrink-0 border-b border-white/10 z-30 select-none no-print">
+              {/* Airy Cloud Accounting Voucher Header */}
+              <header className="h-12 bg-white dark:bg-[#0f1f33] text-slate-900 dark:text-white flex items-center justify-between px-3.5 gap-2 shrink-0 border-b border-slate-200 dark:border-slate-800 z-30 select-none no-print">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => navigate('/gateway')}
-                    title="Smart Desk"
-                    className="shrink-0 cursor-pointer"
+                    onClick={() => navigate('/dashboard')}
+                    title="Back to Dashboard"
+                    className="shrink-0 cursor-pointer flex items-center"
                   >
-                    <img
-                      src="/assets/aistudio/global_software_square.png"
-                      alt="Smart Accounting Logo"
-                      data-keep-light="true"
-                      className="w-7 h-7 rounded-[3px] object-contain bg-white border border-white/20 p-0.5"
-                    />
+                    <SmartAccountingLogo variant="light" size="sm" showWordmark={false} />
                   </button>
 
                   {/* Teal Voucher Type Dropdown */}
                   <div className="relative">
                     <button
                       type="button"
+                      data-keep-color="true"
                       onClick={() => setIsTypeDropdownOpen((p) => !p)}
-                      className="h-7 px-2.5 rounded-[3px] bg-[#0f766e] hover:bg-[#0d9488] text-white text-[12px] font-semibold flex items-center gap-3 min-w-[140px] justify-between transition-colors cursor-pointer whitespace-nowrap"
+                      className="h-8 px-3 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center gap-3 min-w-[148px] justify-between transition-colors cursor-pointer whitespace-nowrap shadow-xs"
                     >
                       <span>{formData.type} ({activeTypeKey})</span>
                       <ChevronDown size={13} className="text-white/90 shrink-0" />
@@ -4151,7 +4150,7 @@ export default function Vouchers() {
                     {isTypeDropdownOpen && (
                       <>
                         <div className="fixed inset-0 z-40" onClick={() => setIsTypeDropdownOpen(false)} />
-                        <div className="absolute left-0 mt-1 w-52 bg-white text-slate-900 border border-slate-300 rounded-[4px] shadow-xl py-1 z-50">
+                        <div className="absolute left-0 mt-1.5 w-56 bg-white dark:bg-[#0f1f33] text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1.5 z-50">
                           {primaryVoucherTypes.map((vt) => (
                             <button
                               key={vt.type}
@@ -4160,37 +4159,37 @@ export default function Vouchers() {
                                 applyVoucherType(vt.type);
                                 setIsTypeDropdownOpen(false);
                               }}
-                              className={`w-full px-3 py-1.5 text-left text-[12px] flex items-center justify-between hover:bg-slate-100 cursor-pointer ${
-                                formData.type === vt.type ? 'bg-[#0f766e]/10 text-[#0f766e] font-bold' : 'text-slate-800'
+                              className={`w-full px-3.5 py-2 text-left text-[12px] flex items-center justify-between hover:bg-slate-50 dark:hover:bg-white/6 cursor-pointer ${
+                                formData.type === vt.type ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-semibold' : 'text-slate-700 dark:text-slate-200'
                               }`}
                             >
                               <span>{vt.label}</span>
-                              <span className="text-[11px] font-mono text-slate-500">{vt.key}</span>
+                              <span className="text-[11px] font-mono text-slate-400">{vt.key}</span>
                             </button>
                           ))}
-                          <div className="my-1 border-t border-slate-200" />
+                          <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                           <button
                             type="button"
                             onClick={() => {
                               setIsTypeDropdownOpen(false);
                               setIsOtherVouchersOpen(true);
                             }}
-                            className="w-full px-3 py-1.5 text-left text-[12px] flex items-center justify-between text-[#0c2038] font-semibold hover:bg-slate-100 cursor-pointer"
+                            className="w-full px-3.5 py-2 text-left text-[12px] flex items-center justify-between text-teal-700 dark:text-teal-300 font-semibold hover:bg-slate-50 dark:hover:bg-white/6 cursor-pointer"
                           >
                             <span>Other Vouchers…</span>
-                            <span className="text-[11px] font-mono text-slate-500">F10</span>
+                            <span className="text-[11px] font-mono text-slate-400">F10</span>
                           </button>
                         </div>
                       </>
                     )}
                   </div>
 
-                  <span className="text-white/25 text-sm hidden sm:inline">|</span>
-                  <span className="text-[12.5px] font-semibold text-white truncate max-w-[260px] sm:max-w-[380px]">
+                  <span className="text-slate-200 dark:text-slate-700 text-sm hidden sm:inline">|</span>
+                  <span className="text-[13px] font-bold text-slate-900 dark:text-white truncate max-w-[260px] sm:max-w-[380px]">
                     {activeCompany?.name || 'Smart Accounting'}
                   </span>
                   {isEditing && (
-                    <span className="text-[10.5px] font-mono font-semibold text-amber-300 bg-white/10 border border-amber-300/30 px-1.5 py-0.5 rounded-[2px] whitespace-nowrap">
+                    <span className="text-[10.5px] font-semibold text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/15 border border-teal-200 dark:border-teal-500/30 px-2 py-0.5 rounded-md whitespace-nowrap">
                       Editing
                     </span>
                   )}
@@ -4198,12 +4197,12 @@ export default function Vouchers() {
 
                 {/* Right Stepper, Menu Dropdown, Close */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <div className="hidden sm:flex items-center bg-white/10 border border-white/15 rounded-[3px] overflow-hidden h-7">
+                  <div className="hidden sm:flex items-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden h-8">
                     <button
                       type="button"
                       onClick={() => handleStepVoucher('prev')}
                       title="Previous saved voucher (PgUp)"
-                      className="px-1.5 h-full hover:bg-white/15 text-slate-200 cursor-pointer flex items-center"
+                      className="px-2 h-full hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer flex items-center"
                     >
                       <ChevronLeft size={13} />
                     </button>
@@ -4211,7 +4210,7 @@ export default function Vouchers() {
                       type="button"
                       onClick={() => handleStepVoucher('new')}
                       title="Start a new voucher"
-                      className="px-2.5 h-full text-[11px] font-semibold text-white border-x border-white/15 hover:bg-white/15 cursor-pointer whitespace-nowrap"
+                      className="px-3 h-full text-[11.5px] font-semibold text-slate-800 dark:text-white border-x border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap"
                     >
                       {isEditing ? `#${formData.voucherNumber}` : 'New'}
                     </button>
@@ -4219,7 +4218,7 @@ export default function Vouchers() {
                       type="button"
                       onClick={() => handleStepVoucher('next')}
                       title="Next saved voucher (PgDn)"
-                      className="px-1.5 h-full hover:bg-white/15 text-slate-200 cursor-pointer flex items-center"
+                      className="px-2 h-full hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer flex items-center"
                     >
                       <ChevronRight size={13} />
                     </button>
@@ -4229,7 +4228,7 @@ export default function Vouchers() {
                     <button
                       type="button"
                       onClick={() => setIsMoreMenuOpen((p) => !p)}
-                      className="h-7 px-2.5 rounded-[3px] bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[11.5px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      className="h-8 px-3 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <MoreHorizontal size={14} />
                       <span>Menu</span>
@@ -4372,9 +4371,23 @@ export default function Vouchers() {
 
                   <button
                     type="button"
+                    onClick={toggleFullscreen}
+                    title={isFullscreen ? 'Exit Full Screen App (Esc)' : 'Open App in Full Screen'}
+                    aria-label={isFullscreen ? 'Exit Full Screen' : 'Full Screen App'}
+                    className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${
+                      isFullscreen
+                        ? 'bg-teal-50 dark:bg-teal-500/15 border-teal-200 dark:border-teal-500/40 text-teal-800 dark:text-teal-300'
+                        : 'bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleCloseVoucherScreen}
                     title="Close back to Smart Desk (Esc)"
-                    className="w-7 h-7 rounded-[3px] bg-white/10 hover:bg-rose-600 border border-white/15 text-slate-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                    className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-rose-600 hover:border-rose-200 flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <X size={14} />
                   </button>

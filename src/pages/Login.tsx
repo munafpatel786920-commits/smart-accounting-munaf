@@ -509,38 +509,39 @@ export default function Login() {
   const passwordsMismatch = confirmPassword.length > 0 && password !== confirmPassword;
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-white dark:bg-[#091526] text-slate-900 dark:text-slate-100 font-sans select-none">
-      {/* Top Navigation Bar (Strict 3-Zone Single-Row Contract) */}
-      <header className="bg-[#0c2038] text-white h-12 px-4 sm:px-6 flex items-center justify-between gap-8 border-b border-white/10 shrink-0">
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#f6f8fa] dark:bg-[#091526] text-slate-900 dark:text-slate-100 font-sans select-none">
+      {/* Top Navigation Bar (Crisp Airy Cloud 3-Zone Contract) */}
+      <header className="bg-white dark:bg-[#0f1f33] text-slate-900 dark:text-white h-14 px-4 sm:px-6 flex items-center justify-between gap-8 border-b border-slate-200 dark:border-slate-800 shrink-0 shadow-2xs">
         {/* Zone 1: Single-line Brand Title */}
         <button
           type="button"
           onClick={() => switchView('menu')}
-          className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded"
+          className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 rounded-lg"
         >
-          <span className="w-7 h-7 rounded bg-white p-0.5 flex items-center justify-center shrink-0">
+          <span className="w-8 h-8 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-1 flex items-center justify-center shrink-0">
             <img
               src={logoUrl}
-              alt="Global Software"
+              alt="Smart Accounting"
               data-keep-light="true"
               className="w-full h-full object-contain rounded-xs"
               referrerPolicy="no-referrer"
             />
           </span>
-          <span className="text-sm font-bold tracking-tight text-white whitespace-nowrap shrink-0">
-            Smart Accounting (AI Edition)
+          <span className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
+            SMART <span className="text-teal-700 dark:text-teal-400">ACCOUNTING</span>
+            <span className="ml-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">AI Edition</span>
           </span>
         </button>
 
         {/* Zone 2: 5 Single-Line Navigation Links */}
-        <nav className="hidden md:flex items-center gap-6 text-xs font-semibold">
+        <nav className="hidden md:flex items-center gap-6 text-[12.5px] font-semibold h-full">
           <button
             type="button"
             onClick={() => switchView('menu')}
-            className={`py-3.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`h-full border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               licenseView === 'menu'
-                ? 'border-sky-300 text-white font-bold'
-                : 'border-transparent text-sky-100/75 hover:text-white'
+                ? 'border-teal-600 text-teal-800 dark:text-teal-300 font-bold'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Gateway
@@ -548,10 +549,10 @@ export default function Login() {
           <button
             type="button"
             onClick={() => switchView('login')}
-            className={`py-3.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`h-full border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               licenseView === 'login'
-                ? 'border-sky-300 text-white font-bold'
-                : 'border-transparent text-sky-100/75 hover:text-white'
+                ? 'border-teal-600 text-teal-800 dark:text-teal-300 font-bold'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             License Login
@@ -559,10 +560,10 @@ export default function Login() {
           <button
             type="button"
             onClick={() => switchView('activate')}
-            className={`py-3.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`h-full border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               licenseView === 'activate' || licenseView === 'reactivate'
-                ? 'border-sky-300 text-white font-bold'
-                : 'border-transparent text-sky-100/75 hover:text-white'
+                ? 'border-teal-600 text-teal-800 dark:text-teal-300 font-bold'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Activate License
@@ -570,10 +571,10 @@ export default function Login() {
           <button
             type="button"
             onClick={() => switchView('modules')}
-            className={`py-3.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`h-full border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               licenseView === 'modules'
-                ? 'border-sky-300 text-white font-bold'
-                : 'border-transparent text-sky-100/75 hover:text-white'
+                ? 'border-teal-600 text-teal-800 dark:text-teal-300 font-bold'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Modules
@@ -581,10 +582,10 @@ export default function Login() {
           <button
             type="button"
             onClick={() => switchView('shortcuts')}
-            className={`py-3.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`h-full border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               licenseView === 'shortcuts'
-                ? 'border-sky-300 text-white font-bold'
-                : 'border-transparent text-sky-100/75 hover:text-white'
+                ? 'border-teal-600 text-teal-800 dark:text-teal-300 font-bold'
+                : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Shortcuts
@@ -596,7 +597,7 @@ export default function Login() {
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-sky-100 hover:text-white hover:bg-white/10 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title={isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'}
           >
             {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
@@ -606,7 +607,7 @@ export default function Login() {
           <button
             type="button"
             onClick={() => switchView('login')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-[#05261a] text-xs font-bold rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
             <LogIn size={13} />
             <span>License Login</span>
@@ -619,27 +620,27 @@ export default function Login() {
         {/* LEFT COLUMN: Editorial Product Overview & Capabilities Table */}
         <section className="lg:col-span-6 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d192b]">
           {/* Subheader Bar */}
-          <div className="px-6 sm:px-8 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px]">
-            <span className="font-extrabold tracking-[0.14em] text-[#0c2038] dark:text-sky-200 uppercase">
+          <div className="px-6 sm:px-8 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px]">
+            <span className="font-bold tracking-[0.12em] text-teal-700 dark:text-teal-400 uppercase">
               Global Software
             </span>
             <span className="text-slate-500 dark:text-slate-400 font-medium">
-              Financial Accounting ERP
+              Cloud &amp; Offline Accounting Platform
             </span>
           </div>
 
           {/* Core Editorial Body */}
           <div className="px-6 sm:px-8 py-4 flex-1 flex flex-col justify-between gap-3 overflow-y-auto custom-scrollbar">
             {/* Hero Intro Block */}
-            <div className="border-b-2 border-[#0c2038] dark:border-sky-400/60 pb-3">
-              <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-slate-500 dark:text-slate-400 mb-1">
+            <div className="border-b border-slate-200 dark:border-slate-800 pb-3">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-teal-700 dark:text-teal-400 mb-1">
                 Double-Entry <span aria-hidden="true">·</span> Inventory <span aria-hidden="true">·</span> Statutory <span aria-hidden="true">·</span> AI Edition
               </p>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0c2038] dark:text-white tracking-tight leading-tight mb-1.5 text-balance">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-tight mb-1.5 text-balance">
                 Smart Accounting
               </h1>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-                A classic keyboard-driven ledger built for multi-country GST, VAT, and Sales Tax accounting,
+                A modern cloud-and-offline accounting ledger built for multi-country GST, VAT, and Sales Tax accounting,
                 slab-based invoicing, godown inventory, and audit-ready financial statements.
               </p>
             </div>

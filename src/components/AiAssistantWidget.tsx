@@ -4046,16 +4046,17 @@ export default function AiAssistantWidget() {
 
   return (
     <>
-      {/* Floating Assistant Trigger Button (hidden on Dashboard & Reports where it sits beside AI Insights) */}
+      {/* Floating Assistant Trigger Button (hidden on Dashboard & Reports where it sits in header) */}
       {!isOpen && location.pathname !== '/' && location.pathname !== '/dashboard' && location.pathname !== '/reports' && (
         <button
           type="button"
           data-tour="ai-assistant"
+          data-keep-color="true"
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-12 right-5 z-[90] bg-[#0f2942] hover:bg-[#163d66] text-amber-300 px-4 py-2.5 rounded-2xl shadow-xl border border-amber-400/40 flex items-center gap-2 font-bold text-xs transition-all cursor-pointer print:hidden"
+          className="fixed bottom-5 right-5 z-[90] bg-[#0c2038] hover:bg-[#163357] text-teal-300 px-4 py-2.5 rounded-xl shadow-lg border border-teal-400/35 flex items-center gap-2 font-semibold text-xs transition-all cursor-pointer print:hidden"
           title="Open Smart Assistant (Alt+A)"
         >
-          <Sparkles size={16} />
+          <Sparkles size={15} />
           <span>AI Assistant</span>
         </button>
       )}
@@ -4079,26 +4080,26 @@ export default function AiAssistantWidget() {
             const droppedFile = e.dataTransfer?.files?.[0];
             if (droppedFile) handleFileSelected(droppedFile);
           }}
-          className="fixed bottom-12 right-4 z-[95] w-[420px] max-w-[calc(100vw-24px)] h-[590px] max-h-[82vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden print:hidden relative"
+          className="fixed bottom-5 right-4 z-[95] w-[420px] max-w-[calc(100vw-24px)] h-[590px] max-h-[82vh] bg-white dark:bg-[#0f1f33] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 flex flex-col overflow-hidden print:hidden"
         >
           {isDraggingFile && (
-            <div className="absolute inset-0 z-30 bg-[#0f2942]/85 backdrop-blur-xs flex flex-col items-center justify-center text-white p-6 text-center pointer-events-none">
-              <Paperclip size={34} className="text-amber-300 mb-2" />
-              <p className="text-sm font-extrabold text-amber-300">Drop File to Attach</p>
-              <p className="text-xs text-sky-100 mt-1">Bill Photo, PDF, GST Card, Excel or CSV</p>
+            <div className="absolute inset-0 z-30 bg-[#0c2038]/85 backdrop-blur-xs flex flex-col items-center justify-center text-white p-6 text-center pointer-events-none">
+              <Paperclip size={34} className="text-teal-300 mb-2" />
+              <p className="text-sm font-bold text-teal-300">Drop File to Attach</p>
+              <p className="text-xs text-slate-200 mt-1">Bill Photo, PDF, GST Card, Excel or CSV</p>
             </div>
           )}
 
           {/* Header */}
-          <div className="bg-[#0f2942] px-4 py-3 flex items-center justify-between text-white shrink-0">
+          <div className="bg-gradient-to-r from-[#0c2038] via-[#112d4e] to-[#0f4c5c] px-4 py-3 flex items-center justify-between text-white shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="p-1.5 rounded-lg bg-amber-400 text-[#0f2942] shrink-0">
+              <div className="p-1.5 rounded-lg bg-teal-500/20 border border-teal-400/30 text-teal-300 shrink-0">
                 <Bot size={18} />
               </div>
               <div className="min-w-0">
                 <h3 className="text-sm font-bold truncate">Smart Accounting Assistant</h3>
-                <p className="text-[11px] text-sky-200 truncate">
-                  {activeCompany?.name || 'No Company Selected'} · Voice, Text & File Upload
+                <p className="text-[11px] text-slate-300 truncate">
+                  {activeCompany?.name || 'No Company Selected'} · Voice, Text &amp; File Upload
                 </p>
               </div>
             </div>

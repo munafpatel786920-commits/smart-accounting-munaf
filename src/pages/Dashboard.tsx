@@ -3,30 +3,39 @@ import { useNavigate } from 'react-router-dom';
 import { format, differenceInCalendarDays, parseISO } from 'date-fns';
 import {
   Building2,
-  LayoutGrid,
-  Menu,
-  SlidersHorizontal,
-  Settings,
-  CheckCircle2,
-  AlertTriangle,
-  ChevronRight,
-  X,
+  Banknote,
+  Landmark,
+  ArrowDownLeft,
+  ArrowUpRight,
+  TrendingUp,
+  ShoppingCart,
+  Wallet,
+  FileWarning,
+  Plus,
   Sparkles,
   Bot,
+  ChevronRight,
+  CheckCircle2,
+  AlertTriangle,
+  Search,
+  Printer,
+  X,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
   Bar,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
-  Cell,
+  Legend,
 } from 'recharts';
 import { useCompany } from '../contexts/CompanyContext';
 import { useWorkingDate } from '../contexts/WorkingDateContext';
-import { dataService, isDemoMode } from '../services/dataService';
+import { dataService } from '../services/dataService';
 import { Ledger, Product, Voucher } from '../types';
 import { calculateFinancialSummary, isNonPostingVoucher } from '../lib/voucherUtils';
 import { formatCurrency as formatCurrencyUtil } from '../lib/utils';
@@ -35,9 +44,8 @@ import { computePartyAgeingAlerts, loadReminderRules } from '../lib/paymentRemin
 import PaymentRemindersModal from '../components/PaymentRemindersModal';
 import VoucherPrint from '../components/VoucherPrint';
 
-type AnalysisTab = 'sales_purchase' | 'receipt_payment';
-type DayBookTab = 'All' | 'Sales' | 'Purchase' | 'Receipt' | 'Payment';
-type OutstandingTab = 'rec' | 'pay';
+type TxTab = 'All' | 'Sales' | 'Purchase' | 'Receipt' | 'Payment';
+type UpcomingTab = 'pay' | 'rec';
 
 function parseStartYear(financialYear?: string): number {
   const fy = (financialYear || '').trim();
@@ -47,15 +55,15 @@ function parseStartYear(financialYear?: string): number {
   return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
 }
 
-function formatFinancialPeriod(financialYear?: string, sep = ' – '): string {
+function formatFinancialPeriod(financialYear?: string): string {
   const startYear = parseStartYear(financialYear);
-  return `01-04-${startYear}${sep}31-03-${startYear + 1}`;
+  return `01 Apr ${startYear} – 31 Mar ${startYear + 1}`;
 }
 
 function formatShortDate(iso?: string): string {
   if (!iso) return '—';
   try {
-    return format(parseISO(iso), 'dd-MM-yy');
+    return format(parseISO(iso), 'dd MMM yy');
   } catch {
     return iso;
   }
@@ -63,18 +71,17 @@ function formatShortDate(iso?: string): string {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { activeCompany, isOfflineMode } = useCompany();
-  const { workingDate, openDateModal } = useWorkingDate();
+  const { activeCompany } = useCompany();
+  const { workingDate } = useWorkingDate();
 
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [ledgers, setLedgers] = useState<Ledger[]>([]);
   const [godowns, setGodowns] = useState<any[]>([]);
 
-  const [analysisTab, setAnalysisTab] = useState<AnalysisTab>('sales_purchase');
-  const [selectedMonthKey, setSelectedMonthKey] = useState<string>('');
-  const [dayBookTab, setDayBookTab] = useState<DayBookTab>('All');
-  const [outstandingTab, setOutstandingTab] = useState<OutstandingTab>('rec');
+  const [txTab, setTxTab] = useState<TxTab>('All');
+  const [txSearch, setTxSearch] = useState('');
+  const [upcomingTab, setUpcomingTab] = useState<UpcomingTab>('pay');
   const [isRemindersModalOpen, setIsRemindersModalOpen] = useState(false);
   const [previewVoucher, setPreviewVoucher] = useState<Voucher | null>(null);
 
@@ -89,7 +96,7 @@ export default function Dashboard() {
     [activeCompany?.financialYear]
   );
 
-  // Subscribe to live Firestore / SQLite / Demo data
+  // Live Firestore / SQLite / Demo data subscriptions (unchanged collections & filters)
   useEffect(() => {
     if (!activeCompany?.id) {
       setVouchers([]);
@@ -112,43 +119,28 @@ export default function Dashboard() {
         });
         setVouchers(sorted);
       },
-      (err: any) => {
-        const s = String(err?.message || err || '');
-        if (
-          err?.code === 'permission-denied' ||
-          s.includes('insufficient permissions') ||
-          s.includes('INTERNAL ASSERTION FAILED')
-        ) {
-          return;
-        }
-      }
+      () => {}
     );
 
     const unsubL = dataService.onSnapshotCollection<Ledger>(
       'ledgers',
       conditions,
       (rows) => setLedgers(rows || []),
-      (err: any) => {
-        if (err?.code === 'permission-denied' || err?.message?.includes('insufficient permissions')) return;
-      }
+      () => {}
     );
 
     const unsubP = dataService.onSnapshotCollection<Product>(
       'products',
       conditions,
       (rows) => setProducts(rows || []),
-      (err: any) => {
-        if (err?.code === 'permission-denied' || err?.message?.includes('insufficient permissions')) return;
-      }
+      () => {}
     );
 
     const unsubG = dataService.onSnapshotCollection<any>(
       'godowns',
       conditions,
       (rows) => setGodowns(rows || []),
-      (err: any) => {
-        if (err?.code === 'permission-denied' || err?.message?.includes('insufficient permissions')) return;
-      }
+      () => {}
     );
 
     return () => {
@@ -159,15 +151,13 @@ export default function Dashboard() {
     };
   }, [activeCompany?.id]);
 
-  // Core double-entry financial summary
+  // Existing double-entry financial summary calculation (strictly preserved)
   const summary = useMemo(
     () => calculateFinancialSummary(ledgers, vouchers, products, godowns),
     [ledgers, vouchers, products, godowns]
   );
 
   const ledgerBalances = summary.ledgerBalances;
-  const productStocks = summary.productStocks;
-
   const postingVouchers = useMemo(
     () => vouchers.filter((v) => !isNonPostingVoucher(v)),
     [vouchers]
@@ -182,41 +172,36 @@ export default function Dashboard() {
     [postingVouchers]
   );
 
-  // Cash & Bank accounts breakdown
-  const cashAndBankAccounts = useMemo(() => {
-    return ledgers
-      .filter((l) => {
-        const g = (l.group || '').trim().toLowerCase();
-        const n = (l.name || '').trim().toLowerCase();
-        return (
-          g === 'cash-in-hand' ||
-          g === 'cash in hand' ||
-          g === 'bank accounts' ||
-          g === 'bank account' ||
-          g === 'bank od a/c' ||
-          g === 'bank occ a/c' ||
-          n === 'cash' ||
-          n === 'cash a/c'
-        );
-      })
-      .map((l) => ({
-        id: l.id || l.name,
-        name: l.name,
-        group: l.group,
-        isCash:
-          (l.group || '').toLowerCase().includes('cash') ||
-          (l.name || '').toLowerCase() === 'cash' ||
-          (l.name || '').toLowerCase() === 'cash a/c',
-        balance: Number(ledgerBalances[l.id!]) || 0,
-      }))
-      .sort((a, b) => Number(b.isCash) - Number(a.isCash) || Math.abs(b.balance) - Math.abs(a.balance));
+  // Separate Total Cash Balance and Bank Balance
+  const { cashBalance, cashCount, bankBalance, bankCount } = useMemo(() => {
+    let cash = 0;
+    let cCount = 0;
+    let bank = 0;
+    let bCount = 0;
+
+    ledgers.forEach((l) => {
+      const g = (l.group || '').trim().toLowerCase();
+      const n = (l.name || '').trim().toLowerCase();
+      const bal = Number(ledgerBalances[l.id!]) || 0;
+
+      if (g === 'cash-in-hand' || g === 'cash in hand' || n === 'cash' || n === 'cash a/c') {
+        cash += bal;
+        cCount += 1;
+      } else if (
+        g === 'bank accounts' ||
+        g === 'bank account' ||
+        g === 'bank od a/c' ||
+        g === 'bank occ a/c'
+      ) {
+        bank += bal;
+        bCount += 1;
+      }
+    });
+
+    return { cashBalance: cash, cashCount: cCount, bankBalance: bank, bankCount: bCount };
   }, [ledgers, ledgerBalances]);
 
-  const cashCount = cashAndBankAccounts.filter((a) => a.isCash).length;
-  const bankCount = cashAndBankAccounts.filter((a) => !a.isCash).length;
-  const cashBankTotal = cashAndBankAccounts.reduce((s, a) => s + a.balance, 0);
-
-  // Outstandings (Sundry Debtors / Creditors with age)
+  // Outstandings (Sundry Debtors / Creditors with ageing)
   const buildOutstandingRows = (groupName: string, side: 'rec' | 'pay') => {
     const todayDate = (() => {
       try {
@@ -253,6 +238,7 @@ export default function Dashboard() {
           date: refDate,
           ageDays,
           pending,
+          invoiceCount: partyVouchers.length,
         };
       })
       .filter((r): r is NonNullable<typeof r> => r !== null)
@@ -270,69 +256,23 @@ export default function Dashboard() {
 
   const totalReceivables = receivablesList.reduce((s, r) => s + r.pending, 0);
   const totalPayables = payablesList.reduce((s, r) => s + r.pending, 0);
+  const outstandingPartiesCount = receivablesList.length + payablesList.length;
 
-  // GST Tax Matrix (GSTR-3B) computed directly from vouchers
-  const gstMatrix = useMemo(() => {
-    let outCgst = 0;
-    let outSgst = 0;
-    let outIgst = 0;
-    let outUtgst = 0;
-    let inCgst = 0;
-    let inSgst = 0;
-    let inIgst = 0;
-    let inUtgst = 0;
-    let b2bCount = 0;
-    let b2cCount = 0;
-
+  // GST net tax payable computed from live vouchers
+  const netGstPayable = useMemo(() => {
+    let outTax = 0;
+    let inTax = 0;
     postingVouchers.forEach((v) => {
-      const c = Number(v.cgst) || 0;
-      const s = Number(v.sgst) || 0;
-      const i = Number(v.igst) || 0;
-      const u = Number(v.utgst) || 0;
-
-      if (v.type === 'Sales') {
-        outCgst += c;
-        outSgst += s;
-        outIgst += i;
-        outUtgst += u;
-        const party = ledgers.find((l) => l.id === v.ledgerId);
-        if (party?.gstNumber && party.gstNumber.trim().length >= 5) {
-          b2bCount += 1;
-        } else {
-          b2cCount += 1;
-        }
-      } else if (v.type === 'Credit Note' || v.type === 'Sales Return') {
-        outCgst -= c;
-        outSgst -= s;
-        outIgst -= i;
-        outUtgst -= u;
-      } else if (v.type === 'Purchase') {
-        inCgst += c;
-        inSgst += s;
-        inIgst += i;
-        inUtgst += u;
-      } else if (v.type === 'Debit Note' || v.type === 'Purchase Return') {
-        inCgst -= c;
-        inSgst -= s;
-        inIgst -= i;
-        inUtgst -= u;
-      }
+      const sum = (Number(v.cgst) || 0) + (Number(v.sgst) || 0) + (Number(v.igst) || 0) + (Number(v.utgst) || 0);
+      if (v.type === 'Sales') outTax += sum;
+      else if (v.type === 'Credit Note' || v.type === 'Sales Return') outTax -= sum;
+      else if (v.type === 'Purchase') inTax += sum;
+      else if (v.type === 'Debit Note' || v.type === 'Purchase Return') inTax -= sum;
     });
+    return outTax - inTax;
+  }, [postingVouchers]);
 
-    const rows = [
-      { head: 'CGST', output: outCgst, input: inCgst, net: outCgst - inCgst },
-      { head: 'SGST', output: outSgst, input: inSgst, net: outSgst - inSgst },
-      { head: 'IGST', output: outIgst, input: inIgst, net: outIgst - inIgst },
-    ];
-    if (Math.abs(outUtgst) > 0.005 || Math.abs(inUtgst) > 0.005) {
-      rows.push({ head: 'UTGST', output: outUtgst, input: inUtgst, net: outUtgst - inUtgst });
-    }
-
-    const netPayable = rows.reduce((sum, r) => sum + r.net, 0);
-    return { rows, netPayable, b2bCount, b2cCount };
-  }, [postingVouchers, ledgers]);
-
-  // Financial Ratios (Current Assets, Current Liabilities, Equity, Debt)
+  // Financial Ratios & Performance Summary
   const ratios = useMemo(() => {
     let currentAssets = summary.closingStockValue;
     let currentLiabilities = 0;
@@ -364,11 +304,7 @@ export default function Dashboard() {
         g === 'bank occ a/c'
       ) {
         currentLiabilities += Math.max(0, -bal);
-      } else if (
-        g === 'loans (liability)' ||
-        g === 'secured loans' ||
-        g === 'unsecured loans'
-      ) {
+      } else if (g === 'loans (liability)' || g === 'secured loans' || g === 'unsecured loans') {
         totalDebt += Math.max(0, -bal);
       } else if (g === 'capital account' || g === 'reserves & surplus') {
         equity += Math.max(0, -bal);
@@ -387,34 +323,10 @@ export default function Dashboard() {
     const quickRatio = currentLiabilities > 0 ? quickAssets / currentLiabilities : 0;
     const debtEquity = equity > 0 ? totalDebt / equity : 0;
 
-    return {
-      workingCapital,
-      grossMargin,
-      netMargin,
-      currentRatio,
-      quickRatio,
-      debtEquity,
-    };
+    return { workingCapital, grossMargin, netMargin, currentRatio, quickRatio, debtEquity };
   }, [ledgers, ledgerBalances, summary]);
 
-  // Stock Valuation items sorted by value desc
-  const stockValuationItems = useMemo(() => {
-    return products
-      .map((p) => {
-        const qty = p.id && productStocks[p.id] !== undefined ? productStocks[p.id] : p.stockQuantity || 0;
-        const value = qty * (Number(p.purchasePrice) || 0);
-        return {
-          id: p.id || p.name,
-          name: p.name,
-          qty,
-          value,
-        };
-      })
-      .filter((item) => item.value > 0)
-      .sort((a, b) => b.value - a.value);
-  }, [products, productStocks]);
-
-  // Books Balanced & Overdue Alerts indicator
+  // Books Balanced & Overdue Alerts
   const booksStatus = useMemo(() => {
     const tbSum = ledgers.reduce((acc, l) => acc + (Number(ledgerBalances[l.id!]) || 0), 0);
     const isBalanced = Math.abs(tbSum) < 1;
@@ -434,33 +346,30 @@ export default function Dashboard() {
     return { isBalanced, tbDiff: Math.abs(tbSum), overdueCount };
   }, [ledgers, ledgerBalances, vouchers, activeCompany?.id, workingDate]);
 
-  // Monthly FY series (Apr YYYY .. Mar YYYY+1)
+  // Monthly FY Series for Income/Expenses & Cash Flow Charts
   const monthlySeries = useMemo(() => {
     const defs = [
-      { idx: 3, label: `Apr ${String(startYear).slice(-2)}`, key: `${startYear}-04` },
-      { idx: 4, label: `May ${String(startYear).slice(-2)}`, key: `${startYear}-05` },
-      { idx: 5, label: `Jun ${String(startYear).slice(-2)}`, key: `${startYear}-06` },
-      { idx: 6, label: `Jul ${String(startYear).slice(-2)}`, key: `${startYear}-07` },
-      { idx: 7, label: `Aug ${String(startYear).slice(-2)}`, key: `${startYear}-08` },
-      { idx: 8, label: `Sep ${String(startYear).slice(-2)}`, key: `${startYear}-09` },
-      { idx: 9, label: `Oct ${String(startYear).slice(-2)}`, key: `${startYear}-10` },
-      { idx: 10, label: `Nov ${String(startYear).slice(-2)}`, key: `${startYear}-11` },
-      { idx: 11, label: `Dec ${String(startYear).slice(-2)}`, key: `${startYear}-12` },
-      { idx: 0, label: `Jan ${String(startYear + 1).slice(-2)}`, key: `${startYear + 1}-01` },
-      { idx: 1, label: `Feb ${String(startYear + 1).slice(-2)}`, key: `${startYear + 1}-02` },
-      { idx: 2, label: `Mar ${String(startYear + 1).slice(-2)}`, key: `${startYear + 1}-03` },
+      { label: 'Apr', key: `${startYear}-04` },
+      { label: 'May', key: `${startYear}-05` },
+      { label: 'Jun', key: `${startYear}-06` },
+      { label: 'Jul', key: `${startYear}-07` },
+      { label: 'Aug', key: `${startYear}-08` },
+      { label: 'Sep', key: `${startYear}-09` },
+      { label: 'Oct', key: `${startYear}-10` },
+      { label: 'Nov', key: `${startYear}-11` },
+      { label: 'Dec', key: `${startYear}-12` },
+      { label: 'Jan', key: `${startYear + 1}-01` },
+      { label: 'Feb', key: `${startYear + 1}-02` },
+      { label: 'Mar', key: `${startYear + 1}-03` },
     ];
 
     const buckets = defs.map((d) => ({
       ...d,
-      sales: 0,
-      salesCount: 0,
-      purchases: 0,
-      purchasesCount: 0,
+      income: 0,
+      expenses: 0,
       receipts: 0,
-      receiptsCount: 0,
       payments: 0,
-      paymentsCount: 0,
+      netCash: 0,
     }));
 
     const byKey = new Map(buckets.map((b) => [b.key, b]));
@@ -471,1052 +380,655 @@ export default function Dashboard() {
       if (!b) return;
       const amt = Number(v.totalAmount || v.amount) || 0;
       if (v.type === 'Sales') {
-        b.sales += amt;
-        b.salesCount += 1;
+        b.income += amt;
       } else if (v.type === 'Purchase') {
-        b.purchases += amt;
-        b.purchasesCount += 1;
+        b.expenses += amt;
       } else if (v.type === 'Receipt') {
         b.receipts += amt;
-        b.receiptsCount += 1;
       } else if (v.type === 'Payment') {
         b.payments += amt;
-        b.paymentsCount += 1;
       }
+    });
+
+    buckets.forEach((b) => {
+      b.netCash = b.receipts - b.payments;
     });
 
     return buckets;
   }, [postingVouchers, startYear]);
 
-  const activeMonth = useMemo(() => {
-    if (selectedMonthKey) {
-      const found = monthlySeries.find((m) => m.key === selectedMonthKey);
-      if (found) return found;
-    }
-    const withData = [...monthlySeries]
-      .reverse()
-      .find((m) => m.sales > 0 || m.purchases > 0 || m.receipts > 0 || m.payments > 0);
-    return withData || monthlySeries[monthlySeries.length - 1];
-  }, [monthlySeries, selectedMonthKey]);
+  const filteredTransactions = useMemo(() => {
+    const q = txSearch.trim().toLowerCase();
+    return postingVouchers
+      .filter((v) => (txTab === 'All' ? true : v.type === txTab))
+      .filter((v) => {
+        if (!q) return true;
+        const party = v.ledgerName || ledgers.find((l) => l.id === v.ledgerId)?.name || '';
+        return (
+          party.toLowerCase().includes(q) ||
+          (v.voucherNumber || '').toLowerCase().includes(q) ||
+          (v.type || '').toLowerCase().includes(q) ||
+          (v.narration || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 12);
+  }, [postingVouchers, txTab, txSearch, ledgers]);
 
-  const filteredDayBook = useMemo(() => {
-    if (dayBookTab === 'All') return postingVouchers;
-    return postingVouchers.filter((v) => v.type === dayBookTab);
-  }, [postingVouchers, dayBookTab]);
-
-  const formattedDate = useMemo(() => {
-    try {
-      return format(new Date(`${workingDate}T00:00:00`), 'EEEE, dd-MM-yyyy');
-    } catch {
-      return workingDate;
-    }
-  }, [workingDate]);
+  const recentInvoices = useMemo(() => salesVouchers.slice(0, 8), [salesVouchers]);
+  const upcomingRows = upcomingTab === 'pay' ? payablesList.slice(0, 8) : receivablesList.slice(0, 8);
 
   const periodLabel = useMemo(
-    () => formatFinancialPeriod(activeCompany?.financialYear, ' – '),
+    () => formatFinancialPeriod(activeCompany?.financialYear),
     [activeCompany?.financialYear]
   );
 
-  const periodText = useMemo(
-    () => formatFinancialPeriod(activeCompany?.financialYear, ' to '),
-    [activeCompany?.financialYear]
-  );
-
-  const totalReceipts = postingVouchers
-    .filter((v) => v.type === 'Receipt')
-    .reduce((s, v) => s + (Number(v.totalAmount || v.amount) || 0), 0);
-  const totalPayments = postingVouchers
-    .filter((v) => v.type === 'Payment')
-    .reduce((s, v) => s + (Number(v.totalAmount || v.amount) || 0), 0);
+  const compactAxis = (v: number) => {
+    const abs = Math.abs(v);
+    if (abs >= 10000000) return `${currencySymbol}${(v / 10000000).toFixed(1)}Cr`;
+    if (abs >= 100000) return `${currencySymbol}${(v / 100000).toFixed(1)}L`;
+    if (abs >= 1000) return `${currencySymbol}${(v / 1000).toFixed(0)}k`;
+    return `${currencySymbol}${v}`;
+  };
 
   if (!activeCompany) {
     return (
-      <div className="h-full w-full flex flex-col items-center justify-center bg-white dark:bg-slate-900 p-6 space-y-4">
-        <Building2 size={40} className="text-[#0c2038]/40 dark:text-slate-500" />
-        <div className="text-center">
-          <h2 className="text-base font-bold text-[#0c2038] dark:text-white">No Active Company</h2>
-          <p className="text-xs text-slate-500 mt-1">Select or create a company to view the Financial Dashboard.</p>
+      <div className="min-h-[60vh] flex flex-col items-center justify-center bg-white dark:bg-[#0f1f33] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 space-y-4">
+        <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-[#0c2038] dark:text-teal-400">
+          <Building2 size={28} />
+        </div>
+        <div className="text-center max-w-sm">
+          <h2 className="text-base font-bold text-[#0c2038] dark:text-white">No Active Company Selected</h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Create or select a company to view your live cloud accounting dashboard.
+          </p>
         </div>
         <button
           type="button"
           onClick={() => navigate('/company')}
-          className="px-4 py-2 rounded-[3px] bg-[#0c2038] hover:bg-[#163357] text-white text-xs font-semibold cursor-pointer"
+          className="px-4 py-2 rounded-lg bg-[#0c2038] hover:bg-[#163357] text-white text-xs font-semibold cursor-pointer"
         >
-          Open Company Hub
+          Open Companies Hub
         </button>
       </div>
     );
   }
 
-  const companyName = activeCompany.name || 'Smart Accounting';
-  const tradingRows =
-    analysisTab === 'sales_purchase'
-      ? [
-          {
-            head: 'Sales Accounts',
-            amount: summary.salesTotal,
-            share: summary.salesTotal > 0 ? 100 : 0,
-            color: 'text-[#0c2038] dark:text-white',
-          },
-          {
-            head: 'Purchase Accounts',
-            amount: summary.purchaseTotal,
-            share: summary.salesTotal > 0 ? Math.round((summary.purchaseTotal / summary.salesTotal) * 100) : 0,
-            color: 'text-[#0c2038] dark:text-white',
-          },
-          {
-            head: 'Gross Profit (c/f)',
-            amount: summary.grossProfit,
-            share: summary.salesTotal > 0 ? Math.round((summary.grossProfit / summary.salesTotal) * 100) : 0,
-            color: summary.grossProfit >= 0 ? 'text-teal-700 dark:text-teal-400' : 'text-rose-600 dark:text-rose-400',
-          },
-          {
-            head: 'Net Profit',
-            amount: summary.netProfit,
-            share: summary.salesTotal > 0 ? Math.round((summary.netProfit / summary.salesTotal) * 100) : 0,
-            color: summary.netProfit >= 0 ? 'text-teal-700 dark:text-teal-400' : 'text-rose-600 dark:text-rose-400',
-          },
-        ]
-      : [
-          {
-            head: 'Total Receipts',
-            amount: totalReceipts,
-            share: totalReceipts > 0 ? 100 : 0,
-            color: 'text-[#0c2038] dark:text-white',
-          },
-          {
-            head: 'Total Payments',
-            amount: totalPayments,
-            share: totalReceipts > 0 ? Math.round((totalPayments / totalReceipts) * 100) : 0,
-            color: 'text-[#0c2038] dark:text-white',
-          },
-          {
-            head: 'Net Cash Flow',
-            amount: totalReceipts - totalPayments,
-            share: totalReceipts > 0 ? Math.round(((totalReceipts - totalPayments) / totalReceipts) * 100) : 0,
-            color:
-              totalReceipts - totalPayments >= 0
-                ? 'text-teal-700 dark:text-teal-400'
-                : 'text-rose-600 dark:text-rose-400',
-          },
-          {
-            head: 'Cash & Bank Balance',
-            amount: cashBankTotal,
-            share: 0,
-            color: 'text-teal-700 dark:text-teal-400',
-          },
-        ];
-
-  const activeOutstandings = outstandingTab === 'rec' ? receivablesList : payablesList;
-  const activeOutstandingTotal = outstandingTab === 'rec' ? totalReceivables : totalPayables;
+  const kpiCards = [
+    {
+      label: 'Total Cash Balance',
+      value: formatAmount(cashBalance),
+      sub: `${cashCount} cash ledger${cashCount === 1 ? '' : 's'}`,
+      icon: Banknote,
+      path: '/reports?type=CASH_BOOK',
+      accent: 'text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/50',
+      valueClass: 'text-[#0c2038] dark:text-white',
+    },
+    {
+      label: 'Bank Balance',
+      value: formatAmount(bankBalance),
+      sub: `${bankCount} bank account${bankCount === 1 ? '' : 's'}`,
+      icon: Landmark,
+      path: '/reports?type=BANK_BOOK',
+      accent: 'text-[#0c2038] dark:text-sky-300 bg-slate-100 dark:bg-slate-800',
+      valueClass: 'text-[#0c2038] dark:text-white',
+    },
+    {
+      label: 'Accounts Receivable',
+      value: formatAmount(totalReceivables),
+      sub: `${receivablesList.length} pending debtor${receivablesList.length === 1 ? '' : 's'}`,
+      icon: ArrowDownLeft,
+      path: '/reports?type=OUTSTANDING&sub=RECEIVABLES',
+      accent: 'text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/50',
+      valueClass: 'text-[#0c2038] dark:text-white',
+    },
+    {
+      label: 'Accounts Payable',
+      value: formatAmount(totalPayables),
+      sub: `${payablesList.length} pending creditor${payablesList.length === 1 ? '' : 's'}`,
+      icon: ArrowUpRight,
+      path: '/reports?type=OUTSTANDING&sub=PAYABLES',
+      accent: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50',
+      valueClass: 'text-[#0c2038] dark:text-white',
+    },
+    {
+      label: 'Total Sales',
+      value: formatAmount(summary.salesTotal),
+      sub: `${salesVouchers.length} sales invoice${salesVouchers.length === 1 ? '' : 's'}`,
+      icon: TrendingUp,
+      path: '/reports?type=SALES_REGISTER',
+      accent: 'text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/50',
+      valueClass: 'text-[#0c2038] dark:text-white',
+    },
+    {
+      label: 'Total Purchases',
+      value: formatAmount(summary.purchaseTotal),
+      sub: `${purchaseVouchers.length} purchase bill${purchaseVouchers.length === 1 ? '' : 's'}`,
+      icon: ShoppingCart,
+      path: '/reports?type=PURCHASE_REGISTER',
+      accent: 'text-[#0c2038] dark:text-slate-300 bg-slate-100 dark:bg-slate-800',
+      valueClass: 'text-[#0c2038] dark:text-white',
+    },
+    {
+      label: 'Net Profit',
+      value: formatAmount(summary.netProfit),
+      sub: `Margin ${ratios.netMargin.toFixed(1)}%`,
+      icon: Wallet,
+      path: '/reports?type=PL',
+      accent:
+        summary.netProfit >= 0
+          ? 'text-teal-700 dark:text-teal-400 bg-teal-50 dark:bg-teal-950/50'
+          : 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50',
+      valueClass: summary.netProfit >= 0 ? 'text-teal-700 dark:text-teal-400' : 'text-rose-600 dark:text-rose-400',
+    },
+    {
+      label: 'Outstanding Invoices',
+      value: `${outstandingPartiesCount}`,
+      sub: `${formatAmount(totalReceivables + totalPayables)} open balance`,
+      icon: FileWarning,
+      path: '/reports?type=OUTSTANDING',
+      accent: 'text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50',
+      valueClass: 'text-[#0c2038] dark:text-white',
+    },
+  ];
 
   return (
-    <div className="h-full w-full flex flex-col bg-white dark:bg-slate-900 overflow-hidden select-none text-slate-800 dark:text-slate-100">
-      {/* 1. View Switcher & Company Meta Sub-Header */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-          <div className="inline-flex items-center border border-slate-300 dark:border-slate-600 rounded-[3px] p-[2px] bg-white dark:bg-slate-800 shrink-0">
+    <div className="max-w-[1440px] mx-auto space-y-6 pb-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0c2038] dark:text-white truncate">
+            {activeCompany.name}
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+            <span>{periodLabel}</span>
+            <span>·</span>
+            <span>{postingVouchers.length} transactions</span>
+            <span>·</span>
+            <span>{ledgers.length} ledgers</span>
+            <span>·</span>
             <button
               type="button"
-              onClick={() => navigate('/gateway')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0"
+              onClick={() =>
+                booksStatus.overdueCount > 0
+                  ? setIsRemindersModalOpen(true)
+                  : navigate('/reports?type=TRIAL_BALANCE')
+              }
+              className={`inline-flex items-center gap-1 font-semibold cursor-pointer hover:underline ${
+                booksStatus.isBalanced && booksStatus.overdueCount === 0
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-amber-700 dark:text-amber-400'
+              }`}
             >
-              <Menu size={12} className="text-slate-500 dark:text-slate-400" />
-              <span>Smart Desk</span>
+              {booksStatus.isBalanced && booksStatus.overdueCount === 0 ? (
+                <CheckCircle2 size={13} />
+              ) : (
+                <AlertTriangle size={13} />
+              )}
+              <span>
+                {booksStatus.isBalanced ? 'Books Balanced' : `TB Diff ${formatAmount(booksStatus.tbDiff)}`}
+                {booksStatus.overdueCount > 0 ? ` · ${booksStatus.overdueCount} Overdue` : ''}
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/dashboard')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#0c2038] text-white text-[11.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <LayoutGrid size={12} />
-              <span>Dashboard</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/company')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11.5px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0"
-            >
-              <Building2 size={12} className="text-slate-500 dark:text-slate-400" />
-              <span>Company</span>
-            </button>
-          </div>
-
-          <span className="hidden sm:inline-block h-4 w-px bg-slate-200 dark:bg-slate-700" />
-
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[12.5px] font-bold text-[#0c2038] dark:text-white truncate max-w-[260px]">
-              {companyName}
-            </span>
-            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
-              {vouchers.length} vouchers · {ledgers.length} ledgers
-            </span>
-          </div>
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 text-[11.5px] shrink-0">
-          <button
-            type="button"
-            onClick={openDateModal}
-            title="Click or press F2 to change working date"
-            className="hidden md:inline-flex items-center gap-1 text-slate-500 dark:text-slate-400 hover:text-[#0c2038] dark:hover:text-white cursor-pointer whitespace-nowrap"
-          >
-            <span>Date:</span>
-            <span className="font-semibold text-[#0c2038] dark:text-slate-100 font-mono tabular-nums">
-              {formattedDate}
-            </span>
-          </button>
-
-          <span className="hidden md:inline-block h-3.5 w-px bg-slate-200 dark:bg-slate-700" />
-
-          <div className="hidden lg:inline-flex items-center gap-1 text-slate-500 dark:text-slate-400 whitespace-nowrap">
-            <span>Period:</span>
-            <span className="font-semibold text-[#0c2038] dark:text-slate-100 font-mono tabular-nums">
-              {periodLabel}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('/settings?tab=features')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[#0c2038] dark:text-slate-100 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <SlidersHorizontal size={12} className="text-slate-500 dark:text-slate-400" />
-            <span>F11 Features</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigate('/settings?tab=configure')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[#0c2038] dark:text-slate-100 text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Settings size={12} className="text-slate-500 dark:text-slate-400" />
-            <span>F12 Configure</span>
-          </button>
-
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('open-ai-insights'))}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-amber-300/60 dark:border-amber-500/50 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-900 dark:text-amber-300 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
-            title="AI Financial Insights"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-[#0f1f33] hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#0c2038] dark:text-slate-100 cursor-pointer"
           >
-            <Sparkles size={12} className="text-amber-600 dark:text-amber-400" />
+            <Sparkles size={14} className="text-teal-600 dark:text-teal-400" />
             <span>AI Insight</span>
           </button>
-
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('open-ai-assistant'))}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-sky-300/60 dark:border-sky-500/50 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-900 dark:text-sky-300 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
-            title="AI Accounting Assistant (Alt+A)"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white dark:bg-[#0f1f33] hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#0c2038] dark:text-slate-100 cursor-pointer"
           >
-            <Bot size={12} className="text-sky-600 dark:text-sky-400" />
+            <Bot size={14} className="text-teal-600 dark:text-teal-400" />
             <span>AI Assistant</span>
           </button>
-        </div>
-      </div>
-
-      {/* 2. Dark Navy MIS Banner */}
-      <div className="bg-[#0c2038] text-white px-3.5 py-1.5 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[11px] font-mono font-bold text-teal-300 tracking-wider uppercase shrink-0">
-            MIS
-          </span>
-          <span className="text-white/25 shrink-0">|</span>
-          <h1 className="text-[12px] font-bold tracking-wider uppercase truncate">
-            FINANCIAL DASHBOARD — {companyName.toUpperCase()}
-          </h1>
-        </div>
-        <span className="hidden sm:inline text-[11px] font-mono text-slate-300 tabular-nums shrink-0">
-          {periodText}
-        </span>
-      </div>
-
-      {/* 3. Quick Entry Strip + Books Status */}
-      <div className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 mr-1">
-            QUICK ENTRY
-          </span>
           <button
             type="button"
             onClick={() => navigate('/vouchers', { state: { defaultType: 'Sales', viewMode: 'entry', ts: Date.now() } })}
-            className="px-2.5 py-1 rounded-[2px] bg-[#0c2038] text-white text-[11px] font-semibold cursor-pointer hover:bg-[#163357] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0c2038] hover:bg-[#163357] text-white text-xs font-semibold transition-colors cursor-pointer"
           >
-            <span className="font-mono text-teal-300 mr-1">F8</span>Sales
-          </button>
-          {[
-            { key: 'F9', label: 'Purchase', type: 'Purchase' },
-            { key: 'F6', label: 'Receipt', type: 'Receipt' },
-            { key: 'F5', label: 'Payment', type: 'Payment' },
-            { key: 'F7', label: 'Journal', type: 'Journal' },
-          ].map((btn) => (
-            <button
-              key={btn.key}
-              type="button"
-              onClick={() =>
-                navigate('/vouchers', { state: { defaultType: btn.type, viewMode: 'entry', ts: Date.now() } })
-              }
-              className="px-2.5 py-1 rounded-[2px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[#0c2038] dark:text-slate-100 text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
-            >
-              <span className="font-mono text-slate-500 dark:text-slate-400 mr-1">{btn.key}</span>
-              {btn.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => navigate('/ledgers?action=create')}
-            className="px-2.5 py-1 rounded-[2px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[#0c2038] dark:text-slate-100 text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
-          >
-            <span className="font-mono text-slate-500 dark:text-slate-400 mr-1">Alt+C</span>Multi-Ledger
+            <Plus size={15} />
+            <span>New Sales Invoice</span>
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() =>
-            booksStatus.overdueCount > 0
-              ? setIsRemindersModalOpen(true)
-              : navigate('/reports?type=TRIAL_BALANCE')
-          }
-          className={`inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-            booksStatus.isBalanced && booksStatus.overdueCount === 0
-              ? 'text-teal-700 dark:text-teal-400'
-              : 'text-amber-700 dark:text-amber-400'
-          }`}
-        >
-          {booksStatus.isBalanced && booksStatus.overdueCount === 0 ? (
-            <CheckCircle2 size={13} />
-          ) : (
-            <AlertTriangle size={13} />
-          )}
-          <span>
-            {booksStatus.isBalanced ? 'Books Balanced' : `TB Diff ${formatAmount(booksStatus.tbDiff)}`} ·{' '}
-            {booksStatus.overdueCount === 0
-              ? 'No Overdue Alerts'
-              : `${booksStatus.overdueCount} Overdue Alert${booksStatus.overdueCount === 1 ? '' : 's'}`}
-          </span>
-        </button>
       </div>
 
-      {/* 4. 8-Metric Live KPI Strip */}
-      <div className="border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-700 shrink-0">
-        {[
-          {
-            label: 'TOTAL SALES',
-            value: formatAmount(summary.salesTotal),
-            sub: `${salesVouchers.length} invoice${salesVouchers.length === 1 ? '' : 's'}`,
-            valClass: 'text-[#0c2038] dark:text-white',
-            path: '/reports?type=SALES_REGISTER',
-          },
-          {
-            label: 'TOTAL PURCHASES',
-            value: formatAmount(summary.purchaseTotal),
-            sub: `${purchaseVouchers.length} bill${purchaseVouchers.length === 1 ? '' : 's'}`,
-            valClass: 'text-[#0c2038] dark:text-white',
-            path: '/reports?type=PURCHASE_REGISTER',
-          },
-          {
-            label: 'CASH & BANK',
-            value: formatAmount(cashBankTotal),
-            sub: `${cashCount} cash · ${bankCount} bank`,
-            valClass: 'text-[#0c2038] dark:text-white',
-            path: '/reports?type=BANK_BOOK',
-          },
-          {
-            label: 'NET PROFIT',
-            value: formatAmount(summary.netProfit),
-            sub: `Margin ${ratios.netMargin.toFixed(1)}%`,
-            valClass:
-              summary.netProfit >= 0 ? 'text-teal-700 dark:text-teal-400' : 'text-rose-600 dark:text-rose-400',
-            path: '/reports?type=PL',
-          },
-          {
-            label: 'RECEIVABLES',
-            value: formatAmount(totalReceivables),
-            sub: `${receivablesList.length} pending`,
-            valClass: 'text-[#0c2038] dark:text-white',
-            path: '/reports?type=OUTSTANDING&sub=RECEIVABLES',
-          },
-          {
-            label: 'PAYABLES',
-            value: formatAmount(totalPayables),
-            sub: `${payablesList.length} pending`,
-            valClass: 'text-[#0c2038] dark:text-white',
-            path: '/reports?type=OUTSTANDING&sub=PAYABLES',
-          },
-          {
-            label: 'CLOSING STOCK',
-            value: formatAmount(summary.closingStockValue),
-            sub: `${stockValuationItems.length} item${stockValuationItems.length === 1 ? '' : 's'}`,
-            valClass: 'text-[#0c2038] dark:text-white',
-            path: '/reports?type=STOCK',
-          },
-          {
-            label: 'GST PAYABLE',
-            value: formatAmount(gstMatrix.netPayable),
-            sub: 'Net tax position',
-            valClass:
-              gstMatrix.netPayable >= 0
-                ? 'text-teal-700 dark:text-teal-400'
-                : 'text-[#0c2038] dark:text-white',
-            path: '/reports?type=GST',
-          },
-        ].map((kpi) => (
-          <button
-            key={kpi.label}
-            type="button"
-            onClick={() => navigate(kpi.path)}
-            className="px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
-          >
-            <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-400 truncate">
-              {kpi.label}
-            </div>
-            <div className={`text-[13px] font-mono font-bold tabular-nums mt-0.5 truncate ${kpi.valClass}`}>
-              {kpi.value}
-            </div>
-            <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5">{kpi.sub}</div>
-          </button>
-        ))}
-      </div>
-
-      {/* 5. Main 3-Column Dense MIS Grid */}
-      <div className="flex-1 min-h-0 overflow-y-auto xl:overflow-hidden grid grid-cols-1 xl:grid-cols-12 divide-y xl:divide-y-0 xl:divide-x divide-slate-200 dark:divide-slate-700">
-        {/* LEFT COLUMN (5/12): Monthly Analysis + Trading Head + Day Book */}
-        <div className="xl:col-span-5 flex flex-col min-h-0 bg-white dark:bg-slate-900">
-          {/* Monthly Analysis Header */}
-          <div className="px-3.5 py-1.5 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0 bg-slate-50/60 dark:bg-slate-800/40">
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#0c2038] dark:text-slate-200 shrink-0">
-                MONTHLY ANALYSIS
-              </span>
-              <div className="flex items-center gap-2 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setAnalysisTab('sales_purchase')}
-                  className={`pb-0.5 cursor-pointer font-semibold transition-colors whitespace-nowrap ${
-                    analysisTab === 'sales_purchase'
-                      ? 'text-[#0c2038] dark:text-white border-b-2 border-[#0c2038] dark:border-teal-400'
-                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  Sales / Purchase
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAnalysisTab('receipt_payment')}
-                  className={`pb-0.5 cursor-pointer font-semibold transition-colors whitespace-nowrap ${
-                    analysisTab === 'receipt_payment'
-                      ? 'text-[#0c2038] dark:text-white border-b-2 border-[#0c2038] dark:border-teal-400'
-                      : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                  }`}
-                >
-                  Receipt / Payment
-                </button>
+      {/* 8 KPI Summary Cards */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <button
+              key={card.label}
+              type="button"
+              onClick={() => navigate(card.path)}
+              className="group bg-white dark:bg-[#0f1f33] border border-slate-200/90 dark:border-slate-800 hover:border-teal-500/60 dark:hover:border-teal-500/50 rounded-xl p-4 sm:p-5 text-left transition-all shadow-xs cursor-pointer flex flex-col justify-between"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  {card.label}
+                </span>
+                <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${card.accent}`}>
+                  <Icon size={16} />
+                </span>
               </div>
-            </div>
-            <div className="hidden sm:flex items-center gap-2.5 text-[10px] font-medium text-slate-500 shrink-0">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 bg-[#0c2038] dark:bg-sky-400 inline-block" />
-                {analysisTab === 'sales_purchase' ? 'Sales' : 'Receipts'}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2 h-2 bg-teal-600 dark:bg-teal-400 inline-block" />
-                {analysisTab === 'sales_purchase' ? 'Purchases' : 'Payments'}
-              </span>
-            </div>
-          </div>
+              <div className="mt-3">
+                <div className={`text-xl sm:text-2xl font-bold font-mono tabular-nums tracking-tight truncate ${card.valueClass}`}>
+                  {card.value}
+                </div>
+                <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-1 truncate">
+                  {card.sub}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </section>
 
-          {/* Monthly Chart */}
-          <div className="px-2 pt-2 pb-1 h-[126px] shrink-0">
+      {/* Interactive Financial Charts Row */}
+      <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        {/* Monthly Income & Expenses */}
+        <div className="bg-white dark:bg-[#0f1f33] border border-slate-200/90 dark:border-slate-800 rounded-xl p-5 shadow-xs">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 className="text-sm font-bold text-[#0c2038] dark:text-white">
+                Monthly Income &amp; Expenses
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Sales vs Purchases across FY {activeCompany.financialYear || `${startYear}-${String(startYear + 1).slice(-2)}`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/reports?type=PL')}
+              className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
+            >
+              <span>P&amp;L Report</span>
+              <ChevronRight size={13} />
+            </button>
+          </div>
+          <div className="h-[260px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={monthlySeries}
-                margin={{ top: 4, right: 6, left: -16, bottom: 0 }}
-                onClick={(state: any) => {
-                  const payloadKey = state?.activePayload?.[0]?.payload?.key;
-                  if (payloadKey) setSelectedMonthKey(payloadKey);
-                }}
-              >
-                <CartesianGrid strokeDasharray="2 2" vertical={false} stroke="#e2e8f0" />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 9, fill: '#64748b' }}
-                  axisLine={{ stroke: '#cbd5e1' }}
-                  tickLine={false}
-                />
+              <BarChart data={monthlySeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                 <YAxis
-                  tick={{ fontSize: 9, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: '#64748b' }}
                   axisLine={false}
                   tickLine={false}
-                  tickFormatter={(v) => `${currencySymbol}${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
+                  tickFormatter={compactAxis}
+                  width={56}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(12,32,56,0.06)' }}
-                  formatter={(val: any) => formatAmount(Number(val) || 0)}
-                  contentStyle={{ fontSize: 11, borderRadius: 4, borderColor: '#cbd5e1' }}
+                  formatter={(value: any) => formatAmount(Number(value) || 0)}
+                  contentStyle={{
+                    borderRadius: 10,
+                    borderColor: '#e2e8f0',
+                    fontSize: 12,
+                    boxShadow: '0 4px 16px rgba(15, 23, 42, 0.08)',
+                  }}
                 />
-                <Bar
-                  dataKey={analysisTab === 'sales_purchase' ? 'sales' : 'receipts'}
-                  name={analysisTab === 'sales_purchase' ? 'Sales' : 'Receipts'}
-                  radius={[1, 1, 0, 0]}
-                  barSize={10}
-                >
-                  {monthlySeries.map((entry) => (
-                    <Cell
-                      key={`s_${entry.key}`}
-                      fill={entry.key === activeMonth?.key ? '#0c2038' : '#334e68'}
-                    />
-                  ))}
-                </Bar>
-                <Bar
-                  dataKey={analysisTab === 'sales_purchase' ? 'purchases' : 'payments'}
-                  name={analysisTab === 'sales_purchase' ? 'Purchases' : 'Payments'}
-                  radius={[1, 1, 0, 0]}
-                  barSize={10}
-                >
-                  {monthlySeries.map((entry) => (
-                    <Cell
-                      key={`p_${entry.key}`}
-                      fill={entry.key === activeMonth?.key ? '#0f766e' : '#14b8a6'}
-                    />
-                  ))}
-                </Bar>
+                <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                <Bar dataKey="income" name="Income (Sales)" fill="#0c2038" radius={[4, 4, 0, 0]} maxBarSize={22} />
+                <Bar dataKey="expenses" name="Expenses (Purchases)" fill="#0d9488" radius={[4, 4, 0, 0]} maxBarSize={22} />
               </BarChart>
             </ResponsiveContainer>
           </div>
+        </div>
 
-          {/* Selected Month Summary Strip */}
-          <div className="px-3.5 py-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px] shrink-0">
-            <div className="font-mono text-slate-600 dark:text-slate-300 truncate tabular-nums">
-              <strong className="text-[#0c2038] dark:text-white">{activeMonth?.label}:</strong>{' '}
-              {analysisTab === 'sales_purchase' ? (
-                <>
-                  Sales <strong className="text-[#0c2038] dark:text-white">{formatAmount(activeMonth?.sales || 0)}</strong> ({activeMonth?.salesCount || 0})
-                  <span className="mx-1.5 text-slate-300">|</span>
-                  Purchases <strong className="text-[#0c2038] dark:text-white">{formatAmount(activeMonth?.purchases || 0)}</strong> ({activeMonth?.purchasesCount || 0})
-                </>
-              ) : (
-                <>
-                  Receipts <strong className="text-[#0c2038] dark:text-white">{formatAmount(activeMonth?.receipts || 0)}</strong> ({activeMonth?.receiptsCount || 0})
-                  <span className="mx-1.5 text-slate-300">|</span>
-                  Payments <strong className="text-[#0c2038] dark:text-white">{formatAmount(activeMonth?.payments || 0)}</strong> ({activeMonth?.paymentsCount || 0})
-                </>
-              )}
+        {/* Cash Flow Chart */}
+        <div className="bg-white dark:bg-[#0f1f33] border border-slate-200/90 dark:border-slate-800 rounded-xl p-5 shadow-xs">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 className="text-sm font-bold text-[#0c2038] dark:text-white">Cash Flow</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Monthly cash inflows (receipts) and outflows (payments)
+              </p>
             </div>
             <button
               type="button"
-              onClick={() =>
-                navigate(
-                  analysisTab === 'sales_purchase' ? '/reports?type=SALES_REGISTER' : '/reports?type=CASH_BOOK'
-                )
-              }
-              className="text-teal-700 dark:text-teal-400 hover:underline font-semibold inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
+              onClick={() => navigate('/reports?type=CASH_FLOW')}
+              className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
             >
-              <span>{analysisTab === 'sales_purchase' ? 'Sales Register' : 'Cash Book'}</span>
-              <ChevronRight size={11} />
+              <span>Statement</span>
+              <ChevronRight size={13} />
             </button>
           </div>
-
-          {/* Trading / Flow Head Table */}
-          <div className="border-t border-slate-200 dark:border-slate-700 shrink-0">
-            <div className="grid grid-cols-12 px-3.5 py-1 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-700 text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-              <span className="col-span-6">TRADING / FLOW HEAD</span>
-              <span className="col-span-4 text-right">AMOUNT ({currencySymbol || 'AMT'})</span>
-              <span className="col-span-2 text-right">SHARE</span>
-            </div>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-[11.5px]">
-              {tradingRows.map((row) => (
-                <div key={row.head} className="grid grid-cols-12 px-3.5 py-1.5 items-center">
-                  <span className="col-span-6 font-medium text-slate-700 dark:text-slate-200 truncate">
-                    {row.head}
-                  </span>
-                  <span className={`col-span-4 text-right font-mono font-semibold tabular-nums ${row.color}`}>
-                    {formatAmount(row.amount)}
-                  </span>
-                  <span className="col-span-2 text-right font-mono text-[10.5px] text-slate-500 tabular-nums">
-                    {row.share}%
-                  </span>
-                </div>
-              ))}
-            </div>
+          <div className="h-[260px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={monthlySeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="saInflowGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#0d9488" stopOpacity={0.28} />
+                    <stop offset="95%" stopColor="#0d9488" stopOpacity={0.02} />
+                  </linearGradient>
+                  <linearGradient id="saOutflowGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#0c2038" stopOpacity={0.18} />
+                    <stop offset="95%" stopColor="#0c2038" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <YAxis
+                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={compactAxis}
+                  width={56}
+                />
+                <Tooltip
+                  formatter={(value: any) => formatAmount(Number(value) || 0)}
+                  contentStyle={{
+                    borderRadius: 10,
+                    borderColor: '#e2e8f0',
+                    fontSize: 12,
+                    boxShadow: '0 4px 16px rgba(15, 23, 42, 0.08)',
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                <Area
+                  type="monotone"
+                  dataKey="receipts"
+                  name="Cash In (Receipts)"
+                  stroke="#0d9488"
+                  strokeWidth={2}
+                  fill="url(#saInflowGrad)"
+                />
+                <Area
+                  type="monotone"
+                  dataKey="payments"
+                  name="Cash Out (Payments)"
+                  stroke="#0c2038"
+                  strokeWidth={2}
+                  fill="url(#saOutflowGrad)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
           </div>
+        </div>
+      </section>
 
-          {/* Day Book Section */}
-          <div className="flex-1 min-h-0 flex flex-col border-t border-slate-200 dark:border-slate-700">
-            <div className="px-3.5 py-1.5 bg-slate-50/70 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#0c2038] dark:text-slate-200 shrink-0">
-                  DAY BOOK ({filteredDayBook.length})
-                </span>
-                <div className="flex items-center gap-1.5 text-[10.5px]">
-                  {(
-                    [
-                      { id: 'All', label: 'All' },
-                      { id: 'Sales', label: 'Sales' },
-                      { id: 'Purchase', label: 'Pur' },
-                      { id: 'Receipt', label: 'Rec' },
-                      { id: 'Payment', label: 'Pay' },
-                    ] as { id: DayBookTab; label: string }[]
-                  ).map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setDayBookTab(t.id)}
-                      className={`px-1 py-0.5 cursor-pointer font-semibold transition-colors ${
-                        dayBookTab === t.id
-                          ? 'text-[#0c2038] dark:text-white underline underline-offset-4'
-                          : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
+      {/* Financial Performance Summary */}
+      <section className="bg-white dark:bg-[#0f1f33] border border-slate-200/90 dark:border-slate-800 rounded-xl p-5 shadow-xs">
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <h2 className="text-sm font-bold text-[#0c2038] dark:text-white">
+            Financial Performance Summary
+          </h2>
+          <button
+            type="button"
+            onClick={() => navigate('/reports?type=RATIO_ANALYSIS')}
+            className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+          >
+            <span>Ratio Analysis</span>
+            <ChevronRight size={13} />
+          </button>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+          {[
+            { label: 'Gross Profit', value: formatAmount(summary.grossProfit), highlight: summary.grossProfit >= 0 },
+            { label: 'Gross Margin', value: `${ratios.grossMargin.toFixed(1)}%` },
+            { label: 'Working Capital', value: formatAmount(ratios.workingCapital) },
+            { label: 'Current Ratio', value: `${ratios.currentRatio.toFixed(2)} : 1` },
+            { label: 'Closing Stock', value: formatAmount(summary.closingStockValue) },
+            { label: 'Net GST Position', value: formatAmount(netGstPayable) },
+          ].map((metric) => (
+            <div key={metric.label} className="space-y-1">
+              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {metric.label}
+              </p>
+              <p
+                className={`text-sm sm:text-base font-bold font-mono tabular-nums truncate ${
+                  metric.highlight === true
+                    ? 'text-teal-700 dark:text-teal-400'
+                    : metric.highlight === false
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-[#0c2038] dark:text-white'
+                }`}
+              >
+                {metric.value}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Bottom Tables Grid: Recent Transactions + Side Column (Recent Invoices & Upcoming Payments) */}
+      <section className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        {/* Recent Transactions */}
+        <div className="xl:col-span-7 bg-white dark:bg-[#0f1f33] border border-slate-200/90 dark:border-slate-800 rounded-xl shadow-xs flex flex-col overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-[#0c2038] dark:text-white">Recent Transactions</h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Click any row to view or print</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={txSearch}
+                  onChange={(e) => setTxSearch(e.target.value)}
+                  placeholder="Filter party or no…"
+                  className="pl-7 pr-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg w-36 sm:w-44 outline-none"
+                />
               </div>
               <button
                 type="button"
                 onClick={() => navigate('/reports?type=DAYBOOK')}
-                className="text-[10.5px] text-teal-700 dark:text-teal-400 hover:underline font-semibold inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
+                className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
               >
-                <span>Open Register</span>
-                <ChevronRight size={11} />
+                <span>Day Book</span>
+                <ChevronRight size={13} />
               </button>
             </div>
+          </div>
 
-            <div className="grid grid-cols-12 px-3.5 py-1 bg-slate-50 dark:bg-slate-800/30 border-b border-slate-200 dark:border-slate-700 text-[9.5px] font-bold uppercase tracking-wider text-slate-500 shrink-0">
-              <span className="col-span-2">DATE</span>
-              <span className="col-span-2">TYPE</span>
-              <span className="col-span-2">NO.</span>
-              <span className="col-span-4">PARTICULARS</span>
-              <span className="col-span-2 text-right">AMOUNT</span>
+          {/* Interactive filter tabs */}
+          <div className="px-5 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center gap-1 overflow-x-auto">
+            {(['All', 'Sales', 'Purchase', 'Receipt', 'Payment'] as TxTab[]).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setTxTab(tab)}
+                className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  txTab === tab
+                    ? 'bg-[#0c2038] text-white'
+                    : 'text-slate-500 hover:text-[#0c2038] hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-white'
+                }`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr>
+                  <th className="px-5 py-2.5">Date</th>
+                  <th className="px-3 py-2.5">Type</th>
+                  <th className="px-3 py-2.5">No.</th>
+                  <th className="px-3 py-2.5">Party / Particulars</th>
+                  <th className="px-5 py-2.5 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                {filteredTransactions.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-5 py-10 text-center text-slate-400">
+                      No matching transactions found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredTransactions.map((v) => {
+                    const party =
+                      v.ledgerName || ledgers.find((l) => l.id === v.ledgerId)?.name || v.narration || v.type;
+                    return (
+                      <tr
+                        key={v.id || `${v.type}_${v.voucherNumber}_${v.date}`}
+                        onClick={() => setPreviewVoucher(v)}
+                        className="cursor-pointer transition-colors"
+                      >
+                        <td className="px-5 py-2.5 font-mono text-slate-500 whitespace-nowrap">
+                          {formatShortDate(v.date)}
+                        </td>
+                        <td className="px-3 py-2.5 font-semibold text-[#0c2038] dark:text-teal-300 whitespace-nowrap">
+                          {v.type}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-slate-500 whitespace-nowrap">
+                          {v.voucherNumber || '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-700 dark:text-slate-200 max-w-[210px] truncate">
+                          {party}
+                        </td>
+                        <td className="px-5 py-2.5 text-right font-mono font-semibold text-[#0c2038] dark:text-white whitespace-nowrap">
+                          {formatAmount(Number(v.totalAmount || v.amount) || 0)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Right Stack: Recent Invoices + Upcoming Payments */}
+        <div className="xl:col-span-5 flex flex-col gap-4">
+          {/* Recent Invoices */}
+          <div className="bg-white dark:bg-[#0f1f33] border border-slate-200/90 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#0c2038] dark:text-white">Recent Invoices</h2>
+              <button
+                type="button"
+                onClick={() => navigate('/reports?type=SALES_REGISTER')}
+                className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+              >
+                <span>All Invoices</span>
+                <ChevronRight size={13} />
+              </button>
             </div>
-
-            <div className="flex-1 min-h-[120px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 custom-scrollbar">
-              {filteredDayBook.length === 0 ? (
-                <div className="h-full min-h-[110px] flex items-center justify-center text-[11.5px] text-slate-400">
-                  No vouchers recorded yet.
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[250px] overflow-y-auto custom-scrollbar">
+              {recentInvoices.length === 0 ? (
+                <div className="px-5 py-8 text-center text-xs text-slate-400">
+                  No sales invoices recorded yet.
                 </div>
               ) : (
-                filteredDayBook.slice(0, 40).map((v) => {
-                  const partyName =
-                    v.ledgerName || ledgers.find((l) => l.id === v.ledgerId)?.name || v.narration || v.type;
+                recentInvoices.map((inv) => {
+                  const customer =
+                    inv.ledgerName || ledgers.find((l) => l.id === inv.ledgerId)?.name || 'Customer';
                   return (
                     <button
-                      key={v.id || `${v.type}_${v.voucherNumber}_${v.date}`}
+                      key={inv.id || inv.voucherNumber}
                       type="button"
-                      onClick={() => setPreviewVoucher(v)}
-                      className="w-full grid grid-cols-12 px-3.5 py-1.5 text-left text-[11.5px] hover:bg-slate-50 dark:hover:bg-slate-800/60 items-center cursor-pointer"
+                      onClick={() => setPreviewVoucher(inv)}
+                      className="w-full px-5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-teal-50/60 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
                     >
-                      <span className="col-span-2 font-mono text-[10.5px] text-slate-500 tabular-nums truncate">
-                        {formatShortDate(v.date)}
-                      </span>
-                      <span className="col-span-2 font-semibold text-[#0c2038] dark:text-sky-300 truncate text-[10.5px]">
-                        {v.type}
-                      </span>
-                      <span className="col-span-2 font-mono text-[10.5px] text-slate-500 truncate">
-                        {v.voucherNumber || '—'}
-                      </span>
-                      <span className="col-span-4 text-slate-700 dark:text-slate-200 truncate pr-2">
-                        {partyName}
-                      </span>
-                      <span className="col-span-2 text-right font-mono font-semibold text-[#0c2038] dark:text-white tabular-nums truncate">
-                        {formatAmount(Number(v.totalAmount || v.amount) || 0)}
-                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#0c2038] dark:text-slate-100 truncate">
+                          {customer}
+                        </p>
+                        <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                          #{inv.voucherNumber || 'INV'} · {formatShortDate(inv.date)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="text-xs font-mono font-bold text-[#0c2038] dark:text-white tabular-nums">
+                          {formatAmount(Number(inv.totalAmount || inv.amount) || 0)}
+                        </span>
+                        <Printer size={13} className="text-slate-400" />
+                      </div>
                     </button>
                   );
                 })
               )}
             </div>
-
-            <div className="px-3.5 py-1.5 border-t border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between text-[11px] shrink-0">
-              <span className="text-slate-500 font-mono tabular-nums">
-                {postingVouchers.length} posting entr{postingVouchers.length === 1 ? 'y' : 'ies'} in period
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate('/vouchers')}
-                className="text-teal-700 dark:text-teal-400 hover:underline font-semibold inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <span>View All Vouchers</span>
-                <ChevronRight size={11} />
-              </button>
-            </div>
           </div>
-        </div>
 
-        {/* CENTER COLUMN (4/12): Outstandings + Cash & Bank + GST Tax Matrix */}
-        <div className="xl:col-span-4 flex flex-col min-h-0 bg-white dark:bg-slate-900">
-          {/* Outstandings */}
-          <div className="flex-1 min-h-0 flex flex-col">
-            <div className="px-3.5 py-1.5 bg-slate-50/60 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#0c2038] dark:text-slate-200">
-                  OUTSTANDINGS
-                </span>
-                <div className="flex items-center gap-2 text-[11px]">
+          {/* Upcoming Payments & Receivables */}
+          <div className="bg-white dark:bg-[#0f1f33] border border-slate-200/90 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden flex-1">
+            <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <h2 className="text-sm font-bold text-[#0c2038] dark:text-white">Upcoming Payments</h2>
+                <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 rounded-md p-0.5">
                   <button
                     type="button"
-                    onClick={() => setOutstandingTab('rec')}
-                    className={`pb-0.5 cursor-pointer font-semibold transition-colors whitespace-nowrap ${
-                      outstandingTab === 'rec'
-                        ? 'text-[#0c2038] dark:text-white border-b-2 border-[#0c2038] dark:border-teal-400'
-                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    onClick={() => setUpcomingTab('pay')}
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
+                      upcomingTab === 'pay'
+                        ? 'bg-white dark:bg-[#0f1f33] text-[#0c2038] dark:text-white shadow-xs'
+                        : 'text-slate-500'
                     }`}
                   >
-                    Rec ({receivablesList.length})
+                    Payables
                   </button>
                   <button
                     type="button"
-                    onClick={() => setOutstandingTab('pay')}
-                    className={`pb-0.5 cursor-pointer font-semibold transition-colors whitespace-nowrap ${
-                      outstandingTab === 'pay'
-                        ? 'text-[#0c2038] dark:text-white border-b-2 border-[#0c2038] dark:border-teal-400'
-                        : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                    onClick={() => setUpcomingTab('rec')}
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer ${
+                      upcomingTab === 'rec'
+                        ? 'bg-white dark:bg-[#0f1f33] text-[#0c2038] dark:text-white shadow-xs'
+                        : 'text-slate-500'
                     }`}
                   >
-                    Pay ({payablesList.length})
+                    Receivables
                   </button>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => navigate('/reports?type=OUTSTANDING')}
-                className="text-[10.5px] text-teal-700 dark:text-teal-400 hover:underline font-semibold inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
+                onClick={() => setIsRemindersModalOpen(true)}
+                className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer shrink-0"
               >
-                <span>Ageing</span>
-                <ChevronRight size={11} />
+                Reminders
               </button>
             </div>
-
-            <div className="grid grid-cols-12 px-3.5 py-1 bg-slate-50 dark:bg-slate-800/30 border-b border-slate-200 dark:border-slate-700 text-[9.5px] font-bold uppercase tracking-wider text-slate-500 shrink-0">
-              <span className="col-span-2">DATE</span>
-              <span className="col-span-5">PARTY</span>
-              <span className="col-span-2 text-right">AGE</span>
-              <span className="col-span-3 text-right">PENDING</span>
-            </div>
-
-            <div className="flex-1 min-h-[120px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 custom-scrollbar">
-              {activeOutstandings.length === 0 ? (
-                <div className="h-full min-h-[120px] flex items-center justify-center text-[11.5px] text-slate-400">
-                  {outstandingTab === 'rec' ? 'No pending receivables.' : 'No pending payables.'}
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[250px] overflow-y-auto custom-scrollbar">
+              {upcomingRows.length === 0 ? (
+                <div className="px-5 py-8 text-center text-xs text-slate-400">
+                  {upcomingTab === 'pay' ? 'No pending supplier payments.' : 'No pending customer receivables.'}
                 </div>
               ) : (
-                activeOutstandings.map((row) => (
+                upcomingRows.map((row) => (
                   <button
                     key={row.id}
                     type="button"
                     onClick={() =>
                       navigate(`/reports?type=LEDGER&ledgerId=${encodeURIComponent(row.id)}`)
                     }
-                    className="w-full grid grid-cols-12 px-3.5 py-1.5 text-left text-[11.5px] hover:bg-slate-50 dark:hover:bg-slate-800/60 items-center cursor-pointer"
+                    className="w-full px-5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-teal-50/60 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
                   >
-                    <span className="col-span-2 font-mono text-[10.5px] text-slate-500 tabular-nums truncate">
-                      {formatShortDate(row.date)}
-                    </span>
-                    <span className="col-span-5 font-medium text-slate-800 dark:text-slate-100 truncate pr-2">
-                      {row.name}
-                    </span>
-                    <span className="col-span-2 text-right font-mono text-[10.5px] text-slate-500 tabular-nums">
-                      {row.date ? `${row.ageDays}d` : 'OB'}
-                    </span>
-                    <span className="col-span-3 text-right font-mono font-semibold text-[#0c2038] dark:text-white tabular-nums">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#0c2038] dark:text-slate-100 truncate">
+                        {row.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                        {row.date ? `${row.ageDays}d ageing` : 'Opening balance'}
+                      </p>
+                    </div>
+                    <span
+                      className={`text-xs font-mono font-bold tabular-nums shrink-0 ${
+                        row.ageDays > 30
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-[#0c2038] dark:text-white'
+                      }`}
+                    >
                       {formatAmount(row.pending)}
                     </span>
                   </button>
                 ))
               )}
             </div>
-
-            <div className="px-3.5 py-1.5 border-t border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between text-[11.5px] font-bold shrink-0">
-              <span className="text-[#0c2038] dark:text-slate-100">
-                Total {outstandingTab === 'rec' ? 'Receivable' : 'Payable'} ({activeOutstandings.length})
-              </span>
-              <span className="font-mono tabular-nums text-[#0c2038] dark:text-white">
-                {formatAmount(activeOutstandingTotal)}
-              </span>
-            </div>
-          </div>
-
-          {/* Cash & Bank Balances */}
-          <div className="border-t border-slate-200 dark:border-slate-700 shrink-0">
-            <div className="px-3.5 py-1.5 bg-slate-50/60 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#0c2038] dark:text-slate-200">
-                CASH &amp; BANK BALANCES
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate('/reports?type=BANK_BOOK')}
-                className="text-[10.5px] text-teal-700 dark:text-teal-400 hover:underline font-semibold inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <span>Cash/Bank Book</span>
-                <ChevronRight size={11} />
-              </button>
-            </div>
-
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[116px] overflow-y-auto custom-scrollbar">
-              {cashAndBankAccounts.length === 0 ? (
-                <div className="px-3.5 py-3 text-[11.5px] text-slate-400 text-center">
-                  No cash or bank ledgers configured.
-                </div>
-              ) : (
-                cashAndBankAccounts.map((acc) => (
-                  <button
-                    key={acc.id}
-                    type="button"
-                    onClick={() =>
-                      navigate(`/reports?type=LEDGER&ledgerId=${encodeURIComponent(acc.id)}`)
-                    }
-                    className="w-full px-3.5 py-1.5 flex items-center justify-between text-[11.5px] hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
-                  >
-                    <span className="font-medium text-slate-800 dark:text-slate-100 truncate pr-2">
-                      {acc.name}
-                    </span>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="text-[10.5px] text-slate-400 hidden sm:inline">{acc.group}</span>
-                      <span className="font-mono font-semibold text-[#0c2038] dark:text-white tabular-nums min-w-[78px] text-right">
-                        {formatAmount(acc.balance)}
-                      </span>
-                    </div>
-                  </button>
-                ))
-              )}
-            </div>
-
-            <div className="px-3.5 py-1.5 border-t border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between text-[11.5px] font-bold">
-              <span className="text-[#0c2038] dark:text-slate-100">
-                Total Liquidity ({cashAndBankAccounts.length} a/c)
-              </span>
-              <span className="font-mono tabular-nums text-[#0c2038] dark:text-white">
-                {formatAmount(cashBankTotal)}
-              </span>
-            </div>
-          </div>
-
-          {/* GST Tax Matrix (GSTR-3B) */}
-          <div className="border-t border-slate-200 dark:border-slate-700 shrink-0">
-            <div className="px-3.5 py-1.5 bg-slate-50/60 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#0c2038] dark:text-slate-200">
-                GST TAX MATRIX (GSTR-3B)
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate('/reports?type=GST')}
-                className="text-[10.5px] text-teal-700 dark:text-teal-400 hover:underline font-semibold inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <span>Open GST</span>
-                <ChevronRight size={11} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-12 px-3.5 py-1 bg-slate-50 dark:bg-slate-800/30 border-b border-slate-200 dark:border-slate-700 text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-              <span className="col-span-3">HEAD</span>
-              <span className="col-span-3 text-right">OUTPUT</span>
-              <span className="col-span-3 text-right">INPUT ITC</span>
-              <span className="col-span-3 text-right">NET</span>
-            </div>
-
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-[11.5px]">
-              {gstMatrix.rows.map((row) => (
-                <div key={row.head} className="grid grid-cols-12 px-3.5 py-1.5 items-center">
-                  <span className="col-span-3 font-semibold text-[#0c2038] dark:text-slate-200">{row.head}</span>
-                  <span className="col-span-3 text-right font-mono text-slate-700 dark:text-slate-300 tabular-nums">
-                    {formatAmount(row.output)}
-                  </span>
-                  <span className="col-span-3 text-right font-mono text-teal-700 dark:text-teal-400 tabular-nums">
-                    {formatAmount(row.input)}
-                  </span>
-                  <span className="col-span-3 text-right font-mono font-semibold text-[#0c2038] dark:text-white tabular-nums">
-                    {formatAmount(row.net)}
-                  </span>
-                </div>
-              ))}
-            </div>
-
-            <div className="px-3.5 py-1.5 border-t border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between text-[11.5px] font-bold">
-              <span className="text-[#0c2038] dark:text-slate-100">
-                Net GST Payable{' '}
-                <span className="font-mono font-normal text-slate-500 text-[10.5px]">
-                  ({gstMatrix.b2bCount} B2B · {gstMatrix.b2cCount} B2C)
-                </span>
-              </span>
-              <span
-                className={`font-mono tabular-nums ${
-                  gstMatrix.netPayable >= 0 ? 'text-teal-700 dark:text-teal-400' : 'text-[#0c2038] dark:text-white'
-                }`}
-              >
-                {formatAmount(gstMatrix.netPayable)}
-              </span>
-            </div>
           </div>
         </div>
-
-        {/* RIGHT COLUMN (3/12): Ratios + Stock Valuation + Statements + Quick Links */}
-        <div className="xl:col-span-3 flex flex-col min-h-0 bg-white dark:bg-slate-900">
-          {/* Financial Ratios */}
-          <div className="shrink-0">
-            <div className="px-3.5 py-1.5 bg-slate-50/60 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#0c2038] dark:text-slate-200">
-                FINANCIAL RATIOS
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate('/reports?type=RATIO_ANALYSIS')}
-                className="text-[10.5px] text-teal-700 dark:text-teal-400 hover:underline font-semibold inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <span>Ratio Sheet</span>
-                <ChevronRight size={11} />
-              </button>
-            </div>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-[11.5px]">
-              {[
-                { label: 'Net GST Payable', value: formatAmount(gstMatrix.netPayable), highlight: false },
-                { label: 'Closing Stock Value', value: formatAmount(summary.closingStockValue), highlight: false },
-                { label: 'Working Capital', value: formatAmount(ratios.workingCapital), highlight: false },
-                { label: 'Gross Profit Margin', value: `${ratios.grossMargin.toFixed(1)}%`, highlight: false },
-                { label: 'Net Profit Margin', value: `${ratios.netMargin.toFixed(1)}%`, highlight: true },
-                { label: 'Current Ratio', value: `${ratios.currentRatio.toFixed(2)} : 1`, highlight: false },
-                { label: 'Quick Ratio', value: `${ratios.quickRatio.toFixed(2)} : 1`, highlight: false },
-                { label: 'Debt / Equity', value: `${ratios.debtEquity.toFixed(2)} : 1`, highlight: false },
-              ].map((r) => (
-                <div key={r.label} className="px-3.5 py-1.5 flex items-center justify-between gap-2">
-                  <span className="text-slate-600 dark:text-slate-300 truncate">{r.label}</span>
-                  <span
-                    className={`font-mono font-bold tabular-nums shrink-0 ${
-                      r.highlight
-                        ? 'text-teal-700 dark:text-teal-400'
-                        : 'text-[#0c2038] dark:text-white'
-                    }`}
-                  >
-                    {r.value}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Stock Valuation */}
-          <div className="border-t border-slate-200 dark:border-slate-700 shrink-0">
-            <div className="px-3.5 py-1.5 bg-slate-50/60 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#0c2038] dark:text-slate-200">
-                STOCK VALUATION
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate('/reports?type=STOCK')}
-                className="text-[10.5px] text-teal-700 dark:text-teal-400 hover:underline font-semibold inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <span>Summary</span>
-                <ChevronRight size={11} />
-              </button>
-            </div>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[88px] overflow-y-auto custom-scrollbar text-[11.5px]">
-              {stockValuationItems.length === 0 ? (
-                <div className="px-3.5 py-3 text-slate-400 text-center">No valued stock items.</div>
-              ) : (
-                stockValuationItems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => navigate('/inventory')}
-                    className="w-full px-3.5 py-1.5 flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer text-left"
-                  >
-                    <span className="text-slate-700 dark:text-slate-200 truncate">{item.name}</span>
-                    <span className="font-mono font-bold text-[#0c2038] dark:text-white tabular-nums shrink-0">
-                      {formatAmount(item.value)}
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-
-          {/* Statements & Statutory */}
-          <div className="flex-1 min-h-0 flex flex-col border-t border-slate-200 dark:border-slate-700">
-            <div className="px-3.5 py-1.5 bg-slate-50/60 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between shrink-0">
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#0c2038] dark:text-slate-200">
-                STATEMENTS &amp; STATUTORY
-              </span>
-              <button
-                type="button"
-                onClick={() => navigate('/reports')}
-                className="text-[10.5px] text-teal-700 dark:text-teal-400 hover:underline font-semibold inline-flex items-center gap-0.5 cursor-pointer"
-              >
-                <span>All Reports</span>
-                <ChevronRight size={11} />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-[11.5px] custom-scrollbar">
-              {[
-                { label: 'Trial Balance', path: '/reports?type=TRIAL_BALANCE' },
-                { label: 'Profit & Loss Statement', path: '/reports?type=PL' },
-                { label: 'Balance Sheet', path: '/reports?type=BS' },
-                { label: 'Transaction Day Book', path: '/reports?type=DAYBOOK' },
-                { label: 'GSTR-3B / GSTR-1 Summary', path: '/reports?type=GST' },
-                { label: 'Outstanding Ageing', path: '/reports?type=OUTSTANDING' },
-                { label: 'Stock Summary', path: '/reports?type=STOCK' },
-              ].map((st) => (
-                <button
-                  key={st.label}
-                  type="button"
-                  onClick={() => navigate(st.path)}
-                  className="w-full px-3.5 py-1.5 flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer text-left"
-                >
-                  <span className="text-slate-700 dark:text-slate-200 truncate">{st.label}</span>
-                  <span className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 inline-flex items-center gap-0.5 shrink-0">
-                    Open <ChevronRight size={11} />
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            {/* Bottom 2x2 Quick Links Grid */}
-            <div className="grid grid-cols-2 border-t border-slate-200 dark:border-slate-700 divide-x divide-slate-200 dark:divide-slate-700 shrink-0 text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => navigate('/reports?type=GST')}
-                className="px-3 py-1.5 text-left text-[#0c2038] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 border-b border-slate-200 dark:border-slate-700 cursor-pointer truncate"
-              >
-                GST &amp; E-Invoice
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/payroll')}
-                className="px-3 py-1.5 text-left text-[#0c2038] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 border-b border-slate-200 dark:border-slate-700 cursor-pointer truncate"
-              >
-                Payroll / TDS / PF
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/reports?type=STOCK_MOVEMENT')}
-                className="px-3 py-1.5 text-left text-[#0c2038] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer truncate"
-              >
-                Stock Ageing / SO-PO
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/budgets')}
-                className="px-3 py-1.5 text-left text-[#0c2038] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer truncate"
-              >
-                Scenario / Group Co.
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 6. Bottom Session & Hotkey Status Bar */}
-      <div className="border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
-        <div className="truncate">
-          F11: Features (GST/Stock/Payroll) · F12: Configure (Settings) · Alt+K: Calculator · Ctrl+K: Search · Esc: Back
-        </div>
-        <div className="tabular-nums shrink-0 text-slate-600 dark:text-slate-300 font-medium">
-          {companyName} · FY {periodLabel} ·{' '}
-          {isDemoMode() ? 'Demo Mode · 1/2/31 Dates' : isOfflineMode ? 'Offline SQLite' : 'Cloud Live'} ·{' '}
-          {vouchers.length} Vouchers
-        </div>
-      </div>
+      </section>
 
       {/* Payment Reminders Modal */}
       {isRemindersModalOpen && (
@@ -1526,7 +1038,7 @@ export default function Dashboard() {
           company={activeCompany}
           ledgers={ledgers}
           vouchers={vouchers}
-          initialMode="RECEIVABLES"
+          initialMode={upcomingTab === 'pay' ? 'PAYABLES' : 'RECEIVABLES'}
         />
       )}
 
@@ -1534,22 +1046,22 @@ export default function Dashboard() {
       {previewVoucher && (
         <div
           data-global-modal="true"
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-2xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-md shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="bg-[#0c2038] text-white px-4 py-2 flex items-center justify-between shrink-0">
+          <div className="bg-white dark:bg-[#0f1f33] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="bg-[#0c2038] text-white px-5 py-3 flex items-center justify-between shrink-0">
               <span className="text-xs font-bold uppercase tracking-wider">
                 {previewVoucher.type} · {previewVoucher.voucherNumber || 'Voucher'}
               </span>
               <button
                 type="button"
                 onClick={() => setPreviewVoucher(null)}
-                className="p-1 rounded hover:bg-white/15 cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
               >
-                <X size={14} />
+                <X size={15} />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-4 bg-slate-50">
+            <div className="flex-1 overflow-y-auto p-4 bg-slate-50 dark:bg-slate-950">
               <VoucherPrint
                 voucher={previewVoucher}
                 company={activeCompany}

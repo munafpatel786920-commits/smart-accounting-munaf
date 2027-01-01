@@ -1000,7 +1000,7 @@ export default function Gateway() {
           <button
             type="button"
             onClick={() => navigate('/settings?tab=features')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[#0c2038] dark:text-slate-100 text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-[11.5px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
             title="Company Features (F11)"
           >
             <SlidersHorizontal size={12} className="text-slate-500 dark:text-slate-400" />
@@ -1010,7 +1010,7 @@ export default function Gateway() {
           <button
             type="button"
             onClick={() => navigate('/settings?tab=configure')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-[#0c2038] dark:text-slate-100 text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100 text-[11.5px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
             title="Configure Settings (F12)"
           >
             <Settings size={12} className="text-slate-500 dark:text-slate-400" />
@@ -1020,36 +1020,35 @@ export default function Gateway() {
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('open-ai-insights'))}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-amber-300/60 dark:border-amber-500/50 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-900 dark:text-amber-300 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-teal-200 dark:border-teal-500/40 bg-teal-50 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-900/50 text-teal-800 dark:text-teal-300 text-[11.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             title="AI Financial Insights"
           >
-            <Sparkles size={12} className="text-amber-600 dark:text-amber-400" />
+            <Sparkles size={12} className="text-teal-700 dark:text-teal-400" />
             <span>AI Insight</span>
           </button>
 
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('open-ai-assistant'))}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[3px] border border-sky-300/60 dark:border-sky-500/50 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-900 dark:text-sky-300 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-sky-200 dark:border-sky-500/40 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 text-sky-800 dark:text-sky-300 text-[11.5px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             title="AI Accounting Assistant (Alt+A)"
           >
-            <Bot size={12} className="text-sky-600 dark:text-sky-400" />
+            <Bot size={12} className="text-sky-700 dark:text-sky-400" />
             <span>AI Assistant</span>
           </button>
         </div>
       </div>
 
-      {/* 2. Dark Navy Gateway Strip */}
-      <div className="bg-[#0c2038] text-white px-3.5 py-1.5 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[11px] font-mono font-bold text-slate-300 tracking-wider uppercase shrink-0">
-            ERP
+      {/* 2. Crisp Cloud Gateway Header Strip */}
+      <div className="bg-white dark:bg-[#0f1f33] text-slate-900 dark:text-white border-b border-slate-200 dark:border-slate-800 px-4 py-2 flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="text-[10.5px] font-bold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/15 border border-teal-200/80 dark:border-teal-500/30 px-2 py-0.5 rounded-md tracking-wider uppercase shrink-0">
+            Smart Desk
           </span>
-          <span className="text-white/25 shrink-0">|</span>
-          <h1 className="text-[12px] font-bold tracking-wider uppercase truncate">
+          <h1 className="text-[13px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
             {menuMode === 'main'
-              ? `GATEWAY OF ${companyName.toUpperCase()}`
-              : `${subMenuConfig.title.toUpperCase()} — ${companyName.toUpperCase()}`}
+              ? `Workspace — ${companyName}`
+              : `${subMenuConfig.title} — ${companyName}`}
           </h1>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -1057,14 +1056,14 @@ export default function Gateway() {
             <button
               type="button"
               onClick={() => setMenuMode('main')}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] bg-white/10 hover:bg-white/20 text-white border border-white/20 text-[10.5px] font-mono font-bold cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
             >
               <ArrowLeft size={11} />
-              <span>Esc: Main Gateway</span>
+              <span>Esc: Main Menu</span>
             </button>
           )}
-          <span className="hidden sm:inline text-[11px] font-mono text-slate-300">
-            Press underlined key or <span className="text-white font-bold">/</span> to search
+          <span className="hidden sm:inline text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Press underlined key or <kbd className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-mono text-[10px]">/</kbd> to search
           </span>
         </div>
       </div>

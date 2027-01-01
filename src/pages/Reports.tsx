@@ -3953,27 +3953,27 @@ export default function Reports() {
         </div>
       )}
 
-      <div className="bg-[#0c2038] text-white px-3.5 py-2.5 rounded-[3px] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 no-print border border-slate-800">
-        <div className="flex items-center gap-2.5">
+      <div className="bg-white dark:bg-[#0f1f33] text-slate-900 dark:text-white px-4 py-3 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 no-print border border-slate-200 dark:border-slate-800 shadow-xs">
+        <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => navigate('/')}
-            className="flex items-center gap-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 border border-white/20 rounded-[3px] text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
-            title="Back to Gateway (Esc)"
+            onClick={() => navigate('/dashboard')}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer shrink-0"
+            title="Back to Dashboard (Esc)"
           >
             <ArrowLeft size={13} />
             <span>Esc</span>
           </button>
-          <div className="flex items-center gap-2">
-            <h1 className="px-2 py-0.5 bg-[#0f766e] text-white rounded-[3px] text-xs font-bold uppercase tracking-wide">{t('reports')}</h1>
-            <p className="text-[11px] text-slate-300 hidden md:block">Statutory Statements, Registers &amp; Financial Insights</p>
+          <div>
+            <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">{t('reports')}</h1>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 hidden md:block">Statutory Statements, Registers &amp; Financial Insights</p>
           </div>
         </div>
         <div className="flex items-center flex-wrap gap-1.5">
           <button
             onClick={handleAiInsights}
             disabled={isAiLoading}
-            className="flex items-center space-x-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-[2px] text-[11px] font-bold uppercase tracking-wider transition-colors disabled:opacity-70 disabled:cursor-wait whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/40 dark:hover:bg-teal-900/50 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-500/40 rounded-lg text-[11.5px] font-semibold transition-colors disabled:opacity-70 disabled:cursor-wait whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isAiLoading ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
             <span>{t('AI Insights')}</span>
@@ -3982,7 +3982,7 @@ export default function Reports() {
             type="button"
             data-tour="ai-assistant"
             onClick={() => window.dispatchEvent(new CustomEvent('open-ai-assistant'))}
-            className="flex items-center space-x-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-[2px] text-[11px] font-bold uppercase tracking-wider transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/40 dark:hover:bg-sky-900/50 text-sky-800 dark:text-sky-300 border border-sky-200 dark:border-sky-500/40 rounded-lg text-[11.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             title="Open AI Assistant (Alt+A)"
           >
             <Bot size={13} />
@@ -3990,21 +3990,21 @@ export default function Reports() {
           </button>
           <button
             onClick={handlePrint}
-            className="flex items-center space-x-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-[2px] text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg text-[11.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Printer size={13} />
             <span>{t('print')}</span>
           </button>
           <button
             onClick={exportToPDF}
-            className="flex items-center space-x-1.5 px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-[2px] text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg text-[11.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download size={13} />
             <span>{t('export_pdf')}</span>
           </button>
           <button
             onClick={exportToExcel}
-            className="flex items-center space-x-1.5 px-3 py-1 bg-[#f8fafc] hover:bg-[#fef9c3] text-[#0c2038] border border-slate-300 rounded-[2px] text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-[11.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
             <FileText size={13} />
             <span>{t('export_excel')}</span>
@@ -4012,107 +4012,107 @@ export default function Reports() {
         </div>
       </div>
 
-      <div className="flex border border-slate-300 no-print overflow-x-auto bg-[#e9edf2] p-1 rounded-[3px] gap-1">
+      <div className="flex border border-slate-200 dark:border-slate-800 no-print overflow-x-auto bg-white dark:bg-[#0f1f33] p-1.5 rounded-xl gap-1 shadow-xs custom-scrollbar">
         <button
           onClick={() => { setReportType('DAYBOOK'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'DAYBOOK' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'DAYBOOK' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {t('daybook')}
         </button>
         <button
           onClick={() => { setReportType('CASH_BOOK'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'CASH_BOOK' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'CASH_BOOK' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Cash Book
         </button>
         <button
           onClick={() => { setReportType('BANK_BOOK'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'BANK_BOOK' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'BANK_BOOK' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Bank Book
         </button>
         <button
           onClick={() => { setReportType('LEDGER'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'LEDGER' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'LEDGER' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {t('account_book')}
         </button>
         <button
           onClick={() => { setReportType('TRIAL_BALANCE'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'TRIAL_BALANCE' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'TRIAL_BALANCE' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {t('trial_balance')}
         </button>
         <button
           onClick={() => { setReportType('PL'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'PL' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'PL' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {t('profit_and_loss')}
         </button>
         <button
           onClick={() => { setReportType('BS'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'BS' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'BS' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {t('balance_sheet')}
         </button>
         <button
           onClick={() => { setReportType('OUTSTANDING'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'OUTSTANDING' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'OUTSTANDING' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Outstanding
         </button>
         <button
           onClick={() => { setReportType('SALES_REGISTER'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'SALES_REGISTER' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'SALES_REGISTER' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Sales Register
         </button>
         <button
           onClick={() => { setReportType('PURCHASE_REGISTER'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'PURCHASE_REGISTER' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'PURCHASE_REGISTER' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Purchase Register
         </button>
         <button
           onClick={() => { setReportType('GST'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'GST' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'GST' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {t('gst_report')}
         </button>
         <button
           onClick={() => { setReportType('STOCK'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'STOCK' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'STOCK' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {t('stock_summary')}
         </button>
         <button
           onClick={() => { setReportType('STOCK_MOVEMENT'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'STOCK_MOVEMENT' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'STOCK_MOVEMENT' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Stock Movement
@@ -4120,8 +4120,8 @@ export default function Reports() {
         {activeCompany?.enableGodowns !== false && (
           <button
             onClick={() => { setReportType('GODOWN_SUMMARY'); setSelectedIndex(0); }}
-            className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-              reportType === 'GODOWN_SUMMARY' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+            className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+              reportType === 'GODOWN_SUMMARY' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Godown Summary
@@ -4129,32 +4129,32 @@ export default function Reports() {
         )}
         <button
           onClick={() => { setReportType('CASH_FLOW'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'CASH_FLOW' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'CASH_FLOW' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Cash Flow
         </button>
         <button
           onClick={() => { setReportType('FUND_FLOW'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'FUND_FLOW' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'FUND_FLOW' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Fund Flow
         </button>
         <button
           onClick={() => { setReportType('BRS'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'BRS' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'BRS' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           {t('BRS') || 'Bank reconciliation'}
         </button>
         <button
           onClick={() => { setReportType('POS_REGISTER'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'POS_REGISTER' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'POS_REGISTER' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           POS Register
@@ -4162,8 +4162,8 @@ export default function Reports() {
         {activeCompany?.enableCostCenters !== false && (
           <button
             onClick={() => { setReportType('COST_CENTER'); setSelectedIndex(0); }}
-            className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-              reportType === 'COST_CENTER' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+            className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+              reportType === 'COST_CENTER' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Cost Centre
@@ -4173,16 +4173,16 @@ export default function Reports() {
           <>
             <button
               onClick={() => { setReportType('BUDGET_VARIANCE'); setSelectedIndex(0); }}
-              className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-                reportType === 'BUDGET_VARIANCE' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+              className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+                reportType === 'BUDGET_VARIANCE' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Budget Variance
             </button>
             <button
               onClick={() => { setReportType('SCENARIO_REPORT'); setSelectedIndex(0); }}
-              className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-                reportType === 'SCENARIO_REPORT' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+              className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+                reportType === 'SCENARIO_REPORT' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               Scenario Projection
@@ -4191,23 +4191,23 @@ export default function Reports() {
         )}
         <button
           onClick={() => { setReportType('RATIO_ANALYSIS'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'RATIO_ANALYSIS' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'RATIO_ANALYSIS' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Ratio Analysis
         </button>
         <button
           onClick={() => { setReportType('AUDIT_TRAIL'); setSelectedIndex(0); }}
-          className={`px-3 py-1 text-[11px] font-bold uppercase transition-colors rounded-[3px] whitespace-nowrap shrink-0 cursor-pointer ${
-            reportType === 'AUDIT_TRAIL' ? 'bg-[#0c2038] text-white' : 'text-slate-700 hover:bg-white hover:text-[#0c2038]'
+          className={`px-3 py-1.5 text-[11.5px] font-semibold transition-colors rounded-lg whitespace-nowrap shrink-0 cursor-pointer ${
+            reportType === 'AUDIT_TRAIL' ? 'bg-teal-700 text-white shadow-xs' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
           Audit Trail
         </button>
       </div>
 
-      <div className="bg-white border border-slate-300 rounded-[3px] overflow-hidden print:overflow-visible print:border-0 print:rounded-none print:p-0 p-3 font-sans text-slate-800">
+      <div className="bg-white dark:bg-[#0f1f33] border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden print:overflow-visible print:border-0 print:rounded-none print:p-0 p-4 font-sans text-slate-800 dark:text-slate-100">
         {/* Formal Accounting Statement Letterhead (Print-Only) */}
         {(() => {
           const meta = getActiveReportPrintMeta();

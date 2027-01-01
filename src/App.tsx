@@ -25,6 +25,7 @@ import VoucherTypes from './pages/VoucherTypes';
 import Login from './pages/Login';
 import LoginSplash from './components/LoginSplash';
 import SuperAdminPanel from './components/SuperAdminPanel';
+import SmartAccountingLogo from './components/SmartAccountingLogo';
 import { CompanyProvider, useCompany } from './contexts/CompanyContext';
 import { WorkingDateProvider } from './contexts/WorkingDateContext';
 import { dataService, authService, isElectronEnvironment } from './services/dataService';
@@ -445,22 +446,12 @@ function AppContent() {
 
   if (loading) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-[#e8eef5] font-sans">
-        <div className="bg-white border border-slate-200 rounded-xl shadow-md overflow-hidden w-72">
-          <div className="bg-gradient-to-r from-[#0f2942] to-[#163d66] px-4 py-2.5 flex items-center justify-center gap-2">
-            <img
-              src="/assets/aistudio/global_software_square.png"
-              alt="Global Software Logo"
-              data-keep-light="true"
-              className="w-6 h-6 rounded-md object-contain bg-white p-0.5 border border-white/30"
-            />
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-              Smart Accounting
-            </span>
-          </div>
-          <div className="p-6 flex flex-col items-center space-y-3">
-            <div className="animate-spin rounded-full h-9 w-9 border-2 border-slate-200 border-t-[#0f2942]"></div>
-            <span className="text-xs uppercase font-bold text-[#0f2942] tracking-wider">Loading Workspace...</span>
+      <div className="h-screen w-screen flex items-center justify-center bg-[#f4f6f9] dark:bg-[#07111e] font-sans">
+        <div className="bg-white dark:bg-[#0f1f33] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-lg overflow-hidden w-80 p-8 flex flex-col items-center space-y-5">
+          <SmartAccountingLogo variant="light" size="md" showEdition={true} />
+          <div className="flex items-center gap-2.5 text-slate-500 dark:text-slate-400">
+            <div className="animate-spin rounded-full h-4 w-4 border-2 border-slate-200 border-t-teal-600" />
+            <span className="text-xs font-semibold tracking-wide">Loading workspace…</span>
           </div>
         </div>
       </div>
@@ -504,7 +495,7 @@ function AppContent() {
             )
           }
         >
-          <Route index element={<Gateway />} />
+          <Route index element={<Dashboard />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="gateway" element={<Gateway />} />
           <Route path="masters" element={<MasterSelection />} />

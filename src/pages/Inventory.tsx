@@ -847,30 +847,30 @@ export default function Inventory() {
         </div>
       )}
       <div className="flex-1 flex flex-col overflow-hidden">
-        <div className="bg-[#0c2038] border-b border-slate-700 px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 shrink-0 text-white">
+        <div className="bg-white dark:bg-[#0f1f33] border-b border-slate-200 dark:border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0 text-slate-900 dark:text-white">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex items-center px-2 py-0.5 rounded-[3px] bg-[#0f766e] text-white text-[10.5px] font-bold uppercase tracking-tight shrink-0">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-500/15 border border-teal-200/80 dark:border-teal-500/30 text-teal-800 dark:text-teal-300 text-[10.5px] font-bold uppercase tracking-tight shrink-0">
               Inventory
             </span>
-            <h2 className="text-[13px] font-bold tracking-tight text-white truncate">{t('list_of_stock_items')}</h2>
-            <span className="hidden sm:inline text-[11px] text-slate-300 font-mono tabular-nums">({filteredProducts.length})</span>
+            <h2 className="text-[13.5px] font-bold tracking-tight text-slate-900 dark:text-white truncate">{t('list_of_stock_items')}</h2>
+            <span className="hidden sm:inline text-xs text-slate-500 dark:text-slate-400 tabular-nums">({filteredProducts.length})</span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sky-200" size={14} />
+              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
               <input
                 type="text"
                 data-global-search="true"
                 placeholder="Search name, SKU, barcode, HSN (Ctrl+F)..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-8 pr-3 py-1.5 bg-white/10 text-white placeholder-sky-200/70 border border-white/20 rounded-lg text-xs font-medium outline-none w-56 focus:border-amber-300 focus:bg-white/15"
+                className="pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-medium outline-none w-56 focus:border-teal-600 focus:bg-white dark:focus:bg-slate-900"
               />
             </div>
 
             <button 
               onClick={() => navigate(-1)}
-              className="bg-white/15 hover:bg-white/25 text-white px-2.5 py-1.5 border border-white/20 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
+              className="bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer"
               title="Back (Esc)"
             >
               <ArrowLeft size={13} />
@@ -879,7 +879,7 @@ export default function Inventory() {
             
             <button 
               onClick={downloadTemplate}
-              className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
+              className="bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer"
               title={t('download_excel_template')}
             >
               <FileText size={13} />
@@ -897,10 +897,10 @@ export default function Inventory() {
               <button 
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing}
-                className="bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 border border-white/20 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                className="bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 px-3 py-1.5 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
               >
                 {importing ? (
-                  <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-white"></div>
+                  <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-teal-700"></div>
                 ) : (
                   <Upload size={13} />
                 )}
