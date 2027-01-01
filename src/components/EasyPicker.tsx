@@ -24,6 +24,7 @@ interface EasyPickerProps {
   secondaryActionLabel?: string;
   onAfterSelect?: () => void;
   onEmptyEnter?: () => void;
+  onEditSelected?: (targetValue: string) => void;
   allowTypeToOpen?: boolean;
   disabled?: boolean;
   className?: string;
@@ -42,6 +43,7 @@ export default function EasyPicker({
   secondaryActionLabel,
   onAfterSelect,
   onEmptyEnter,
+  onEditSelected,
   allowTypeToOpen = true,
   disabled = false,
   className = ''
@@ -176,6 +178,16 @@ export default function EasyPicker({
       return;
     }
 
+    // Ctrl+Enter opens Edit Master modal (Tally style)
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'Enter') {
+      if (onEditSelected) {
+        e.preventDefault();
+        e.stopPropagation();
+        onEditSelected(value);
+      }
+      return;
+    }
+
     // Enter: empty item jumps to narration if configured; empty otherwise opens list; filled advances
     if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
@@ -235,6 +247,19 @@ export default function EasyPicker({
       setIsOpen(false);
       setSearch('');
       window.dispatchEvent(new CustomEvent('tally-ctrl-a', { cancelable: true }));
+      return;
+    }
+
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'Enter') {
+      if (onEditSelected) {
+        e.preventDefault();
+        e.stopPropagation();
+        const chosen = filteredOptions[highlightedIndex];
+        const targetVal = chosen?.value || value;
+        setIsOpen(false);
+        setSearch('');
+        onEditSelected(targetVal);
+      }
       return;
     }
 

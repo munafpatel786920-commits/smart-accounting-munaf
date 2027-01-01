@@ -406,6 +406,7 @@ export default function Vouchers() {
   const handleQuickProductSubmitRef = useRef<((e: React.FormEvent) => Promise<void>) | null>(null);
   const handleStepVoucherRef = useRef<((direction: 'prev' | 'next' | 'new') => void) | null>(null);
   const openAltCCreatorRef = useRef<(() => void) | null>(null);
+  const openCtrlEnterEditorRef = useRef<((overrideField?: string, overrideId?: string) => void) | null>(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [voucherToDelete, setVoucherToDelete] = useState<Voucher | null>(null);
   const [isChangeModeModalOpen, setIsChangeModeModalOpen] = useState(false);
@@ -830,7 +831,27 @@ export default function Vouchers() {
   const advanceFromField = useCallback((fieldName: string, direction: 'next' | 'prev' = 'next') => {
     const seq = getTallyFieldSequence();
     const currIdx = seq.indexOf(fieldName);
-    if (currIdx === -1) return;
+    if (currIdx === -1) {
+      const currentEl = document.querySelector(`[data-tally-field="${fieldName}"]`) as HTMLElement | null;
+      const form = currentEl?.closest('form');
+      if (form && currentEl) {
+        const navEls = Array.from(
+          form.querySelectorAll(
+            'input:not([type="hidden"]):not([data-scan-input]), select, textarea, button[data-tally-field], button[type="submit"]'
+          )
+        ).filter((el) => !(el as HTMLButtonElement).disabled && (el as HTMLElement).offsetParent !== null) as HTMLElement[];
+        const domIdx = navEls.indexOf(currentEl);
+        if (domIdx !== -1 && navEls.length > 0) {
+          const targetIdx = direction === 'next' ? (domIdx + 1) % navEls.length : (domIdx - 1 + navEls.length) % navEls.length;
+          const nextEl = navEls[targetIdx];
+          nextEl?.focus();
+          if (nextEl && (nextEl.tagName === 'INPUT' || nextEl.tagName === 'TEXTAREA')) {
+            try { (nextEl as HTMLInputElement).select?.(); } catch {}
+          }
+        }
+      }
+      return;
+    }
 
     if (direction === 'next') {
       // Enter on the amount of the last filled item row creates a fresh row & focuses its item picker
@@ -1773,6 +1794,162 @@ export default function Vouchers() {
 
   openAltCCreatorRef.current = openAltCCreator;
 
+  const openCtrlEnterEditor = useCallback((overrideField?: string, overrideId?: string) => {
+    if (document.querySelector('[data-global-modal="true"]')) return;
+    if (viewMode !== 'entry') return;
+    if (
+      isQuickLedgerModalOpen ||
+      isQuickProductModalOpen ||
+      isDeleteModalOpen ||
+      showPrintPreview ||
+      isOtherVouchersOpen ||
+      isCameraScannerOpen ||
+      isBillScannerOpen ||
+      isBankScannerOpen ||
+      auditModalVoucher ||
+      isMoreDetailsOpen
+    ) {
+      return;
+    }
+
+    const activeEl = document.activeElement as HTMLElement | null;
+    const fieldAttr =
+      overrideField ||
+      activeEl?.getAttribute('data-tally-field') ||
+      activeEl?.closest('[data-tally-field]')?.getAttribute('data-tally-field') ||
+      '';
+
+    // 1. Party A/c Name or Cash/Bank Account
+    if (fieldAttr === 'ledgerId') {
+      const targetId = overrideId !== undefined ? overrideId : (formData.ledgerId || '');
+      const ledgerToEdit = ledgers.find((l) => l.id === targetId);
+      if (!ledgerToEdit) {
+        toast.info('Select a ledger first, or press Alt+C to create a new one');
+        return;
+      }
+      setQuickLedgerTarget('ledgerId');
+      setQuickLedgerTargetIndex(null);
+      postQuickModalFocusRef.current = 'ledgerId';
+      setQuickLedgerData({ ...ledgerToEdit });
+      setIsQuickLedgerModalOpen(true);
+      return;
+    }
+
+    // 2. Sales / Purchase Account Ledger
+    if (fieldAttr === 'salesPurchaseLedgerId') {
+      const targetId = overrideId !== undefined ? overrideId : (formData.salesPurchaseLedgerId || '');
+      const ledgerToEdit = ledgers.find((l) => l.id === targetId);
+      if (!ledgerToEdit) {
+        toast.info('Select a sales/purchase ledger first, or press Alt+C to create one');
+        return;
+      }
+      setQuickLedgerTarget('salesPurchaseLedgerId');
+      setQuickLedgerTargetIndex(null);
+      postQuickModalFocusRef.current = 'salesPurchaseLedgerId';
+      setQuickLedgerData({ ...ledgerToEdit });
+      setIsQuickLedgerModalOpen(true);
+      return;
+    }
+
+    // 3. Per-item Sales / Purchase Ledger column (if visible)
+    if (fieldAttr.startsWith('item-spLedger-')) {
+      const parsedIdx = parseInt(fieldAttr.split('-')[2], 10);
+      const targetIdx = Number.isFinite(parsedIdx) ? parsedIdx : 0;
+      const targetId = overrideId !== undefined ? overrideId : (formData.items?.[targetIdx]?.ledgerId || '');
+      const ledgerToEdit = ledgers.find((l) => l.id === targetId);
+      if (!ledgerToEdit) {
+        toast.info('No rate-wise ledger assigned on this row yet');
+        return;
+      }
+      setQuickLedgerTarget(null);
+      setQuickLedgerTargetIndex(targetIdx);
+      postQuickModalFocusRef.current = fieldAttr;
+      setQuickLedgerData({ ...ledgerToEdit });
+      setIsQuickLedgerModalOpen(true);
+      return;
+    }
+
+    // 4. Invoice Item row -> Edit Stock Item
+    if (fieldAttr.startsWith('item-') && formData.mode === 'Invoice') {
+      const parsedIdx = parseInt(fieldAttr.split('-')[2], 10);
+      const targetIdx = Number.isFinite(parsedIdx) ? parsedIdx : 0;
+      const targetId = overrideId !== undefined ? overrideId : (formData.items?.[targetIdx]?.productId || '');
+      const productToEdit = products.find((p) => p.id === targetId);
+      if (!productToEdit) {
+        toast.info('Select a stock item first, or press Alt+C to create a new one');
+        return;
+      }
+      setQuickProductTargetIndex(targetIdx);
+      postQuickModalFocusRef.current = fieldAttr || `item-name-${targetIdx}`;
+      setIsCreatingStockGroupInline(false);
+      setIsCreatingUnitInline(false);
+      setQuickProductData({
+        ...productToEdit,
+        stockGroup: productToEdit.stockGroup || 'Primary',
+        unit: productToEdit.unit || 'Pcs',
+        openingStock: productToEdit.openingStock ?? productToEdit.stockQuantity ?? 0,
+        stockQuantity: productToEdit.stockQuantity ?? productToEdit.openingStock ?? 0,
+        gstRate: productToEdit.gstRate ?? 18,
+        decimalPlaces: productToEdit.decimalPlaces || 0,
+      });
+      setIsQuickProductModalOpen(true);
+      return;
+    }
+
+    // 5. Normal / Double-Entry Particulars row -> Edit Ledger
+    if (fieldAttr.startsWith('item-') && formData.mode !== 'Invoice') {
+      const parsedIdx = parseInt(fieldAttr.split('-')[2], 10);
+      const targetIdx = Number.isFinite(parsedIdx) ? parsedIdx : 0;
+      const targetId = overrideId !== undefined ? overrideId : (formData.items?.[targetIdx]?.ledgerId || '');
+      const ledgerToEdit = ledgers.find((l) => l.id === targetId);
+      if (!ledgerToEdit) {
+        toast.info('Select a ledger first, or press Alt+C to create a new one');
+        return;
+      }
+      setQuickLedgerTarget(null);
+      setQuickLedgerTargetIndex(targetIdx);
+      postQuickModalFocusRef.current = fieldAttr || `item-name-${targetIdx}`;
+      setQuickLedgerData({ ...ledgerToEdit });
+      setIsQuickLedgerModalOpen(true);
+      return;
+    }
+
+    // 6. Fallback when focused elsewhere on entry form
+    if (formData.ledgerId) {
+      const ledgerToEdit = ledgers.find((l) => l.id === formData.ledgerId);
+      if (ledgerToEdit) {
+        setQuickLedgerTarget('ledgerId');
+        setQuickLedgerTargetIndex(null);
+        postQuickModalFocusRef.current = 'ledgerId';
+        setQuickLedgerData({ ...ledgerToEdit });
+        setIsQuickLedgerModalOpen(true);
+        return;
+      }
+    }
+
+    toast.info('Focus a Ledger or Stock Item field and press Ctrl+Enter to edit');
+  }, [
+    viewMode,
+    isQuickLedgerModalOpen,
+    isQuickProductModalOpen,
+    isDeleteModalOpen,
+    showPrintPreview,
+    isOtherVouchersOpen,
+    isCameraScannerOpen,
+    isBillScannerOpen,
+    isBankScannerOpen,
+    auditModalVoucher,
+    isMoreDetailsOpen,
+    formData.mode,
+    formData.ledgerId,
+    formData.salesPurchaseLedgerId,
+    formData.items,
+    ledgers,
+    products
+  ]);
+
+  openCtrlEnterEditorRef.current = openCtrlEnterEditor;
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (document.querySelector('[data-global-modal="true"]')) return;
@@ -1861,6 +2038,58 @@ export default function Vouchers() {
           setIsQuickLedgerModalOpen(false);
           setIsQuickProductModalOpen(false);
           setShowPrintPreview(false);
+          return;
+        }
+
+        if (
+          (isQuickLedgerModalOpen || isQuickProductModalOpen) &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp')
+        ) {
+          const activeEl = (document.activeElement as HTMLElement | null) || (e.target as HTMLElement | null);
+          if (activeEl?.closest('[data-inline-creator="true"]')) {
+            return;
+          }
+          const form = activeEl?.closest('form[data-quick-modal-form="true"]') as HTMLFormElement | null;
+          if (form && activeEl) {
+            if (activeEl.tagName === 'TEXTAREA' && e.key === 'Enter' && e.shiftKey) {
+              return;
+            }
+            if (activeEl.tagName === 'SELECT' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+              return;
+            }
+            if (e.key === 'Enter' && activeEl.tagName === 'BUTTON' && (activeEl as HTMLButtonElement).type === 'submit') {
+              return;
+            }
+            const fields = Array.from(
+              form.querySelectorAll(
+                'input:not([type="hidden"]), select, textarea, button[type="submit"]'
+              )
+            ).filter(
+              (el) =>
+                !(el as HTMLButtonElement).disabled &&
+                !(el as HTMLElement).closest('[data-inline-creator="true"]') &&
+                (el as HTMLElement).offsetParent !== null
+            ) as HTMLElement[];
+            const currentIndex = fields.indexOf(activeEl);
+            if (currentIndex !== -1 && fields.length > 0) {
+              e.preventDefault();
+              e.stopPropagation();
+              const nextIndex =
+                e.key === 'ArrowUp'
+                  ? (currentIndex - 1 + fields.length) % fields.length
+                  : (currentIndex + 1) % fields.length;
+              const nextField = fields[nextIndex];
+              nextField?.focus();
+              if (nextField && nextField.tagName === 'INPUT') {
+                try { (nextField as HTMLInputElement).select?.(); } catch {}
+              }
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+            }
+          }
         }
         return;
       }
@@ -1870,6 +2099,25 @@ export default function Vouchers() {
         e.preventDefault();
         e.stopPropagation();
         openAltCCreatorRef.current?.();
+        return;
+      }
+
+      // Entry Mode: Ctrl+Enter (edit selected Ledger or Stock Item inline, Tally style)
+      if (
+        viewMode === 'entry' &&
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key === 'Enter' &&
+        !isCameraScannerOpen &&
+        !isBillScannerOpen &&
+        !isBankScannerOpen &&
+        !auditModalVoucher &&
+        !isMoreDetailsOpen
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        openCtrlEnterEditorRef.current?.();
         return;
       }
 
@@ -2051,10 +2299,20 @@ export default function Vouchers() {
               advanceFromField(tallyField, 'prev');
             }
           } else {
+            // Don't hijack Up/Down inside <select> so options stay selectable
+            if (activeElement.tagName === 'SELECT' && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+              return;
+            }
             // Fallback to simple form navigation
             const form = activeElement.closest('form');
             if (form) {
-              const inputs = Array.from(form.querySelectorAll('input:not([type="hidden"]), select, textarea, button[type="submit"]')) as HTMLElement[];
+              const inputs = Array.from(
+                form.querySelectorAll(
+                  'input:not([type="hidden"]):not([data-scan-input]), select, textarea, button[data-tally-field], button[type="submit"]'
+                )
+              ).filter(
+                (el) => !(el as HTMLButtonElement).disabled && (el as HTMLElement).offsetParent !== null
+              ) as HTMLElement[];
               const currentIndex = inputs.indexOf(activeElement);
 
               if (e.key === 'Enter' || e.key === 'ArrowDown') {
@@ -2062,12 +2320,20 @@ export default function Vouchers() {
                   return;
                 }
                 e.preventDefault();
-                const nextIndex = (currentIndex + 1) % inputs.length;
-                inputs[nextIndex]?.focus();
+                const nextIndex = currentIndex === -1 ? 0 : (currentIndex + 1) % inputs.length;
+                const nextEl = inputs[nextIndex];
+                nextEl?.focus();
+                if (nextEl && (nextEl.tagName === 'INPUT' || nextEl.tagName === 'TEXTAREA')) {
+                  try { (nextEl as HTMLInputElement).select?.(); } catch {}
+                }
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
-                const prevIndex = (currentIndex - 1 + inputs.length) % inputs.length;
-                inputs[prevIndex]?.focus();
+                const prevIndex = currentIndex === -1 ? Math.max(0, inputs.length - 1) : (currentIndex - 1 + inputs.length) % inputs.length;
+                const prevEl = inputs[prevIndex];
+                prevEl?.focus();
+                if (prevEl && (prevEl.tagName === 'INPUT' || prevEl.tagName === 'TEXTAREA')) {
+                  try { (prevEl as HTMLInputElement).select?.(); } catch {}
+                }
               }
             }
           }
@@ -2933,12 +3199,27 @@ export default function Vouchers() {
       const useLocalStore = isDemoMode() || isElectronEnvironment();
       if (quickLedgerData.id) {
         // Edit existing ledger
-        const { id, createdBy, createdAt, ...updateData } = quickLedgerData as any;
+        const { id, createdBy, createdAt, ...rawUpdate } = quickLedgerData as any;
+        const existingLedger = ledgers.find(l => l.id === id);
+        const oldOpening = Number(existingLedger?.openingBalance) || 0;
+        const newOpening = Number(quickLedgerData.openingBalance) || 0;
+        const resolvedCurrentBalance = existingLedger
+          ? (Number(existingLedger.currentBalance) || 0) + (newOpening - oldOpening)
+          : newOpening;
+        const updateData = {
+          ...rawUpdate,
+          name: quickLedgerData.name!.trim(),
+          openingBalance: newOpening,
+          currentBalance: resolvedCurrentBalance,
+        };
         if (useLocalStore) {
           await dataService.updateDocument('ledgers', id, updateData);
         } else {
           await updateDoc(doc(db, 'ledgers', id), updateData);
         }
+
+        const updatedLedger = { ...(existingLedger || {}), ...updateData, id } as Ledger;
+        setLedgers(prev => prev.map(l => (l.id === id ? updatedLedger : l)));
         
         if (quickLedgerTarget === 'additionalCharge' && quickLedgerTargetIndex !== null) {
           setFormData(prev => {
@@ -2951,7 +3232,11 @@ export default function Vouchers() {
         } else if (quickLedgerTargetIndex !== null) {
           updateItem(quickLedgerTargetIndex, 'ledgerId', id);
         } else if (quickLedgerTarget) {
-          setFormData(prev => ({ ...prev, [quickLedgerTarget as string]: id }));
+          setFormData(prev => ({
+            ...prev,
+            [quickLedgerTarget as string]: id,
+            ...(quickLedgerTarget === 'ledgerId' ? { ledgerName: updatedLedger.name } : {})
+          }));
         }
 
         setIsQuickLedgerModalOpen(false);
@@ -2959,6 +3244,13 @@ export default function Vouchers() {
         setQuickLedgerTarget(null);
         setQuickLedgerTargetIndex(null);
         toast.success('Ledger updated successfully');
+        const nextFocus = postQuickModalFocusRef.current;
+        postQuickModalFocusRef.current = null;
+        if (nextFocus) {
+          setTimeout(() => {
+            focusFieldElement(nextFocus);
+          }, 80);
+        }
       } else {
         // Create new ledger
         const payload = {
@@ -3026,7 +3318,7 @@ export default function Vouchers() {
     }
 
     const duplicateExists = products.some(
-      p => p.name.trim().toLowerCase() === trimmedName
+      p => p.id !== quickProductData.id && p.name.trim().toLowerCase() === trimmedName
     );
 
     if (duplicateExists) {
@@ -3035,60 +3327,135 @@ export default function Vouchers() {
     }
 
     try {
-      const newProduct = {
-        ...quickProductData,
-        openingStock: Number(quickProductData.openingStock) || 0,
-        stockQuantity: Number(quickProductData.openingStock) || 0,
-        createdBy: uid,
-        companyId: activeCompany.id,
-        createdAt: new Date().toISOString(),
-        decimalPlaces: quickProductData.decimalPlaces || 0
-      };
-      const res = await dataService.addDocument('products', newProduct);
-      const resolvedId = res.id;
-      const createdProd = { ...newProduct, id: resolvedId } as Product;
-      setProducts(prev => {
-        const exists = prev.some(p => p.id === resolvedId);
-        return exists ? prev : [...prev, createdProd];
-      });
-      
-      if (quickProductTargetIndex !== null) {
-        const newItems = [...(formData.items || [])];
-        const currentItem = newItems[quickProductTargetIndex] || { quantity: 1, rate: 0, amount: 0 };
-        const qty = currentItem.quantity !== undefined && currentItem.quantity > 0 ? Number(currentItem.quantity) : 1;
-        const resolved = resolvePriceListItemRate(activePriceListRef.current, createdProd, qty, isSalesSideVoucherType(formData.type as string));
-        const rate = resolved.rate;
-        const disc = resolved.discount || (currentItem.discount !== undefined ? Number(currentItem.discount) : 0);
-        newItems[quickProductTargetIndex] = {
-          ...currentItem,
-          productId: resolvedId,
-          productName: createdProd.name,
-          quantity: qty,
-          actualQuantity: qty,
-          billedQuantity: qty,
-          rate: rate,
-          discount: disc,
-          amount: Number((qty * rate * (1 - disc / 100)).toFixed(2))
+      const useLocalStore = isDemoMode() || isElectronEnvironment();
+      if (quickProductData.id) {
+        const { id, createdBy, createdAt, ...rawUpdate } = quickProductData as any;
+        const existingProd = products.find(p => p.id === id);
+        const oldOpening = Number(existingProd?.openingStock) || 0;
+        const newOpening = Number(quickProductData.openingStock) || 0;
+        const resolvedStockQty = existingProd
+          ? Math.max(0, (Number(existingProd.stockQuantity) || 0) + (newOpening - oldOpening))
+          : newOpening;
+        const updateData = {
+          ...rawUpdate,
+          name: quickProductData.name!.trim(),
+          stockGroup: quickProductData.stockGroup || 'Primary',
+          openingStock: newOpening,
+          stockQuantity: resolvedStockQty,
+          purchasePrice: Number(quickProductData.purchasePrice) || 0,
+          salesPrice: Number(quickProductData.salesPrice) || 0,
+          gstRate: Number(quickProductData.gstRate) || 0,
+          decimalPlaces: quickProductData.decimalPlaces || 0,
         };
-        setFormData(prev => ({ ...prev, items: newItems }));
-      }
-      
-      setIsQuickProductModalOpen(false);
-      setQuickProductData({ name: '', stockGroup: 'Primary', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
-      setQuickProductTargetIndex(null);
-      toast.success('Product created successfully');
-      const nextFocus = postQuickModalFocusRef.current;
-      postQuickModalFocusRef.current = null;
-      if (nextFocus) {
-        setTimeout(() => {
-          if (!focusFieldElement(nextFocus)) {
-            focusFieldElement('item-rate-0');
-          }
-        }, 80);
+        if (useLocalStore) {
+          await dataService.updateDocument('products', id, updateData);
+        } else {
+          await updateDoc(doc(db, 'products', id), updateData);
+        }
+        const updatedProd = { ...(existingProd || {}), ...updateData, id } as Product;
+        setProducts(prev => prev.map(p => (p.id === id ? updatedProd : p)));
+
+        const isSalesSide = isSalesSideVoucherType(formData.type as string);
+        setFormData(prev => ({
+          ...prev,
+          items: (prev.items || []).map((row, idx) => {
+            if (row.productId !== id) return row;
+            const qty = row.quantity !== undefined ? Number(row.quantity) : 1;
+            const oldDefault = existingProd
+              ? resolvePriceListItemRate(activePriceListRef.current, existingProd, qty, isSalesSide)
+              : null;
+            const newResolved = resolvePriceListItemRate(activePriceListRef.current, updatedProd, qty, isSalesSide);
+            const rowRate = Number(row.rate) || 0;
+            const shouldRefreshRate =
+              idx === quickProductTargetIndex &&
+              (rowRate === 0 || (oldDefault && Math.abs(rowRate - oldDefault.rate) < 0.01));
+            const nextRate = shouldRefreshRate ? newResolved.rate : rowRate;
+            const disc = Number(row.discount) || 0;
+            const nextGst =
+              existingProd && Number(row.gstRate) === Number(existingProd.gstRate)
+                ? Number(updatedProd.gstRate)
+                : row.gstRate;
+            return {
+              ...row,
+              productName: updatedProd.name,
+              rate: nextRate,
+              gstRate: nextGst,
+              amount: Number((qty * nextRate * (1 - disc / 100)).toFixed(2))
+            };
+          })
+        }));
+
+        setIsQuickProductModalOpen(false);
+        setQuickProductData({ name: '', stockGroup: 'Primary', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
+        setQuickProductTargetIndex(null);
+        setIsCreatingStockGroupInline(false);
+        setIsCreatingUnitInline(false);
+        toast.success('Stock item updated successfully');
+        const nextFocus = postQuickModalFocusRef.current;
+        postQuickModalFocusRef.current = null;
+        if (nextFocus) {
+          setTimeout(() => {
+            focusFieldElement(nextFocus);
+          }, 80);
+        }
+      } else {
+        const newProduct = {
+          ...quickProductData,
+          openingStock: Number(quickProductData.openingStock) || 0,
+          stockQuantity: Number(quickProductData.openingStock) || 0,
+          createdBy: uid,
+          companyId: activeCompany.id,
+          createdAt: new Date().toISOString(),
+          decimalPlaces: quickProductData.decimalPlaces || 0
+        };
+        const res = await dataService.addDocument('products', newProduct);
+        const resolvedId = res.id;
+        const createdProd = { ...newProduct, id: resolvedId } as Product;
+        setProducts(prev => {
+          const exists = prev.some(p => p.id === resolvedId);
+          return exists ? prev : [...prev, createdProd];
+        });
+        
+        if (quickProductTargetIndex !== null) {
+          const newItems = [...(formData.items || [])];
+          const currentItem = newItems[quickProductTargetIndex] || { quantity: 1, rate: 0, amount: 0 };
+          const qty = currentItem.quantity !== undefined && currentItem.quantity > 0 ? Number(currentItem.quantity) : 1;
+          const resolved = resolvePriceListItemRate(activePriceListRef.current, createdProd, qty, isSalesSideVoucherType(formData.type as string));
+          const rate = resolved.rate;
+          const disc = resolved.discount || (currentItem.discount !== undefined ? Number(currentItem.discount) : 0);
+          newItems[quickProductTargetIndex] = {
+            ...currentItem,
+            productId: resolvedId,
+            productName: createdProd.name,
+            quantity: qty,
+            actualQuantity: qty,
+            billedQuantity: qty,
+            rate: rate,
+            discount: disc,
+            amount: Number((qty * rate * (1 - disc / 100)).toFixed(2))
+          };
+          setFormData(prev => ({ ...prev, items: newItems }));
+        }
+        
+        setIsQuickProductModalOpen(false);
+        setQuickProductData({ name: '', stockGroup: 'Primary', hsnCode: '', unit: 'Pcs', openingStock: 0, stockQuantity: 0, purchasePrice: 0, salesPrice: 0, gstRate: 18, decimalPlaces: 0 });
+        setQuickProductTargetIndex(null);
+        setIsCreatingStockGroupInline(false);
+        setIsCreatingUnitInline(false);
+        toast.success('Product created successfully');
+        const nextFocus = postQuickModalFocusRef.current;
+        postQuickModalFocusRef.current = null;
+        if (nextFocus) {
+          setTimeout(() => {
+            if (!focusFieldElement(nextFocus)) {
+              focusFieldElement('item-rate-0');
+            }
+          }, 80);
+        }
       }
     } catch (error) {
-      console.error('Error creating product:', error);
-      toast.error('Failed to create product');
+      console.error('Error saving product:', error);
+      toast.error(quickProductData.id ? 'Failed to update stock item' : 'Failed to create product');
     }
   };
 
@@ -4419,6 +4786,18 @@ export default function Vouchers() {
               <div className="flex-1 flex min-h-0 overflow-hidden">
                 <form
                   onSubmit={handleSubmit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                      const target = e.target as HTMLElement | null;
+                      if (!target) return;
+                      if (target.hasAttribute('data-scan-input')) return;
+                      if (target.tagName === 'TEXTAREA' && e.shiftKey) return;
+                      const isSubmitBtn = target.tagName === 'BUTTON' && (target as HTMLButtonElement).type === 'submit';
+                      if (!isSubmitBtn) {
+                        e.preventDefault();
+                      }
+                    }
+                  }}
                   className={`flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden ${formData.isPos && formData.type === 'Sales' ? 'bg-[#e8eef5] p-3' : 'bg-white tally-voucher-entry'}`}
                 >
               {formData.isPos && formData.type === 'Sales' ? (
@@ -5155,6 +5534,7 @@ export default function Vouchers() {
                                   createNewLabel="+ Create New Party / Ledger (Alt+C)"
                                   className="!rounded-[3px] !border-[#0f766e] focus:!ring-1 focus:!ring-[#0f766e]/25 !py-1.5 !px-2.5 !text-[12px]"
                                   onAfterSelect={() => advanceFromField('ledgerId', 'next')}
+                                  onEditSelected={(targetVal) => openCtrlEnterEditor('ledgerId', targetVal)}
                                   onCreateNew={() => {
                                     setQuickLedgerTarget('ledgerId');
                                     setQuickLedgerTargetIndex(null);
@@ -5189,6 +5569,7 @@ export default function Vouchers() {
                                       createNewLabel="+ Create New Account (Alt+C)"
                                       className="!rounded-[3px] !border-transparent hover:!border-slate-300 focus:!border-[#0f766e] !bg-transparent hover:!bg-slate-50 !py-1 !px-2 !text-[12px] !shadow-none !ring-0"
                                       onAfterSelect={() => advanceFromField('salesPurchaseLedgerId', 'next')}
+                                      onEditSelected={(targetVal) => openCtrlEnterEditor('salesPurchaseLedgerId', targetVal)}
                                       onCreateNew={() => {
                                         setQuickLedgerTarget('salesPurchaseLedgerId');
                                         setQuickLedgerTargetIndex(null);
@@ -5652,6 +6033,7 @@ export default function Vouchers() {
                                             className="!border-0 !rounded-none !bg-transparent hover:!bg-slate-50 focus:!bg-teal-50/30 !ring-0 !py-2 !px-2.5 !text-[12px] !shadow-none"
                                             onAfterSelect={() => advanceFromField(`item-name-${index}`, 'next')}
                                             onEmptyEnter={() => focusFieldElement('narration')}
+                                            onEditSelected={(targetVal) => openCtrlEnterEditor(`item-name-${index}`, targetVal)}
                                             onCreateNew={() => {
                                               setQuickProductTargetIndex(index);
                                               postQuickModalFocusRef.current = `item-quantity-${index}`;
@@ -5681,6 +6063,7 @@ export default function Vouchers() {
                                             className="!border-0 !rounded-none !bg-transparent hover:!bg-slate-50 focus:!bg-teal-50/30 !ring-0 !py-2 !px-2.5 !text-[12px] !shadow-none"
                                             onAfterSelect={() => advanceFromField(`item-name-${index}`, 'next')}
                                             onEmptyEnter={() => focusFieldElement('narration')}
+                                            onEditSelected={(targetVal) => openCtrlEnterEditor(`item-name-${index}`, targetVal)}
                                             onCreateNew={() => {
                                               setQuickLedgerTarget(null);
                                               setQuickLedgerTargetIndex(index);
@@ -6205,26 +6588,28 @@ export default function Vouchers() {
                         Esc Back
                       </button>
                       <button
-                        type="submit"
+                        type="button"
                         onClick={() => {
                           saveAndPrintRef.current = true;
                           saveAndNewRef.current = false;
+                          void handleSubmit({ preventDefault: () => {} } as unknown as React.FormEvent);
                         }}
                         className="h-7 px-2.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-[3px] text-[11.5px] font-semibold text-slate-800 cursor-pointer whitespace-nowrap"
                       >
                         Ctrl+P Print
                       </button>
                       <span className="hidden lg:inline text-[10.5px] font-mono text-slate-500 pl-2 truncate">
-                        Enter Next · Alt+C New Master · Alt+L Ledgers · PgUp/PgDn
+                        Enter Next · Alt+C New · Ctrl+Enter Edit Master · PgUp/PgDn
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
                       <button
-                        type="submit"
+                        type="button"
                         onClick={() => {
                           saveAndPrintRef.current = false;
                           saveAndNewRef.current = true;
+                          void handleSubmit({ preventDefault: () => {} } as unknown as React.FormEvent);
                         }}
                         className="h-7 px-3 bg-white hover:bg-slate-100 border border-slate-300 rounded-[3px] text-[11.5px] font-semibold text-slate-800 cursor-pointer whitespace-nowrap"
                       >
@@ -6969,7 +7354,19 @@ export default function Vouchers() {
                 <X size={13} />
               </button>
             </div>
-            <form onSubmit={handleQuickLedgerSubmit} className="p-6 space-y-4">
+            <form
+              data-quick-modal-form="true"
+              onSubmit={handleQuickLedgerSubmit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                  const target = e.target as HTMLElement | null;
+                  if (target && !(target.tagName === 'BUTTON' && (target as HTMLButtonElement).type === 'submit')) {
+                    e.preventDefault();
+                  }
+                }
+              }}
+              className="p-6 space-y-4"
+            >
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('ledger_name')}</label>
                 <input
@@ -7064,13 +7461,26 @@ export default function Vouchers() {
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
           <div className="bg-white w-full max-w-md rounded-xl shadow-2xl border border-slate-200 overflow-hidden">
             <div className="bg-gradient-to-r from-[#0f2942] via-[#163d66] to-[#0f4c5c] text-white px-5 py-3.5 flex items-center justify-between">
-              <h3 className="font-extrabold text-amber-300 uppercase tracking-wider text-xs">{t('quick_create_product')}</h3>
+              <h3 className="font-extrabold text-amber-300 uppercase tracking-wider text-xs">{quickProductData.id ? 'Edit Stock Item' : t('quick_create_product')}</h3>
               <button type="button" onClick={() => setIsQuickProductModalOpen(false)} className="flex items-center gap-1 px-2 py-1 bg-white/15 hover:bg-white/25 border border-white/20 rounded text-[10px] font-bold cursor-pointer">
                 <span>Esc</span>
                 <X size={13} />
               </button>
             </div>
-            <form onSubmit={handleQuickProductSubmit} className="p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+            <form
+              data-quick-modal-form="true"
+              onSubmit={handleQuickProductSubmit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                  const target = e.target as HTMLElement | null;
+                  if (target?.closest('[data-inline-creator="true"]')) return;
+                  if (target && !(target.tagName === 'BUTTON' && (target as HTMLButtonElement).type === 'submit')) {
+                    e.preventDefault();
+                  }
+                }
+              }}
+              className="p-6 space-y-4 max-h-[85vh] overflow-y-auto"
+            >
               <div>
                 <label className="block text-xs font-bold text-slate-500 uppercase mb-1">{t('product_name')}</label>
                 <input
@@ -7114,7 +7524,7 @@ export default function Vouchers() {
                 </select>
               </div>
               {isCreatingStockGroupInline && (
-                <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 space-y-2">
+                <div data-inline-creator="true" className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#0f2942]">Create New Stock Group (Direct Add)</span>
                     <button
@@ -7210,7 +7620,7 @@ export default function Vouchers() {
                 </div>
               </div>
               {isCreatingUnitInline && (
-                <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 space-y-2.5">
+                <div data-inline-creator="true" className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-[#0f2942]">Create New Unit (Direct Add)</span>
                     <button
@@ -7340,7 +7750,7 @@ export default function Vouchers() {
                   type="submit"
                   className="flex-1 px-4 py-2 bg-[#0f2942] text-amber-300 rounded-lg font-extrabold text-xs hover:bg-[#163d66] transition-colors cursor-pointer"
                 >
-                  {t('create_product')}
+                  {quickProductData.id ? 'Save Changes' : t('create_product')}
                 </button>
               </div>
             </form>

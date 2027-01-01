@@ -36,8 +36,6 @@ import {
   Plus,
   Bell,
   Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
   FilePlus2,
   ArrowDownLeft,
   ArrowUpRight,
@@ -109,14 +107,6 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem('sa_sidebar_collapsed') === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     sales: false,
     purchases: false,
@@ -134,6 +124,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   const [isDemoVideoOpen, setIsDemoVideoOpen] = useState(false);
   const [isRemindersModalOpen, setIsRemindersModalOpen] = useState(false);
 
+  const [modulesDropdownOpen, setModulesDropdownOpen] = useState(false);
   const [companyDropdownOpen, setCompanyDropdownOpen] = useState(false);
   const [fyDropdownOpen, setFyDropdownOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
@@ -197,6 +188,7 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
     (activeCompany?.country === 'India' ? '₹' : activeCompany?.country ? '' : '₹');
 
   const closeAllDropdowns = useCallback(() => {
+    setModulesDropdownOpen(false);
     setCompanyDropdownOpen(false);
     setFyDropdownOpen(false);
     setQuickCreateOpen(false);
@@ -204,18 +196,6 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
     setHelpDropdownOpen(false);
     setProfileDropdownOpen(false);
   }, []);
-
-  const toggleSidebarCollapsed = () => {
-    setSidebarCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem('sa_sidebar_collapsed', String(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  };
 
   const handleOpenAiInsights = useCallback(async () => {
     if (!activeCompany) {
@@ -291,7 +271,6 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   const openVoucherScreen = useCallback(
     (type: string) => {
       closeAllDropdowns();
-      setMobileMenuOpen(false);
       if (location.pathname.startsWith('/vouchers')) {
         window.dispatchEvent(new CustomEvent('tally-switch-voucher', { detail: { type } }));
       } else {
@@ -467,14 +446,9 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
           return;
         }
-        if (companyDropdownOpen || fyDropdownOpen || quickCreateOpen || notificationsOpen || helpDropdownOpen || profileDropdownOpen) {
+        if (modulesDropdownOpen || companyDropdownOpen || fyDropdownOpen || quickCreateOpen || notificationsOpen || helpDropdownOpen || profileDropdownOpen) {
           e.preventDefault();
           closeAllDropdowns();
-          return;
-        }
-        if (mobileMenuOpen) {
-          e.preventDefault();
-          setMobileMenuOpen(false);
           return;
         }
         if (isAiInsightModalOpen) {
@@ -509,13 +483,13 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   }, [
     navigate,
     toggleFullscreen,
+    modulesDropdownOpen,
     companyDropdownOpen,
     fyDropdownOpen,
     quickCreateOpen,
     notificationsOpen,
     helpDropdownOpen,
     profileDropdownOpen,
-    mobileMenuOpen,
     isAiInsightModalOpen,
     isGoToOpen,
     isCalculatorOpen,
@@ -537,7 +511,6 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
 
   useEffect(() => {
     closeAllDropdowns();
-    setMobileMenuOpen(false);
   }, [location.pathname, location.search, closeAllDropdowns]);
 
   const navItems: NavItem[] = useMemo(
@@ -660,18 +633,8 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
     []
   );
 
-  // Auto-expand the group containing the active route
-  useEffect(() => {
-    const matchedGroup = navItems.find((item) =>
-      item.children?.some((c) => (c.matchFn ? c.matchFn(location.pathname, location.search) : false))
-    );
-    if (matchedGroup) {
-      setOpenGroups((prev) => ({ ...prev, [matchedGroup.id]: true }));
-    }
-  }, [location.pathname, location.search, navItems]);
-
   const handleNavClick = (targetTo: string, state?: Record<string, any>) => {
-    setMobileMenuOpen(false);
+    closeAllDropdowns();
     if (state?.defaultType && location.pathname.startsWith('/vouchers')) {
       window.dispatchEvent(new CustomEvent('tally-switch-voucher', { detail: { type: state.defaultType } }));
       return;
@@ -707,142 +670,6 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   const anyModalOpen = isGoToOpen || isCalculatorOpen || isShortcutsHelpOpen || isQuickTourOpen || isDemoVideoOpen || isRemindersModalOpen;
   const userInitial = (user?.displayName || user?.email || 'U').trim().charAt(0).toUpperCase();
 
-  const renderSidebarContent = (isCollapsed: boolean) => (
-    <div className="flex flex-col h-full bg-white dark:bg-[#0f1f33] text-slate-700 dark:text-slate-200 border-r border-slate-200 dark:border-slate-800">
-      {/* Brand Header */}
-      <div className={`h-14 flex items-center shrink-0 border-b border-slate-200/80 dark:border-slate-800 ${isCollapsed ? 'justify-center px-2' : 'px-4 justify-between'}`}>
-        <Link
-          to="/dashboard"
-          onClick={() => setMobileMenuOpen(false)}
-          className="flex items-center min-w-0"
-          title="Smart Accounting — Dashboard"
-        >
-          <SmartAccountingLogo
-            variant={isDark ? 'dark' : 'light'}
-            size="sm"
-            showWordmark={!isCollapsed}
-            showEdition={!isCollapsed}
-          />
-        </Link>
-        {!isCollapsed && (
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-            aria-label="Close navigation"
-          >
-            <X size={18} />
-          </button>
-        )}
-      </div>
-
-      {/* Navigation Links */}
-      <nav className="flex-1 overflow-y-auto overflow-x-hidden py-3 px-2.5 space-y-0.5 custom-scrollbar">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const hasChildren = Boolean(item.children && item.children.length > 0);
-          const isGroupOpen = Boolean(openGroups[item.id]);
-          const isActiveDirect = item.matchFn ? item.matchFn(location.pathname, location.search) : false;
-          const isChildActive = item.children?.some((c) => (c.matchFn ? c.matchFn(location.pathname, location.search) : false));
-
-          if (!hasChildren && item.to) {
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNavClick(item.to!, item.state)}
-                title={isCollapsed ? item.label : undefined}
-                className={`w-full flex items-center gap-3 rounded-lg transition-colors cursor-pointer ${
-                  isCollapsed ? 'justify-center px-2 py-2.5' : 'px-3 py-2 text-[13px]'
-                } ${
-                  isActiveDirect
-                    ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-semibold'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/6 hover:text-slate-900 dark:hover:text-white font-medium'
-                }`}
-              >
-                <Icon size={17} className={`shrink-0 ${isActiveDirect ? 'text-teal-700 dark:text-teal-300' : 'text-slate-400 dark:text-slate-500'}`} />
-                {!isCollapsed && <span className="truncate">{item.label}</span>}
-              </button>
-            );
-          }
-
-          return (
-            <div key={item.id} className="space-y-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  if (isCollapsed && item.children?.[0]) {
-                    handleNavClick(item.children[0].to, item.children[0].state);
-                    return;
-                  }
-                  setOpenGroups((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
-                }}
-                title={isCollapsed ? item.label : undefined}
-                className={`w-full flex items-center rounded-lg transition-colors cursor-pointer ${
-                  isCollapsed ? 'justify-center px-2 py-2.5' : 'justify-between px-3 py-2 text-[13px]'
-                } ${
-                  isChildActive
-                    ? 'bg-slate-100 dark:bg-white/10 text-slate-900 dark:text-white font-semibold'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100/80 dark:hover:bg-white/6 hover:text-slate-900 dark:hover:text-white font-medium'
-                }`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Icon size={17} className={`shrink-0 ${isChildActive ? 'text-teal-700 dark:text-teal-300' : 'text-slate-400 dark:text-slate-500'}`} />
-                  {!isCollapsed && <span className="truncate">{item.label}</span>}
-                </span>
-                {!isCollapsed && (
-                  <ChevronRight
-                    size={14}
-                    className={`shrink-0 text-slate-400 transition-transform duration-150 ${isGroupOpen ? 'rotate-90 text-teal-700 dark:text-teal-300' : ''}`}
-                  />
-                )}
-              </button>
-
-              {!isCollapsed && isGroupOpen && item.children && (
-                <div className="ml-4 pl-3 border-l border-slate-200 dark:border-slate-700 space-y-0.5 py-0.5">
-                  {item.children.map((child) => {
-                    const active = child.matchFn ? child.matchFn(location.pathname, location.search) : false;
-                    return (
-                      <button
-                        key={child.label}
-                        type="button"
-                        onClick={() => handleNavClick(child.to, child.state)}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-md text-[12.5px] transition-colors cursor-pointer truncate ${
-                          active
-                            ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-semibold'
-                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-white/6 font-medium'
-                        }`}
-                      >
-                        {child.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </nav>
-
-      {/* Sidebar Bottom Collapse Control (Desktop) */}
-      <div className="hidden lg:flex items-center justify-between px-3 py-2.5 border-t border-slate-200/80 dark:border-slate-800 shrink-0">
-        {!isCollapsed && (
-          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
-            {activeCompany?.country || 'India'} · {currencySymbol || '₹'}
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={toggleSidebarCollapsed}
-          className={`p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer ${isCollapsed ? 'mx-auto' : ''}`}
-          title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {isCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-        </button>
-      </div>
-    </div>
-  );
-
   return (
     <div
       className="classic-app-shell h-screen flex bg-[#f4f6f9] dark:bg-[#07111e] font-sans text-slate-900 dark:text-slate-100 antialiased overflow-hidden"
@@ -876,47 +703,98 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         />
       )}
 
-      {/* Desktop Collapsible Left Sidebar */}
-      <aside
-        className={`hidden lg:flex flex-col shrink-0 transition-[width] duration-200 ease-out z-30 no-print ${
-          sidebarCollapsed ? 'w-[68px]' : 'w-[252px]'
-        }`}
-      >
-        {renderSidebarContent(sidebarCollapsed)}
-      </aside>
-
-      {/* Mobile Slide-Over Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex no-print">
-          <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <aside className="relative z-10 w-[264px] max-w-[82vw] h-full shadow-2xl">
-            {renderSidebarContent(false)}
-          </aside>
-        </div>
-      )}
-
-      {/* Right Content Column */}
+      {/* Full-Width Content Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         {/* Modern Cloud Top Navigation Bar (hidden on /vouchers which owns its full-screen entry header) */}
         {!isVoucherScreen && (
           <header className="h-14 bg-white dark:bg-[#0f1f33] border-b border-slate-200 dark:border-slate-800 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-3 shrink-0 z-20 no-print">
-            {/* Left: Mobile Menu + Brand (mobile) + Company Selector + FY Selector */}
+            {/* Left: Brand Logo + Compact Modules Menu + Company Selector + FY Selector */}
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 -ml-1 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
-                aria-label="Open navigation menu"
+              <Link
+                to="/dashboard"
+                className="flex items-center shrink-0"
+                title="Smart Accounting — Dashboard"
               >
-                <Menu size={20} />
-              </button>
-
-              <Link to="/dashboard" className="lg:hidden flex items-center shrink-0">
-                <SmartAccountingLogo variant={isDark ? 'dark' : 'light'} size="sm" showWordmark={false} />
+                <SmartAccountingLogo
+                  variant={isDark ? 'dark' : 'light'}
+                  size="sm"
+                  showWordmark
+                  showEdition={false}
+                />
               </Link>
+
+              {/* Compact Top Modules Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !modulesDropdownOpen;
+                    closeAllDropdowns();
+                    setModulesDropdownOpen(next);
+                  }}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#0c2038] dark:text-slate-200 cursor-pointer shrink-0"
+                  title="All Accounting Modules"
+                >
+                  <Menu size={14} />
+                  <span className="hidden sm:inline">Menu</span>
+                  <ChevronDown size={12} className={`text-slate-400 transition-transform ${modulesDropdownOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {modulesDropdownOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={closeAllDropdowns} />
+                    <div className="absolute left-0 mt-1.5 w-64 max-h-[75vh] overflow-y-auto bg-white dark:bg-[#0f1f33] rounded-xl shadow-xl border border-slate-200 dark:border-slate-700 py-1.5 px-1.5 z-50 custom-scrollbar">
+                      {navItems.map((item) => {
+                        const Icon = item.icon;
+                        const hasChildren = Boolean(item.children && item.children.length > 0);
+                        const isGroupOpen = Boolean(openGroups[item.id]);
+                        if (!hasChildren && item.to) {
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => handleNavClick(item.to!, item.state)}
+                              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <Icon size={15} className="text-teal-700 dark:text-teal-400 shrink-0" />
+                              <span className="truncate">{item.label}</span>
+                            </button>
+                          );
+                        }
+                        return (
+                          <div key={item.id} className="space-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setOpenGroups((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+                              className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <span className="flex items-center gap-2.5 truncate">
+                                <Icon size={15} className="text-teal-700 dark:text-teal-400 shrink-0" />
+                                <span className="truncate">{item.label}</span>
+                              </span>
+                              <ChevronRight size={13} className={`text-slate-400 transition-transform ${isGroupOpen ? 'rotate-90' : ''}`} />
+                            </button>
+                            {isGroupOpen && item.children && (
+                              <div className="ml-4 pl-2.5 border-l border-slate-200 dark:border-slate-700 space-y-0.5 py-0.5">
+                                {item.children.map((child) => (
+                                  <button
+                                    key={child.label}
+                                    type="button"
+                                    onClick={() => handleNavClick(child.to, child.state)}
+                                    className="w-full text-left px-2 py-1.5 rounded-md text-xs text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer truncate"
+                                  >
+                                    {child.label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
 
               {/* Company Selector */}
               <div className="relative" data-tour="company-switcher">
@@ -1475,7 +1353,9 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         {/* Main Workspace Canvas */}
         <main
           className={`flex-1 min-w-0 min-h-0 ${
-            isEdgeToEdgeScreen
+            isDashboardScreen
+              ? 'overflow-y-auto bg-[#f1f5f9] dark:bg-[#07111e] p-0 custom-scrollbar'
+              : isEdgeToEdgeScreen
               ? 'overflow-hidden bg-white dark:bg-slate-900 p-0'
               : 'overflow-y-auto bg-[#f4f6f9] dark:bg-[#07111e] p-4 sm:p-6 custom-scrollbar'
           } print:p-0 print:overflow-visible print:bg-white`}
