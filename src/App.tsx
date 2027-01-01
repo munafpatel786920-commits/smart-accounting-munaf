@@ -495,7 +495,7 @@ function AppContent() {
             )
           }
         >
-          <Route index element={<Dashboard />} />
+          <Route index element={<Gateway />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="gateway" element={<Gateway />} />
           <Route path="masters" element={<MasterSelection />} />

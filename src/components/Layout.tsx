@@ -248,8 +248,8 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
   const { isDark, toggleTheme } = useTheme();
   useTallyGlobalKeyboard(location.pathname);
 
-  const isDashboardScreen = location.pathname === '/' || location.pathname === '/dashboard';
-  const isGatewayScreen = location.pathname === '/gateway';
+  const isDashboardScreen = location.pathname === '/dashboard';
+  const isGatewayScreen = location.pathname === '/' || location.pathname === '/gateway';
   const isVoucherScreen = location.pathname.startsWith('/vouchers');
   const isEdgeToEdgeScreen =
     isGatewayScreen ||
@@ -520,14 +520,14 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
         label: 'Dashboard',
         icon: LayoutDashboard,
         to: '/dashboard',
-        matchFn: (p) => p === '/' || p === '/dashboard',
+        matchFn: (p) => p === '/dashboard',
       },
       {
         id: 'overview',
-        label: 'Business Overview',
+        label: 'Smart Desk',
         icon: Briefcase,
         to: '/gateway',
-        matchFn: (p) => p === '/gateway',
+        matchFn: (p) => p === '/' || p === '/gateway',
       },
       {
         id: 'sales',
@@ -711,9 +711,9 @@ export default function Layout({ user, onReturnToSuperAdmin }: LayoutProps) {
             {/* Left: Brand Logo + Compact Modules Menu + Company Selector + FY Selector */}
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
               <Link
-                to="/dashboard"
+                to="/gateway"
                 className="flex items-center shrink-0"
-                title="Smart Accounting — Dashboard"
+                title="Smart Accounting — Smart Desk"
               >
                 <SmartAccountingLogo
                   variant={isDark ? 'dark' : 'light'}
